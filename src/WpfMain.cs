@@ -313,6 +313,21 @@ namespace Mkv2Mp4
             return "\"" + s.Replace("\"", "\\\"") + "\"";
         }
 
+        // Zerlegt ffprobe-Ausgaben der Form "schluessel=wert" (ein Paar je Zeile).
+        public static Dictionary<string, string> Werte(string stdout)
+        {
+            Dictionary<string, string> werte = new Dictionary<string, string>();
+            if (stdout == null) return werte;
+            foreach (string roh in stdout.Split('\n'))
+            {
+                string line = roh.Trim();
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                werte[line.Substring(0, eq)] = line.Substring(eq + 1);
+            }
+            return werte;
+        }
+
         public static int Run(string exe, string args, out string stdout, out string stderr)
         {
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
@@ -1080,14 +1095,9 @@ namespace Mkv2Mp4
             int code = Helfer.Run(_ffprobe, "-v error -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei),
                 out stdout, out stderr);
             if (code != 0) return false;
-            foreach (string roh in stdout.Split('\n'))
-            {
-                string line = roh.Trim();
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                if (line.Substring(0, eq) == "duration")
-                    double.TryParse(line.Substring(eq + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
-            }
+            string wert;
+            if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
+                double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
             return dauer > 0;
         }
 
@@ -1109,16 +1119,11 @@ namespace Mkv2Mp4
                 "-v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei),
                 out stdout, out stderr);
             if (code != 0) return false;
-            foreach (string roh in stdout.Split('\n'))
-            {
-                string line = roh.Trim();
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                string k = line.Substring(0, eq);
-                string v = line.Substring(eq + 1);
-                if (k == "nb_read_packets") long.TryParse(v, out pakete);
-                else if (k == "duration") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
-            }
+            Dictionary<string, string> werte = Helfer.Werte(stdout);
+            string v;
+            if (werte.TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);
+            if (werte.TryGetValue("duration", out v))
+                double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
             return pakete > 0;
         }
 
