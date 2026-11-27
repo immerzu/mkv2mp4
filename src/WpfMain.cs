@@ -1034,14 +1034,20 @@ namespace Mkv2Mp4
             return p.ExitCode;
         }
 
+        // Zentrale ffprobe-Abfrage: Exitcode und stdout, stderr wird nicht ausgewertet.
+        private bool Probe(string args, out string stdout)
+        {
+            string stderr;
+            return Helfer.Run(_ffprobe, "-v error " + args, out stdout, out stderr) == 0;
+        }
+
         private string PruefeKompatibel(string datei, out int untertitel, out int weitereVideo)
         {
             untertitel = 0;
             weitereVideo = 0;
-            string stdout, stderr;
-            int code = Helfer.Run(_ffprobe, "-v error -show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei),
-                out stdout, out stderr);
-            if (code != 0) return Texte.ProbeFehlt;
+            string stdout;
+            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei), out stdout))
+                return Texte.ProbeFehlt;
 
             string[] videoOk = new string[] { "h264", "hevc", "mpeg4", "av1", "vp9" };
             string[] audioOk = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac" };
@@ -1091,10 +1097,9 @@ namespace Mkv2Mp4
         private bool DauerErmitteln(string datei, out double dauer)
         {
             dauer = 0;
-            string stdout, stderr;
-            int code = Helfer.Run(_ffprobe, "-v error -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei),
-                out stdout, out stderr);
-            if (code != 0) return false;
+            string stdout;
+            if (!Probe("-show_entries format=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+                return false;
             string wert;
             if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
                 double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
@@ -1114,11 +1119,9 @@ namespace Mkv2Mp4
         private bool Pakete(string datei, out long pakete, out double dauer)
         {
             pakete = 0; dauer = 0;
-            string stdout, stderr;
-            int code = Helfer.Run(_ffprobe,
-                "-v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei),
-                out stdout, out stderr);
-            if (code != 0) return false;
+            string stdout;
+            if (!Probe("-select_streams v:0 -count_packets -show_entries stream=nb_read_packets -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+                return false;
             Dictionary<string, string> werte = Helfer.Werte(stdout);
             string v;
             if (werte.TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);
