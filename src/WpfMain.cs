@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -470,9 +470,7 @@ namespace Mkv2Mp4
       </Grid.ColumnDefinitions>
       <CheckBox x:Name='ChkUnter' Content='$UNTER$' IsChecked='True' VerticalAlignment='Center'/>
       <TextBlock Grid.Column='1' Text='$PARALLEL$' Margin='14,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
-      <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24' SelectedIndex='2'>
-        <ComboBoxItem Content='1'/><ComboBoxItem Content='2'/><ComboBoxItem Content='3'/>
-      </ComboBox>
+      <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24'></ComboBox>
       <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
@@ -571,7 +569,10 @@ namespace Mkv2Mp4
 
         private readonly ObservableCollection<Job> _jobs = new ObservableCollection<Job>();
         private readonly Queue<Job> _warteschlange = new Queue<Job>();
-        private readonly bool[] _slots = new bool[3];
+        // Hoechstzahl gleichzeitig laufender Konvertierungen (Scheduler, Anzeige, Auswahlfeld).
+        private const int MaxSlots = 3;
+
+        private readonly bool[] _slots = new bool[MaxSlots];
         private readonly List<Process> _prozesse = new List<Process>();
         private readonly object _prozessLock = new object();
 
@@ -665,6 +666,8 @@ namespace Mkv2Mp4
             _txtZiel = (TextBox)w.FindName("TxtZiel");
             _chkUnter = (CheckBox)w.FindName("ChkUnter");
             _cmbParallel = (ComboBox)w.FindName("CmbParallel");
+            for (int i = 1; i <= MaxSlots; i++) _cmbParallel.Items.Add(i.ToString());
+            _cmbParallel.SelectedIndex = MaxSlots - 1;
             _liste = (ListView)w.FindName("Liste");
             _lblMkvKopf = (TextBlock)w.FindName("LblMkvKopf");
             _lblMp4Kopf = (TextBlock)w.FindName("LblMp4Kopf");
@@ -843,7 +846,7 @@ namespace Mkv2Mp4
         {
             int n = _cmbParallel.SelectedIndex + 1;
             if (n < 1) n = 1;
-            if (n > 3) n = 3;
+            if (n > MaxSlots) n = MaxSlots;
             return n;
         }
 
@@ -903,7 +906,7 @@ namespace Mkv2Mp4
             _stRechts.Text = Texte.Laeuft;
             _stRechts.Foreground = Helfer.TextGrau;
 
-            for (int s = 0; s < 3; s++) _slots[s] = false;
+            for (int s = 0; s < MaxSlots; s++) _slots[s] = false;
             for (int k = 0; k < ParallelAnzahl(); k++) StarteNaechsten();
             StatistikAktualisieren();
         }
@@ -921,7 +924,7 @@ namespace Mkv2Mp4
             }
 
             int slot = -1;
-            for (int s = 0; s < 3; s++) if (!_slots[s]) { slot = s; break; }
+            for (int s = 0; s < MaxSlots; s++) if (!_slots[s]) { slot = s; break; }
             if (slot < 0) { _warteschlange.Enqueue(job); return; }
 
             _slots[slot] = true;
@@ -973,7 +976,7 @@ namespace Mkv2Mp4
             {
                 Dispatcher.Invoke(new Action(delegate
                 {
-                    if (j.Slot >= 1 && j.Slot <= 3) _slots[j.Slot - 1] = false;
+                    if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
                     j.StatusAuffrischen();
                     if (j.Status == JobStatus.Fertig && j.Hinweis != null && j.Hinweis.Length > 0)
