@@ -1,15 +1,19 @@
-# Übergabe — mkv2mp4 (Stand 2026-11-27, v3.03)
+# mkv2mp4 — Übergabe / Handover (v3.04, 2026-11-27)
 
-## Ziel
+## Deutsch
+
+### Ziel
 
 MKV-Dateien verlustfrei in MP4 umpacken, damit Kodi beim Spulen nicht ruckelt.
 Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
-## Stand
+### Stand
 
-- **v3.03 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.03>
+- **v3.04 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.04>
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.03.exe` — liegt nur lokal, ist **Release-Asset** (nicht im Repo).
+- EXE: `dist\mkv2mp4_v3.04.exe` — liegt nur lokal, ist **Release-Asset** (nicht im Repo).
+- Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
+  `-sprache de|en`.
 - Oberfläche: WPF, DPI-unabhängig (bei 175 % getestet, 1435×665 physisch, scharf).
 - Konvertierung: 1–3 parallel, Fortschritt je Datei aus `ffmpeg -progress`, Gesamtbalken und
   Zähler laufen mit, Pause (stoppt Nachschub), Abbruch (beendet Prozesse, löscht angefangene
@@ -17,51 +21,119 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 - Prüfung je Datei: gleiche Videopaketzahl, Dauer ±0,5 s; sonst Fehler.
 - Untertitel: nicht übernommen, aber sichtbar gemeldet („Fertig (ohne UT)", Anzahl in Statuszeile).
 
-## Architektur
+### Architektur
 
 Alles in `src/WpfMain.cs`:
 
+- `Texte` — alle sichtbaren Texte als DE/EN-Paare; Sprache aus `CurrentUICulture`, übersteuerbar.
 - `Job` — eine Datei (Quelle, Ziel, Größe, Dauer, Prozent, Status, Untertitelzahl) mit
   `INotifyPropertyChanged`; `StatusAuffrischen()` meldet StatusText/StatusBrush neu.
-- `MainWindow` — XAML als Zeichenkette (`XamlReader.Parse`), danach Steuerung per Name.
+- `MainWindow` — XAML als Zeichenkette mit `$PLATZHALTER$`, die `XamlBauen()` ersetzt, dann
+  `XamlReader.Parse`; Steuerung per Name.
 - Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; jeder Job läuft in `Task.Run`.
-- `StarteFfmpeg` liest `-progress pipe:1` (Zeilen `out_time_us=…`) und meldet Prozent über den
-  Dispatcher, inklusive `StatistikAktualisieren()`.
-- `PruefeKompatibel` (ffprobe CSV, zählt Untertitelspuren), `Pakete`/`PruefePakete`.
+- `StarteFfmpeg` liest `-progress pipe:1` (`out_time_us=…`) und meldet Prozent über den Dispatcher,
+  inklusive `StatistikAktualisieren()`.
 
-## Entscheidungen (und warum)
+### Entscheidungen (und warum)
 
 1. **WPF statt WinForms.** WinForms ließ sich unter 175 % nicht zuverlässig skalieren.
 2. **Remux statt Neukodierung.** Zweck des Programms; Kodierung kostet Qualität und Zeit.
 3. **Vorhandene MP4 nicht überschreiben.** Status „Vorhanden", kein Dialog, kein Datenverlust.
-4. **Pause = Nachschub stoppen.** Laufende Dateien laufen zu Ende; „Fortsetzen" startet die nächsten.
+4. **Pause = Nachschub stoppen.** Laufende Dateien laufen zu Ende.
 5. **Prüfung nach jeder Datei.** Schutz davor, eine kaputte Ausgabe als Erfolg zu melden.
-6. **Untertitel = Hinweis, kein Fehler.** PGS/SRT passen nicht in MP4; Video-/Toncodecs, die nicht
-   passen (DTS), bleiben ein Fehler.
-7. **dist/ nicht versioniert.** Die EXE wird je Release angehängt (`gh release upload`), damit
-   `.gitignore` keine Ausnahme je Version braucht.
+6. **Untertitel = Hinweis, kein Fehler.** PGS/SRT passen nicht in MP4; DTS & Co. bleiben Fehler.
+7. **dist/ nicht versioniert.** EXE je Release per `gh release upload` anhängen.
+8. **Sprache aus dem System, nicht per Umschalter.** Kein zusätzliches Bedienelement; `-sprache`
+   nur als Übersteuerung für Tests und Support.
 
-## Fallstricke (teuer gelernt)
+### Fallstricke (teuer gelernt)
 
-- `ffprobe -of csv=p=0` liefert **Codec zuerst, Typ danach** (`h264,video`) — nicht umgekehrt.
-- Fortschritt nur über `-progress pipe:1`; `-stats` schreibt auf stderr und ist nicht parsebar.
-- Screenshots/`GetWindowRect` aus einer **nicht DPI-fähigen** Shell liefern virtualisierte Werte
-  und schneiden das Bild ab. Vorher `SetProcessDPIAware()` aufrufen.
+- `ffprobe -of csv=p=0` liefert **Codec zuerst, Typ danach** (`h264,video`).
+- Fortschritt nur über `-progress pipe:1`; `-stats` schreibt auf stderr.
+- Screenshots/`GetWindowRect` brauchen eine **DPI-fähige** Shell (`SetProcessDPIAware()`); bei
+  verdeckten Fenstern `PrintWindow` mit Flag 2 nutzen.
 - `ProcessStartInfo.ArgumentList` gibt es im .NET Framework nicht; Argumente als String quoten.
-- UI-Abfrage per `UIAutomationClient` scheitert in **PowerShell 7** (Assemblyversion 10.0.0.0);
-  mit `powershell.exe` (5.1) funktioniert es.
+- `UIAutomationClient` scheitert in **PowerShell 7**; mit `powershell.exe` (5.1) funktioniert es.
 - ffmpeg bei Abbruch killen und die angefangene Zieldatei löschen.
+- Testdateien nie in Nutzer-Videoordnern anlegen; `%TEMP%` verwenden.
 
-## Offene Punkte
+### Offene Punkte
 
-- **Zweisprachigkeit** (deutsch + englisch) für Oberfläche und Repo — offener Auftrag.
-- Release-Seiten: Titel nur `v<version>`, keine weiteren Texte in den Versionen.
 - Erster Lauf über die echten Serienordner (viele Dateien, Netzwerkpfad) und Spultest in Kodi.
 - Pause-Semantik ist dokumentiert, aber noch nicht mit sehr langen Dateien praktisch geprüft.
 
-## Nächster Schritt
+### Nächster Schritt
 
-1. Zweisprachigkeit umsetzen (Sprachumschaltung oder zweisprachige Texte), Version 3.04.
-2. Testlauf mit einem echten Serienordner (kleine Auswahl, `Unterordner` aus).
-3. Ergebnis in Kodi spulen; erst danach den ganzen Bestand umwandeln.
-4. Bei Änderungen: Version in `version.txt` anheben, bauen, committen, Release + `gh release upload`.
+1. Testlauf mit einem echten Serienordner (kleine Auswahl, `Unterordner` aus).
+2. Ergebnis in Kodi spulen; erst danach den ganzen Bestand umwandeln.
+3. Bei Änderungen: Version in `version.txt` anheben, bauen, committen, Release + `gh release upload`.
+
+---
+
+## English
+
+### Goal
+
+Remux MKV files into MP4 losslessly so Kodi can seek without stutter.
+Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
+
+### State
+
+- **v3.04 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.04>
+- Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
+- EXE: `dist\mkv2mp4_v3.04.exe` — local only, attached as a **release asset** (not in the repo).
+- UI in German and English: German for a German Windows display language, otherwise English;
+  override with `-sprache de|en`.
+- UI: WPF, DPI-independent (tested at 175 %, 1435×665 physical pixels, sharp).
+- Conversion: 1–3 in parallel, per-file progress from `ffmpeg -progress`, overall bar and counters
+  update live, pause (stops feeding), cancel (kills processes, deletes partial outputs), start
+  resumes afterwards without a rescan.
+- Verification per file: identical video packet count, duration within ±0.5 s; otherwise error.
+- Subtitles: not copied, but reported ("Done (no subs)", count in the status bar).
+
+### Architecture
+
+All in `src/WpfMain.cs`:
+
+- `Texte` — every visible string as a DE/EN pair; language from `CurrentUICulture`, overridable.
+- `Job` — one file (source, target, size, duration, percent, status, subtitle count) with
+  `INotifyPropertyChanged`; `StatusAuffrischen()` re-raises StatusText/StatusBrush.
+- `MainWindow` — XAML as a string with `$PLACEHOLDERS$` replaced by `XamlBauen()`, then
+  `XamlReader.Parse`; controls accessed by name.
+- Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; each job runs in `Task.Run`.
+- `StarteFfmpeg` reads `-progress pipe:1` (`out_time_us=…`) and reports percent through the
+  dispatcher, including `StatistikAktualisieren()`.
+
+### Decisions (and why)
+
+1. **WPF instead of WinForms.** WinForms did not scale reliably at 175 %.
+2. **Remux instead of re-encoding.** That is the purpose; encoding costs quality and time.
+3. **Never overwrite existing MP4 files.** Status "Present", no dialog, no data loss.
+4. **Pause = stop feeding.** Running files finish first.
+5. **Verify after every file.** Protects against reporting a broken output as success.
+6. **Subtitles = hint, not an error.** PGS/SRT do not fit MP4; DTS etc. remain errors.
+7. **dist/ is not versioned.** Attach the EXE per release with `gh release upload`.
+8. **Language from the system, not a switch.** No extra control; `-sprache` is a test/support
+   override only.
+
+### Pitfalls (learned the hard way)
+
+- `ffprobe -of csv=p=0` returns **codec first, type second** (`h264,video`).
+- Progress only via `-progress pipe:1`; `-stats` writes to stderr.
+- Screenshots/`GetWindowRect` need a **DPI-aware** shell (`SetProcessDPIAware()`); for covered
+  windows use `PrintWindow` with flag 2.
+- `ProcessStartInfo.ArgumentList` does not exist in the .NET Framework; quote a single string.
+- `UIAutomationClient` fails in **PowerShell 7**; use `powershell.exe` (5.1).
+- Kill ffmpeg on cancel and delete the partial target file.
+- Never create test files in user video folders; use `%TEMP%`.
+
+### Open points
+
+- First run over the real show folders (many files, network path) and a seek test in Kodi.
+- Pause semantics are documented but not yet exercised with very long files.
+
+### Next step
+
+1. Test run on a real show folder (small selection, `Subfolders` off).
+2. Seek through the result in Kodi; only then convert the whole library.
+3. On changes: bump `version.txt`, build, commit, create release + `gh release upload`.

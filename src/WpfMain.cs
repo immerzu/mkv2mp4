@@ -16,6 +16,135 @@ namespace Mkv2Mp4
 {
     internal enum JobStatus { Wartet, Aktiv, Fertig, Fehler, Vorhanden, Abgebrochen }
 
+    // Alle sichtbaren Texte: deutsch bei deutscher Windows-Sprache, sonst englisch.
+    // Mit "-sprache de|en" übersteuerbar.
+    internal static class Texte
+    {
+        private static string _sprache;
+
+        public static bool Setze(string sprache)
+        {
+            if (string.Equals(sprache, "de", StringComparison.OrdinalIgnoreCase)) { _sprache = "de"; return true; }
+            if (string.Equals(sprache, "en", StringComparison.OrdinalIgnoreCase)) { _sprache = "en"; return true; }
+            return false;
+        }
+
+        public static bool De
+        {
+            get
+            {
+                if (_sprache != null) return _sprache == "de";
+                return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de";
+            }
+        }
+
+        public static string W(string de, string en) { return De ? de : en; }
+
+        public static string Titel { get { return "MKV → MP4 Converter"; } }
+        public static string Quelle { get { return W("Quelle:", "Source:"); } }
+        public static string Ziel { get { return W("Ziel:", "Target:"); } }
+        public static string Durchsuchen { get { return W("Durchsuchen …", "Browse …"); } }
+        public static string Unterordner { get { return W("Unterordner", "Subfolders"); } }
+        public static string Parallel { get { return W("Parallele Prozesse:", "Parallel jobs:"); } }
+        public static string NeuEinlesen { get { return W("Neu einlesen", "Rescan"); } }
+        public static string MkvKopf { get { return Header("MKV – Quelldateien", "MKV – source files"); } }
+        public static string Mp4Kopf { get { return Header("MP4 – Zieldateien", "MP4 – output files"); } }
+        public static string SpalteName { get { return W("Dateiname", "File name"); } }
+        public static string SpalteGroesse { get { return W("Größe", "Size"); } }
+        public static string SpalteFortschritt { get { return W("Fortschritt", "Progress"); } }
+        public static string SpalteStatus { get { return W("Status", "Status"); } }
+        public static string GesamtKurz { get { return W("Gesamt:", "Total:"); } }
+        public static string Start { get { return W("Start", "Start"); } }
+        public static string Pause { get { return W("Pause", "Pause"); } }
+        public static string Fortsetzen { get { return W("Fortsetzen", "Resume"); } }
+        public static string Abbruch { get { return W("Abbruch", "Cancel"); } }
+        public static string Bereit { get { return W("Bereit.", "Ready."); } }
+        public static string ProzentNull { get { return "0 %"; } }
+
+        public static string Header(string de, string en) { return De ? de : en; }
+        public static string MitAnzahl(string kopf, int n) { return kopf + " (" + n + ")"; }
+
+        public static string OrdnerWaehlen { get { return W("Ordner wählen", "Choose folder"); } }
+
+        public static string QuellordnerFehlt { get { return W("Quellordner nicht erreichbar.", "Source folder not reachable."); } }
+        public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
+        public static string KeineMkv { get { return W("Keine MKV-Dateien gefunden.", "No MKV files found."); } }
+        public static string Eingelesen(int n) { return De ? n + " MKV-Datei(en) eingelesen." : n + " MKV file(s) loaded."; }
+
+        public static string StatistikGesamt(int n, string groesse)
+        {
+            return De ? "Gesamt: " + n + " Dateien / " + groesse : "Total: " + n + " files / " + groesse;
+        }
+
+        public static string Statistik(int art, int a, int b)
+        {
+            switch (art)
+            {
+                case 0: return W("Fertig: ", "Done: ") + a;
+                case 1: return W("Aktiv: ", "Active: ") + a + "/" + b;
+                case 2: return W("Wartend: ", "Pending: ") + a;
+                default: return W("Fehler: ", "Errors: ") + a;
+            }
+        }
+
+        public static string FfmpegFehlt { get { return W("ffmpeg/ffprobe nicht gefunden.", "ffmpeg/ffprobe not found."); } }
+        public static string ZielFehlt(string msg) { return W("Zielordner nicht erreichbar: ", "Target folder not reachable: ") + msg; }
+        public static string NichtsZuTun { get { return W("Nichts zu tun – alle Dateien sind fertig oder vorhanden.", "Nothing to do – all files are done or present."); } }
+        public static string Laeuft { get { return W("Konvertierung läuft", "Conversion running"); } }
+        public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
+        public static string AbgebrochenKurz { get { return W("Abgebrochen", "Cancelled"); } }
+        public static string AbbruchLaeuft { get { return W("Abbruch läuft...", "Cancelling..."); } }
+
+        public static string Abschluss(int fehler)
+        {
+            return fehler > 0
+                ? (De ? "Fertig mit " + fehler + " Fehler(n)" : "Finished with " + fehler + " error(s)")
+                : W("Konvertierung abgeschlossen", "Conversion finished");
+        }
+
+        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt)
+        {
+            string s = De ? "Fertig: " + fertig + " von " + gesamt + " Datei(en)."
+                          : "Done: " + fertig + " of " + gesamt + " file(s).";
+            if (ohneUt > 0) s += De ? " " + ohneUt + " Datei(en) ohne Untertitelspur(en)."
+                                   : " " + ohneUt + " file(s) without subtitle tracks.";
+            return s;
+        }
+
+        public static string UtHinweis(string name, int n)
+        {
+            return De ? name + ": " + n + " Untertitelspur(en) nicht übernommen."
+                      : name + ": " + n + " subtitle track(s) not copied.";
+        }
+
+        public static string Verbunden(string pfad) { return W("Zielordner verbunden: ", "Target folder connected: ") + pfad; }
+
+        // Status einer Datei
+        public static string Status(JobStatus s, int slot, int untertitel)
+        {
+            switch (s)
+            {
+                case JobStatus.Aktiv: return W("Aktiv ", "Active ") + slot;
+                case JobStatus.Fertig: return untertitel > 0 ? W("Fertig (ohne UT)", "Done (no subs)") : W("Fertig", "Done");
+                case JobStatus.Fehler: return W("Fehler", "Error");
+                case JobStatus.Vorhanden: return W("Vorhanden", "Present");
+                case JobStatus.Abgebrochen: return W("Abbruch", "Cancelled");
+                default: return W("Wartet", "Waiting");
+            }
+        }
+
+        // Fehlertexte der Prüfung
+        public static string VideoPasstNicht(string codec) { return W("Videocodec '" + codec + "' passt nicht in MP4", "video codec '" + codec + "' does not fit MP4"); }
+        public static string TonPasstNicht(string codec) { return W("Tonspur-Codec '" + codec + "' passt nicht in MP4", "audio codec '" + codec + "' does not fit MP4"); }
+        public static string KeinVideo { get { return W("keine Videospur", "no video track"); } }
+        public static string ProbeFehlt { get { return W("ffprobe konnte die Datei nicht lesen", "ffprobe could not read the file"); } }
+        public static string FfmpegCode(int code) { return W("ffmpeg endete mit Code ", "ffmpeg exited with code ") + code; }
+        public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
+        public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
+        public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
+        public static string DauerWeicht(double a, double b) { return W("Dauer weicht ab: ", "duration differs: ") + a + " → " + b; }
+    }
+
     internal sealed class Job : INotifyPropertyChanged
     {
         private int _prozent;
@@ -75,18 +204,7 @@ namespace Mkv2Mp4
 
         public string StatusText
         {
-            get
-            {
-                switch (_status)
-                {
-                    case JobStatus.Aktiv: return "Aktiv " + Slot;
-                    case JobStatus.Fertig: return Untertitel > 0 ? "Fertig (ohne UT)" : "Fertig";
-                    case JobStatus.Fehler: return "Fehler";
-                    case JobStatus.Vorhanden: return "Vorhanden";
-                    case JobStatus.Abgebrochen: return "Abbruch";
-                    default: return "Wartet";
-                }
-            }
+            get { return Texte.Status(_status, Slot, Untertitel); }
         }
 
         // Status-Text/Anzeige neu melden, wenn sich nur der Slot ändert.
@@ -145,11 +263,12 @@ namespace Mkv2Mp4
         public static string Groesse(long bytes)
         {
             string[] e = new string[] { "B", "KB", "MB", "GB", "TB" };
+            CultureInfo c = Texte.De ? CultureInfo.CurrentCulture : CultureInfo.InvariantCulture;
             double v = bytes;
             int i = 0;
             while (v >= 1024 && i < 4) { v /= 1024; i++; }
-            if (i == 0) return bytes.ToString(CultureInfo.CurrentCulture) + " B";
-            return v.ToString("N1", CultureInfo.CurrentCulture) + " " + e[i];
+            if (i == 0) return bytes.ToString(c) + " B";
+            return v.ToString("N1", c) + " " + e[i];
         }
 
         public static string Q(string s)
@@ -200,7 +319,7 @@ namespace Mkv2Mp4
     {
         private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='MKV → MP4 Converter' Width='820' Height='380' MinWidth='760' MinHeight='340'
+        Title='$TITEL$' Width='820' Height='380' MinWidth='760' MinHeight='340'
         WindowStartupLocation='CenterScreen' FontFamily='Segoe UI' FontSize='12'
         Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
 <Window.Resources>
@@ -263,9 +382,9 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='128'/>
       </Grid.ColumnDefinitions>
-      <TextBlock Text='Quelle:' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <TextBlock Text='$QUELLE$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <TextBox x:Name='TxtQuelle' Grid.Column='1' Height='24' VerticalContentAlignment='Center' Padding='4,0'/>
-      <Button x:Name='BtnQuelle' Grid.Column='2' Content='Durchsuchen …' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnQuelle' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
     <Grid Grid.Row='1' Margin='0,6,0,0'>
@@ -274,9 +393,9 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='128'/>
       </Grid.ColumnDefinitions>
-      <TextBlock Text='Ziel:' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <TextBlock Text='$ZIEL$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <TextBox x:Name='TxtZiel' Grid.Column='1' Height='24' VerticalContentAlignment='Center' Padding='4,0'/>
-      <Button x:Name='BtnZiel' Grid.Column='2' Content='Durchsuchen …' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnZiel' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
     <Grid Grid.Row='2' Margin='0,6,0,0'>
@@ -287,12 +406,12 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='Auto'/>
       </Grid.ColumnDefinitions>
-      <CheckBox x:Name='ChkUnter' Content='Unterordner' IsChecked='True' VerticalAlignment='Center'/>
-      <TextBlock Grid.Column='1' Text='Parallele Prozesse:' Margin='14,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <CheckBox x:Name='ChkUnter' Content='$UNTER$' IsChecked='True' VerticalAlignment='Center'/>
+      <TextBlock Grid.Column='1' Text='$PARALLEL$' Margin='14,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24' SelectedIndex='2'>
         <ComboBoxItem Content='1'/><ComboBoxItem Content='2'/><ComboBoxItem Content='3'/>
       </ComboBox>
-      <Button x:Name='BtnNeu' Grid.Column='4' Content='Neu einlesen' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
     <Grid Grid.Row='3' Margin='0,8,0,2'>
@@ -300,22 +419,22 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='43*'/>
         <ColumnDefinition Width='57*'/>
       </Grid.ColumnDefinitions>
-      <TextBlock x:Name='LblMkvKopf' Text='MKV – Quelldateien' FontWeight='Bold' Foreground='#1F2937'/>
-      <TextBlock x:Name='LblMp4Kopf' Grid.Column='1' Text='MP4 – Zieldateien' FontWeight='Bold' Foreground='#1F2937'/>
+      <TextBlock x:Name='LblMkvKopf' Text='$MKVKOPF$' FontWeight='Bold' Foreground='#1F2937'/>
+      <TextBlock x:Name='LblMp4Kopf' Grid.Column='1' Text='$MP4KOPF$' FontWeight='Bold' Foreground='#1F2937'/>
     </Grid>
 
     <ListView x:Name='Liste' Grid.Row='4' BorderBrush='#D8DDE4' BorderThickness='1'
               Background='White' FontFamily='Segoe UI' FontSize='12' ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
       <ListView.View>
         <GridView>
-          <GridViewColumn Header='Dateiname' Width='190' DisplayMemberBinding='{Binding Name}'/>
-          <GridViewColumn Header='Größe' Width='84'>
+          <GridViewColumn Header='$NAME$' Width='190' DisplayMemberBinding='{Binding Name}'/>
+          <GridViewColumn Header='$GROESSE$' Width='84'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding GroesseText}' TextAlignment='Right' Foreground='#4B5563'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='Dateiname' Width='175' DisplayMemberBinding='{Binding ZielName}'/>
-          <GridViewColumn Header='Fortschritt' Width='200'>
+          <GridViewColumn Header='$NAME$' Width='175' DisplayMemberBinding='{Binding ZielName}'/>
+          <GridViewColumn Header='$FORT$' Width='200'>
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <Grid>
@@ -330,7 +449,7 @@ namespace Mkv2Mp4
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='Status' Width='115'>
+          <GridViewColumn Header='$STAT$' Width='115'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding StatusText}' Foreground='{Binding StatusBrush}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
@@ -347,11 +466,11 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
       </Grid.ColumnDefinitions>
-      <TextBlock x:Name='LblGesamt' Text='Gesamt: 0 Dateien / 0 B' Foreground='#1F2937' VerticalAlignment='Center'/>
-      <TextBlock x:Name='LblFertig' Grid.Column='1' Text='Fertig: 0' Foreground='#2E9E43' Margin='14,0,0,0'/>
-      <TextBlock x:Name='LblAktiv' Grid.Column='2' Text='Aktiv: 0/3' Foreground='#3B82F6' Margin='14,0,0,0'/>
-      <TextBlock x:Name='LblWartend' Grid.Column='3' Text='Wartend: 0' Foreground='#4B5563' Margin='14,0,0,0'/>
-      <TextBlock x:Name='LblFehler' Grid.Column='4' Text='Fehler: 0' Foreground='#DC2626' Margin='14,0,0,0' Visibility='Collapsed'/>
+      <TextBlock x:Name='LblGesamt' Text='$GESAMT0$' Foreground='#1F2937' VerticalAlignment='Center'/>
+      <TextBlock x:Name='LblFertig' Grid.Column='1' Text='$FERTIG0$' Foreground='#2E9E43' Margin='14,0,0,0'/>
+      <TextBlock x:Name='LblAktiv' Grid.Column='2' Text='$AKTIV0$' Foreground='#3B82F6' Margin='14,0,0,0'/>
+      <TextBlock x:Name='LblWartend' Grid.Column='3' Text='$WARTEND0$' Foreground='#4B5563' Margin='14,0,0,0'/>
+      <TextBlock x:Name='LblFehler' Grid.Column='4' Text='$FEHLER0$' Foreground='#DC2626' Margin='14,0,0,0' Visibility='Collapsed'/>
     </Grid>
 
     <Grid Grid.Row='6' Margin='0,6,0,0'>
@@ -363,13 +482,13 @@ namespace Mkv2Mp4
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
       </Grid.ColumnDefinitions>
-      <TextBlock Text='Gesamt:' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <TextBlock Text='$GESAMT$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ProgressBar x:Name='BarGesamt' Grid.Column='1' Height='12' VerticalAlignment='Center'
                    Foreground='#3B82F6' Background='#E5E7EB' BorderThickness='0'/>
-      <TextBlock x:Name='LblProzent' Grid.Column='2' Text='0 %' TextAlignment='Right' VerticalAlignment='Center' Foreground='#4B5563'/>
-      <Button x:Name='BtnStart' Grid.Column='3' Content='Start' Style='{StaticResource Btn}' Margin='8,0,0,0'/>
-      <Button x:Name='BtnPause' Grid.Column='4' Content='Pause' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
-      <Button x:Name='BtnAbbruch' Grid.Column='5' Content='Abbruch' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
+      <TextBlock x:Name='LblProzent' Grid.Column='2' Text='$P0$' TextAlignment='Right' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <Button x:Name='BtnStart' Grid.Column='3' Content='$START$' Style='{StaticResource Btn}' Margin='8,0,0,0'/>
+      <Button x:Name='BtnPause' Grid.Column='4' Content='$PAUSE$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
+      <Button x:Name='BtnAbbruch' Grid.Column='5' Content='$ABBRUCH$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
     </Grid>
 
     <Border Grid.Row='7' Margin='0,6,0,0' Background='#EEF1F5' BorderBrush='#D8DDE4' BorderThickness='0,1,0,0' Padding='6,3'>
@@ -378,7 +497,7 @@ namespace Mkv2Mp4
           <ColumnDefinition Width='*'/>
           <ColumnDefinition Width='Auto'/>
         </Grid.ColumnDefinitions>
-        <TextBlock x:Name='StLinks' Text='Bereit.' Foreground='#4B5563'/>
+        <TextBlock x:Name='StLinks' Text='$BEREIT$' Foreground='#4B5563'/>
         <TextBlock x:Name='StRechts' Grid.Column='1' Text='' Foreground='#4B5563'/>
       </Grid>
     </Border>
@@ -409,6 +528,35 @@ namespace Mkv2Mp4
         private string _startQuelle, _startZiel;
         private bool _autostart;
 
+        private static string XamlBauen()
+        {
+            return Xaml
+                .Replace("$TITEL$", Texte.Titel)
+                .Replace("$QUELLE$", Texte.Quelle)
+                .Replace("$ZIEL$", Texte.Ziel)
+                .Replace("$DURCH$", Texte.Durchsuchen)
+                .Replace("$UNTER$", Texte.Unterordner)
+                .Replace("$PARALLEL$", Texte.Parallel)
+                .Replace("$NEU$", Texte.NeuEinlesen)
+                .Replace("$MKVKOPF$", Texte.MkvKopf)
+                .Replace("$MP4KOPF$", Texte.Mp4Kopf)
+                .Replace("$NAME$", Texte.SpalteName)
+                .Replace("$GROESSE$", Texte.SpalteGroesse)
+                .Replace("$FORT$", Texte.SpalteFortschritt)
+                .Replace("$STAT$", Texte.SpalteStatus)
+                .Replace("$GESAMT0$", Texte.StatistikGesamt(0, "0 B"))
+                .Replace("$FERTIG0$", Texte.Statistik(0, 0, 0))
+                .Replace("$AKTIV0$", Texte.Statistik(1, 0, 3))
+                .Replace("$WARTEND0$", Texte.Statistik(2, 0, 0))
+                .Replace("$FEHLER0$", Texte.Statistik(3, 0, 0))
+                .Replace("$GESAMT$", Texte.GesamtKurz)
+                .Replace("$P0$", Texte.ProzentNull)
+                .Replace("$START$", Texte.Start)
+                .Replace("$PAUSE$", Texte.Pause)
+                .Replace("$ABBRUCH$", Texte.Abbruch)
+                .Replace("$BEREIT$", Texte.Bereit);
+        }
+
         public MainWindow(string quelle, string ziel, bool autostart)
         {
             _startQuelle = quelle;
@@ -418,7 +566,7 @@ namespace Mkv2Mp4
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
 
-            Window w = (Window)XamlReader.Parse(Xaml);
+            Window w = (Window)XamlReader.Parse(XamlBauen());
 
             // Inhalte des geparsten Fensters übernehmen
             Content = w.Content;
@@ -486,7 +634,7 @@ namespace Mkv2Mp4
         {
             using (var d = new System.Windows.Forms.FolderBrowserDialog())
             {
-                d.Description = "Ordner wählen";
+                d.Description = Texte.OrdnerWaehlen;
                 d.ShowNewFolderButton = true;
                 if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
@@ -511,7 +659,7 @@ namespace Mkv2Mp4
             string quelle = _txtQuelle.Text.Trim();
             if (quelle.Length == 0 || !Directory.Exists(quelle))
             {
-                _stLinks.Text = "Quellordner nicht erreichbar.";
+                _stLinks.Text = Texte.QuellordnerFehlt;
                 _stLinks.Foreground = Helfer.Rot;
                 return;
             }
@@ -528,7 +676,7 @@ namespace Mkv2Mp4
             try { dateien.AddRange(Directory.GetFiles(quelle, "*.mkv", opt)); }
             catch (Exception ex)
             {
-                _stLinks.Text = "Fehler beim Einlesen: " + ex.Message;
+                _stLinks.Text = Texte.EinleseFehler(ex.Message);
                 _stLinks.Foreground = Helfer.Rot;
                 return;
             }
@@ -536,7 +684,7 @@ namespace Mkv2Mp4
 
             _jobs.Clear();
             _barGesamt.Value = 0;
-            _lblProzent.Text = "0 %";
+            _lblProzent.Text = Texte.ProzentNull;
             _lblFehler.Visibility = Visibility.Collapsed;
 
             foreach (string f in dateien)
@@ -555,9 +703,9 @@ namespace Mkv2Mp4
                 _jobs.Add(j);
             }
 
-            _lblMkvKopf.Text = "MKV – Quelldateien (" + _jobs.Count + ")";
+            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _jobs.Count);
             StatistikAktualisieren();
-            _stLinks.Text = _jobs.Count == 0 ? "Keine MKV-Dateien gefunden." : _jobs.Count + " MKV-Datei(en) eingelesen.";
+            _stLinks.Text = _jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count);
             _stLinks.Foreground = _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau;
             if (mitMeldung) StatusPruefen();
         }
@@ -589,12 +737,12 @@ namespace Mkv2Mp4
                 }
             }
 
-            _lblMp4Kopf.Text = "MP4 – Zieldateien (" + vorhanden + ")";
-            _lblGesamt.Text = "Gesamt: " + _jobs.Count + " Dateien / " + Helfer.Groesse(summe);
-            _lblFertig.Text = "Fertig: " + fertig;
-            _lblAktiv.Text = "Aktiv: " + aktiv + "/" + ParallelAnzahl();
-            _lblWartend.Text = "Wartend: " + wartend;
-            _lblFehler.Text = "Fehler: " + fehler;
+            _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, vorhanden);
+            _lblGesamt.Text = Texte.StatistikGesamt(_jobs.Count, Helfer.Groesse(summe));
+            _lblFertig.Text = Texte.Statistik(0, fertig, 0);
+            _lblAktiv.Text = Texte.Statistik(1, aktiv, ParallelAnzahl());
+            _lblWartend.Text = Texte.Statistik(2, wartend, 0);
+            _lblFehler.Text = Texte.Statistik(3, fehler, 0);
             _lblFehler.Visibility = fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             int p = _jobs.Count == 0 ? 0 : (int)Math.Round((double)prozentSumme / _jobs.Count);
@@ -619,7 +767,7 @@ namespace Mkv2Mp4
             if (_laeuft || _jobs.Count == 0) return;
             if (_ffmpeg == null || _ffprobe == null)
             {
-                _stLinks.Text = "ffmpeg/ffprobe nicht gefunden.";
+                _stLinks.Text = Texte.FfmpegFehlt;
                 _stLinks.Foreground = Helfer.Rot;
                 return;
             }
@@ -627,7 +775,7 @@ namespace Mkv2Mp4
             try { Directory.CreateDirectory(_txtZiel.Text.Trim()); }
             catch (Exception ex)
             {
-                _stLinks.Text = "Zielordner nicht erreichbar: " + ex.Message;
+                _stLinks.Text = Texte.ZielFehlt(ex.Message);
                 _stLinks.Foreground = Helfer.Rot;
                 return;
             }
@@ -646,7 +794,7 @@ namespace Mkv2Mp4
             }
             if (_warteschlange.Count == 0)
             {
-                _stLinks.Text = "Nichts zu tun – alle Dateien sind fertig oder vorhanden.";
+                _stLinks.Text = Texte.NichtsZuTun;
                 _stLinks.Foreground = Helfer.Grau;
                 return;
             }
@@ -657,8 +805,8 @@ namespace Mkv2Mp4
             _btnStart.IsEnabled = false;
             _btnPause.IsEnabled = true;
             _btnAbbruch.IsEnabled = true;
-            _btnPause.Content = "Pause";
-            _stRechts.Text = "Konvertierung läuft";
+            _btnPause.Content = Texte.Pause;
+            _stRechts.Text = Texte.Laeuft;
             _stRechts.Foreground = Helfer.TextGrau;
 
             for (int s = 0; s < 3; s++) _slots[s] = false;
@@ -712,7 +860,7 @@ namespace Mkv2Mp4
                 int code = StarteFfmpeg(j);
                 if (_abbrechen) { Aufraeumen(j); return; }
                 if (code != 0 || !File.Exists(j.Ziel))
-                    throw new InvalidOperationException("ffmpeg endete mit Code " + code);
+                    throw new InvalidOperationException(Texte.FfmpegCode(code));
 
                 string pruef = PruefePakete(j.Quelle, j.Ziel);
                 if (pruef != null) throw new InvalidOperationException(pruef);
@@ -734,7 +882,7 @@ namespace Mkv2Mp4
                     j.StatusAuffrischen();
                     if (j.Status == JobStatus.Fertig && j.Untertitel > 0)
                     {
-                        _stLinks.Text = j.Name + ": " + j.Untertitel + " Untertitelspur(en) nicht übernommen.";
+                        _stLinks.Text = Texte.UtHinweis(j.Name, j.Untertitel);
                         _stLinks.Foreground = Helfer.TextGrau;
                     }
                     StatistikAktualisieren();
@@ -806,7 +954,7 @@ namespace Mkv2Mp4
             string stdout, stderr;
             int code = Helfer.Run(_ffprobe, "-v error -show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei),
                 out stdout, out stderr);
-            if (code != 0) return "ffprobe konnte die Datei nicht lesen";
+            if (code != 0) return Texte.ProbeFehlt;
 
             string[] videoOk = new string[] { "h264", "hevc", "mpeg4", "av1", "vp9" };
             string[] audioOk = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac" };
@@ -830,19 +978,19 @@ namespace Mkv2Mp4
                 {
                     hatVideo = true;
                     if (Array.IndexOf(videoOk, codec) < 0)
-                        return "Videocodec '" + codec + "' passt nicht in MP4";
+                        return Texte.VideoPasstNicht(codec);
                 }
                 else if (typ == "audio")
                 {
                     if (Array.IndexOf(audioOk, codec) < 0)
-                        return "Tonspur-Codec '" + codec + "' passt nicht in MP4";
+                        return Texte.TonPasstNicht(codec);
                 }
                 else if (typ == "subtitle")
                 {
                     untertitel++;
                 }
             }
-            if (!hatVideo) return "keine Videospur";
+            if (!hatVideo) return Texte.KeinVideo;
             return null;
         }
 
@@ -867,10 +1015,10 @@ namespace Mkv2Mp4
         private string PruefePakete(string quelle, string ziel)
         {
             long p1, p2; double d1, d2;
-            if (!Pakete(quelle, out p1, out d1)) return "Prüfung der Quelle nicht möglich";
-            if (!Pakete(ziel, out p2, out d2)) return "Prüfung der Zieldatei nicht möglich";
-            if (p1 != p2) return "Videopakete weichen ab: " + p1 + " → " + p2;
-            if (Math.Abs(d1 - d2) > 0.5) return "Dauer weicht ab: " + d1 + " → " + d2;
+            if (!Pakete(quelle, out p1, out d1)) return Texte.QuellePruefung;
+            if (!Pakete(ziel, out p2, out d2)) return Texte.ZielPruefung;
+            if (p1 != p2) return Texte.PaketeWeichen(p1, p2);
+            if (Math.Abs(d1 - d2) > 0.5) return Texte.DauerWeicht(d1, d2);
             return null;
         }
 
@@ -901,8 +1049,8 @@ namespace Mkv2Mp4
         {
             if (!_laeuft) return;
             _pausiert = !_pausiert;
-            _btnPause.Content = _pausiert ? "Fortsetzen" : "Pause";
-            _stRechts.Text = _pausiert ? "Pausiert – laufende Dateien laufen zu Ende" : "Konvertierung läuft";
+            _btnPause.Content = _pausiert ? Texte.Fortsetzen : Texte.Pause;
+            _stRechts.Text = _pausiert ? Texte.Pausiert : Texte.Laeuft;
             if (!_pausiert)
             {
                 int frei = ParallelAnzahl() - AktiveAnzahl();
@@ -921,7 +1069,7 @@ namespace Mkv2Mp4
         {
             if (!_laeuft) return;
             _abbrechen = true;
-            _stRechts.Text = "Abbruch läuft...";
+            _stRechts.Text = Texte.AbbruchLaeuft;
             lock (_prozessLock)
             {
                 foreach (Process p in _prozesse) { try { p.Kill(); } catch { } }
@@ -936,7 +1084,7 @@ namespace Mkv2Mp4
             _btnStart.IsEnabled = true;
             _btnPause.IsEnabled = false;
             _btnAbbruch.IsEnabled = false;
-            _stRechts.Text = "Abgebrochen";
+            _stRechts.Text = Texte.AbgebrochenKurz;
             _stRechts.Foreground = Helfer.Rot;
             StatistikAktualisieren();
         }
@@ -947,7 +1095,7 @@ namespace Mkv2Mp4
             _btnStart.IsEnabled = true;
             _btnPause.IsEnabled = false;
             _btnAbbruch.IsEnabled = false;
-            _btnPause.Content = "Pause";
+            _btnPause.Content = Texte.Pause;
 
             int fehler = 0, fertig = 0, ut = 0;
             foreach (Job j in _jobs)
@@ -959,10 +1107,9 @@ namespace Mkv2Mp4
                     if (j.Untertitel > 0) ut++;
                 }
             }
-            _stRechts.Text = fehler > 0 ? "Fertig mit " + fehler + " Fehler(n)" : "Konvertierung abgeschlossen";
+            _stRechts.Text = Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            _stLinks.Text = "Fertig: " + fertig + " von " + _jobs.Count + " Datei(en)."
-                + (ut > 0 ? " " + ut + " Datei(en) ohne Untertitelspur(en)." : "");
+            _stLinks.Text = Texte.AbschlussLinks(fertig, _jobs.Count, ut);
             _stLinks.Foreground = fehler > 0 ? Helfer.Rot : Helfer.TextGrau;
             StatistikAktualisieren();
         }
@@ -971,9 +1118,9 @@ namespace Mkv2Mp4
         {
             string ziel = _txtZiel.Text.Trim();
             bool da = ziel.Length > 0 && Directory.Exists(ziel);
-            _stLinks.Text = da ? "Zielordner verbunden: " + ziel : "Zielordner nicht erreichbar: " + ziel;
+            _stLinks.Text = da ? Texte.Verbunden(ziel) : Texte.ZielFehlt(ziel);
             _stLinks.Foreground = da ? Helfer.TextGrau : Helfer.Rot;
-            _stRechts.Text = _laeuft ? "Konvertierung läuft" : "Bereit";
+            _stRechts.Text = _laeuft ? Texte.Laeuft : Texte.Bereit;
         }
 
         private void OnClosing(object sender, CancelEventArgs e)
@@ -998,6 +1145,7 @@ namespace Mkv2Mp4
                 if (string.Equals(args[i], "-autostart", StringComparison.OrdinalIgnoreCase)) autostart = true;
                 else if (string.Equals(args[i], "-quelle", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) quelle = args[++i];
                 else if (string.Equals(args[i], "-ziel", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ziel = args[++i];
+                else if (string.Equals(args[i], "-sprache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) Texte.Setze(args[++i]);
             }
 
             try

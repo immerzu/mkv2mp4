@@ -1,24 +1,27 @@
 # AGENT_STATUS — mkv2mp4
 
-**Stand:** 2026-11-27, v3.03. **Harness:** OpenCode.
+## Deutsch
 
-## Ziel
+**Stand:** 2026-11-27, v3.04. **Harness:** OpenCode.
+
+### Ziel
 
 MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`), damit Kodi beim Spulen nicht ruckelt.
 Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
-## Stand
+### Stand
 
 - WPF-Oberfläche (`src/WpfMain.cs`), DPI-unabhängig, Fenster 820×380 logisch.
+- Zweisprachig: Deutsch bei deutscher Windows-Anzeigesprache, sonst Englisch; `-sprache de|en`.
 - Quelle/Ziel getrennt, Unterordner, 1–3 parallele Prozesse, Pause, Abbruch.
-- Fortschritt je Datei aus `ffmpeg -progress`; Gesamtbalken und Zähler laufen mit (Dispatcher).
+- Fortschritt je Datei aus `ffmpeg -progress`; Gesamtbalken und Zähler laufen mit.
 - Prüfung je Datei: Videopaketzahl gleich, Dauer ±0,5 s.
 - Untertitelspuren: Hinweis je Datei („Fertig (ohne UT)") und Anzahl in der Statuszeile.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
-- Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht mehr versioniert
+- Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
 
-## v3.03 — behobene Befunde
+### v3.03 — behobene Befunde
 
 1. `.gitignore`: `dist/` komplett ignoriert; `dist` aus dem Index entfernt; EXE am Release.
 2. Gesamtfortschritt: Prozent-Update ruft `StatistikAktualisieren()` über den Dispatcher.
@@ -27,7 +30,15 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 5. Pause-Text: „Pausiert – laufende Dateien laufen zu Ende".
 6. Kopfzeile „MP4 – Zieldateien (n)"; `j.Status = j.Status` durch `StatusAuffrischen()` ersetzt.
 
-## Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
+### v3.04 — Zweisprachigkeit
+
+- Klasse `Texte` mit allen sichtbaren Texten als DE/EN-Paare; XAML-Platzhalter `$…$` werden in
+  `XamlBauen()` ersetzt.
+- Sprache: `CurrentUICulture` (deutsch → Deutsch, sonst Englisch), Übersteuerung `-sprache de|en`.
+- Zahlenformat der Größen folgt der Sprache (13,2 MB / 13.2 MB).
+- `README.md`, `HANDOVER.md`, `AGENT_STATUS.md` zweisprachig; Release-Titel nur `v<version>`.
+
+### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 
 - Gesamtfortschritt v3.03 (1,76-GB-Datei, Abfrage per UI Automation, 25 ms): 0 % → 45 % → 91 %
   → 99 % → 100 % während des Laufs. Gegenprobe v3.02: 0 % bis 100 %, kein Zwischenwert.
@@ -38,19 +49,84 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Untertitel: Quelle test-ut.mkv hat `subrip,subtitle`; Oberfläche zeigt „Fertig (ohne UT)",
   Statuszeile „1 Datei(en) ohne Untertitelspur(en)".
 - Pause: Statuszeile „Pausiert – laufende Dateien laufen zu Ende", Knopf „Fortsetzen".
+- v3.04: Screenshot deutsch (Quelle/Ziel/Unterordner/Fortschritt/Status) und englisch
+  (Source/Target/Subfolders/Progress/Status, „Done (no subs)", „13.2 MB"), beide 3 Dateien fertig.
 - Fenster bei 175 % Skalierung: 1435×665 physisch (Screenshot DPI-fähig).
 
-## Repo
+### Repo
 
-- https://github.com/immerzu/mkv2mp4 (Branch main), Release v3.03 mit EXE als Asset.
+- <https://github.com/immerzu/mkv2mp4> (Branch main), Release v3.04 mit EXE als Asset.
 - Vor dem Push geprüft: keine IP-, Benutzer- oder lokalen Pfadangaben in den Dateien.
 
-## Offen
+### Offen
 
-- **Zweisprachigkeit (Auftrag Nutzer, 2026-11-27):** Oberfläche/Repo von rein deutsch auf
-  deutsch + englisch umstellen. Noch nicht begonnen.
-- **Release-Seite:** Titel nur `v3.03` bzw. `v<version>`, keine weiteren Texte in den Versionen
-  (ab v3.03 umgesetzt, bei künftigen Releases beibehalten).
 - Lauf über die echten Serienordner (Nutzer) und Spultest in Kodi.
 - Untertitel werden nicht übernommen (MP4 kann kein PGS); nur Hinweis, kein Abbruch.
 - Pause hält nur den Nachschub an; laufende Dateien laufen weiter.
+- Testdateien nur in `%TEMP%` erzeugen, nie in Nutzer-Videoordnern.
+
+---
+
+## English
+
+**State:** 2026-11-27, v3.04. **Harness:** OpenCode.
+
+### Goal
+
+Remux MKV files into MP4 losslessly (`-c copy`) so Kodi seeks without stutter. No re-encoding:
+bitrate, resolution and frame rate stay unchanged.
+
+### State
+
+- WPF UI (`src/WpfMain.cs`), DPI-independent, window 820×380 logical.
+- Bilingual: German for a German Windows display language, otherwise English; `-sprache de|en`.
+- Separate source/target folders, subfolders, 1–3 parallel jobs, pause, cancel.
+- Per-file progress from `ffmpeg -progress`; overall bar and counters update live.
+- Verification per file: identical video packet count, duration within ±0.5 s.
+- Subtitle tracks: hint per file ("Done (no subs)") and count in the status bar.
+- "Start" resumes all open files after a cancel or error (no rescan).
+- Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` is not versioned (release asset).
+
+### v3.03 — fixed findings
+
+1. `.gitignore`: `dist/` fully ignored; removed from the index; EXE attached to releases.
+2. Overall progress: the percent update calls `StatistikAktualisieren()` via the dispatcher.
+3. Start after cancel/error: all open jobs are queued, target file deleted beforehand.
+4. Subtitles: counted via ffprobe, "Done (no subs)" + status bar; no silent dropping.
+5. Pause text: "Paused – running files finish first".
+6. Header "MP4 – output files (n)"; `j.Status = j.Status` replaced by `StatusAuffrischen()`.
+
+### v3.04 — bilingual UI
+
+- `Texte` class with every visible string as a DE/EN pair; XAML placeholders `$…$` are replaced in
+  `XamlBauen()`.
+- Language: `CurrentUICulture` (German → German, otherwise English); override `-sprache de|en`.
+- Size number format follows the language (13,2 MB / 13.2 MB).
+- `README.md`, `HANDOVER.md`, `AGENT_STATUS.md` bilingual; release title is only `v<version>`.
+
+### Evidence (2026-11-27, test files generated with ffmpeg in a temp folder)
+
+- Overall progress v3.03 (1.76 GB file, polled via UI Automation, 25 ms): 0 % → 45 % → 91 % → 99 %
+  → 100 % during the run. Control run v3.02: 0 % to 100 %, no intermediate value.
+- Cancel/start: "before cancel 42 % | Active: 1/3"; cancel → "Cancelled", target deleted;
+  start → "0 % | Active: 1/3"; end "Done: 1", MP4 present.
+- Packet counts (`ffprobe -count_packets`): test-mkv 480→480, test-ts 480→480, test-ut 480→480;
+  duration within ±0.5 s. All three MP4 files created.
+- Subtitles: source test-ut.mkv has `subrip,subtitle`; UI shows "Done (no subs)", status bar
+  "1 file(s) without subtitle tracks".
+- Pause: status bar "Paused – running files finish first", button "Resume".
+- v3.04: screenshots German (Quelle/Ziel/Unterordner/Fortschritt/Status) and English
+  (Source/Target/Subfolders/Progress/Status, "Done (no subs)", "13.2 MB"), 3 files done in both.
+- Window at 175 % scaling: 1435×665 physical pixels (DPI-aware screenshot).
+
+### Repo
+
+- <https://github.com/immerzu/mkv2mp4> (branch main), release v3.04 with the EXE as asset.
+- Checked before push: no IP addresses, user names or local paths in the files.
+
+### Open
+
+- Run over the real show folders (user) and a seek test in Kodi.
+- Subtitles are not copied (MP4 cannot hold PGS); hint only, no abort.
+- Pause only stops feeding; running files continue.
+- Create test files in `%TEMP%` only, never in user video folders.

@@ -1,55 +1,121 @@
 # mkv2mp4
 
 Packt MKV-Dateien verlustfrei in MP4 um (Remux, **keine** Neukodierung) — gedacht gegen
-Ruckler beim Spulen in Kodi.
+Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-encoding).
 
-## Funktionen
+---
+
+## Deutsch
+
+### Funktionen
 
 - Quell- und Zielordner, inklusive Netzwerk- und UNC-Pfaden.
-- Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen“ auf Knopfdruck.
+- Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner einbeziehen (Struktur bleibt im Ziel erhalten).
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
-- Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken.
+- Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Untertitelspuren werden nicht übernommen (MP4 kann kein PGS); die Datei wird trotzdem umgepackt
   und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
 - Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. „Start" setzt danach
   alle offenen Dateien fort — ohne erneutes Einlesen.
-- Nach jeder Datei Prüfung: gleiche Videopaketzahl, Dauer ±0,5 s.
 
-## Verhalten
+### Verhalten
 
 - Die Quelldateien werden **nicht** verändert oder gelöscht.
-- Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden“ angezeigt.
-- Codecs, die MP4 nicht aufnehmen kann (z. B. DTS, PGS-Untertitel), führen zum Fehler statt zu
+- Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden" angezeigt.
+- Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. DTS), führen zum Fehler statt zu
   einer Neukodierung.
 
-## Oberfläche
+### Sprache
+
+Die Oberfläche ist deutsch und englisch. Sie folgt automatisch der Windows-Anzeigesprache
+(Deutsch → Deutsch, sonst Englisch). Übersteuern: `mkv2mp4.exe -sprache de` bzw. `-sprache en`.
+
+### Oberfläche
 
 WPF, DPI-unabhängig (scharf bei 100 %, 125 %, 150 %, 175 %), Fenster frei skalierbar.
 
-## Voraussetzungen
+### Voraussetzungen
 
 - Windows 10/11 (enthält .NET Framework 4.8).
 - `ffmpeg` und `ffprobe` im PATH oder neben der EXE.
 
-## Build
+### Build
 
 ```powershell
-pwsh -NoProfile -File .\build.ps1 -Version 3.01
+pwsh -NoProfile -File .\build.ps1
 ```
 
-Ergebnis: `dist\mkv2mp4_v3.01.exe` (eine Datei, keine Installation).
+Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation).
+Die Version steht in `version.txt` (Format `x.xx`). `dist/` ist nicht versioniert; die EXE wird
+als Release-Asset angehängt.
 
-Die Version steht in `version.txt` (Format `x.xx`).
-
-## Aufbau
+### Aufbau
 
 | Datei | Zweck |
 |---|---|
-| `src/WpfMain.cs` | Programm (WPF-Oberfläche, Job-Steuerung, ffmpeg-Aufrufe) |
+| `src/WpfMain.cs` | Programm (WPF-Oberfläche, Job-Steuerung, ffmpeg-Aufrufe, Texte DE/EN) |
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc |
-| `legacy/` | frühere PowerShell-Fassung (nicht mehr verwendet) |
+| `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
+
+---
+
+## English
+
+### Features
+
+- Separate source and target folders, including network and UNC paths.
+- Automatic scan after choosing a folder, plus a manual "Rescan" button.
+- Optional subfolders (the folder structure is kept in the target).
+- 1 to 3 parallel conversions; further files start automatically.
+- Per-file progress (real values from ffmpeg) plus a live overall progress bar.
+- Per-file status: waiting, active, done, present, error.
+- Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
+  "Done (no subs)", with the count shown in the status bar.
+- Pause stops feeding new files; running files finish first.
+- Cancel terminates running processes and deletes partially written outputs. "Start" then
+  resumes all open files without a rescan.
+
+### Behavior
+
+- Source files are **never** modified or deleted.
+- Existing MP4 files are **not** overwritten; they are shown as "Present".
+- Video/audio codecs that MP4 cannot hold (e.g. DTS) cause an error instead of re-encoding.
+
+### Language
+
+The user interface is German and English. It follows the Windows display language automatically
+(German → German, otherwise English). Override with `mkv2mp4.exe -sprache de` or `-sprache en`.
+
+### User interface
+
+WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable window.
+
+### Requirements
+
+- Windows 10/11 (includes .NET Framework 4.8).
+- `ffmpeg` and `ffprobe` in PATH or next to the EXE.
+
+### Build
+
+```powershell
+pwsh -NoProfile -File .\build.ps1
+```
+
+Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation).
+The version lives in `version.txt` (`x.xx`). `dist/` is not versioned; the EXE is attached as a
+release asset.
+
+### Layout
+
+| File | Purpose |
+|---|---|
+| `src/WpfMain.cs` | the program (WPF UI, job scheduler, ffmpeg calls, DE/EN texts) |
+| `src/app.manifest` | DPI awareness (PerMonitorV2) |
+| `src/VersionInfo.cs` | generated on every build |
+| `build.ps1` | compiles with the .NET Framework csc |
+| `legacy/` | earlier PowerShell and WinForms versions (unused) |

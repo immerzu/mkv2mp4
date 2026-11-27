@@ -29,12 +29,20 @@ pwsh -NoProfile -File .\build.ps1
 **Nach jeder Version:** committen, pushen, Release anlegen und EXE anhängen:
 
 ```powershell
-gh release create v<version> --title "v<version> — <Kurzbeschreibung>" --notes "<Changelog>" --target main
+gh release create v<version> --title "v<version>" --notes "" --target main
 gh release upload v<version> dist\mkv2mp4_v<version>.exe
 ```
 
-Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und wird ausschließlich am
-Release gehandelt.
+Release-Titel ist **nur** `v<version>` (die Release-Liste zeigt ausschließlich Versionsnummern),
+der Body bleibt leer. Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und
+wird ausschließlich am Release gehandelt.
+
+## Sprache der Oberfläche
+
+Deutsch und Englisch, automatisch nach der Windows-Anzeigesprache (deutsch → Deutsch, sonst
+Englisch). Übersteuern mit `-sprache de` bzw. `-sprache en`. Alle Texte stehen als DE/EN-Paare in
+`Texte`; XAML nutzt `$PLATZHALTER$`, ersetzt in `XamlBauen()`. Neue Texte immer in beiden
+Sprachen ergänzen.
 
 ## Harte Regeln
 
