@@ -54,8 +54,11 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile. Weitere Videospuren
   (z. B. Cover) werden ebenfalls nicht übernommen und als „Fertig (1. Video)" gemeldet.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
-- Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. „Start" setzt danach
-  alle offenen Dateien fort — ohne erneutes Einlesen.
+- Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. Danach ist der Lauf
+  vollständig zurückgesetzt: alle Dateien stehen wieder in der Liste (Status „Bereit"/„Vorhanden"),
+  alle Fortschrittsbalken und Zähler auf 0. „Start" beginnt einen neuen Lauf; vorhandene MP4 werden
+  wie gewohnt abgefragt.
+- Überschreib- und Verlust-Dialoge erscheinen im Stil des Hauptfensters (abgerundete Buttons).
 
 ### Verhalten
 
@@ -153,8 +156,10 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
   are dropped as well and reported as "Done (1st video)".
 - Pause stops feeding new files; running files finish first.
-- Cancel terminates running processes and deletes partially written outputs. "Start" then
-  resumes all open files without a rescan.
+- Cancel terminates running processes and deletes partially written outputs. The run is then fully
+  reset: all files are back in the list (status "Ready"/"Present"), every progress bar and counter is
+  set to 0. "Start" begins a new run; existing MP4 files are asked about as usual.
+- Overwrite and loss dialogs use the main window style (rounded buttons).
 
 ### Behavior
 

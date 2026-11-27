@@ -176,6 +176,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   vollständige Lesevorgänge.
 - Neuer Zeilenstatus „Prüfung" (blau), damit die Phase sichtbar ist.
 - Belege: 3 Dateien 3/3; Negativtest weiterhin „Pakete weichen ab (Video 1): 240 → 144".
+
+### v3.17 — Abbruch setzt vollständig zurück (FIX-007) + Dialogstil
+
+- Abbruch beendet ffmpeg **und** ffprobe (`Helfer.Prozesse`), wartet auf deren Ende, entfernt nur
+  angefangene Zieldateien und baut die Liste aus `_alleJobs` neu auf (auch bereits ausgeblendete).
+- Alle Fortschritte/Zähler auf 0; Status „Bereit"/„Vorhanden"; `_laufId` entwertet verspätete
+  Meldungen des alten Laufs.
+- Überschreib-/Verlust-/Hinweis-Dialoge als `MeldungDialog` im Hauptfenster-Stil (XamlStil.Btn).
+- Belege: Abbruch bei 72 % (3 parallel) → alle Zähler 0, 0 %, 0 Prozesse, keine MP4; 5 s später
+  unverändert; Abbruch während Prüfung (99 %) → MP4 (3,44 GB) erhalten, Zähler 0; Abbruch pausiert
+  → 0; nach 2 fertigen Dateien → 2 MP4 erhalten, dritte unvollständige gelöscht; 3 Start-Abbruch-
+  Zyklen jeweils 0; 2. Start → 3/3, 100 %.
+- Audit: Produktivcode 0 Klone.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### v3.14 - Prozess lief nach dem Schließen weiter

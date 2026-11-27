@@ -15,7 +15,7 @@ using System.Windows.Media.Imaging;
 
 namespace Mkv2Mp4
 {
-    internal enum JobStatus { Wartet, Aktiv, Pruefung, Fertig, Fehler, Vorhanden, Abgebrochen, Auswahl }
+    internal enum JobStatus { Wartet, Bereit, Aktiv, Pruefung, Fertig, Fehler, Vorhanden, Abgebrochen, Auswahl }
 
     // Eine Spur der Quelldatei mit Kompatibilitaetsbewertung fuer MP4.
     internal sealed class Spur : INotifyPropertyChanged
@@ -206,6 +206,9 @@ namespace Mkv2Mp4
             get { return W("Bitte zuerst eine Datei in der Liste auswählen.", "Select a file in the list first."); }
         }
         public static string Abgewaehlt { get { return W("abgewählt", "deselected"); } }
+        public static string Ja { get { return W("Ja", "Yes"); } }
+        public static string Nein { get { return W("Nein", "No"); } }
+        public static string Ok { get { return W("OK", "OK"); } }
         public static string MindestensEinVideo
         {
             get { return W("Mindestens eine Videospur muss ausgewählt bleiben.", "At least one video track must stay selected."); }
@@ -278,6 +281,7 @@ namespace Mkv2Mp4
                 case JobStatus.Auswahl: return W("Auswahl", "Select");
                 case JobStatus.Vorhanden: return W("Vorhanden", "Present");
                 case JobStatus.Abgebrochen: return W("Abbruch", "Cancelled");
+                case JobStatus.Bereit: return W("Bereit", "Ready");
                 default: return W("Wartet", "Waiting");
             }
         }
@@ -486,6 +490,7 @@ namespace Mkv2Mp4
             ziel.Title = quelle.Title;
             ziel.Width = quelle.Width;
             ziel.Height = quelle.Height;
+            ziel.SizeToContent = quelle.SizeToContent;
             ziel.MinWidth = quelle.MinWidth;
             ziel.MinHeight = quelle.MinHeight;
             ziel.WindowStartupLocation = quelle.WindowStartupLocation;
@@ -568,6 +573,10 @@ namespace Mkv2Mp4
             return werte;
         }
 
+        // Laufende ffprobe-Prozesse (fuer den Abbruch), threadsicher.
+        public static readonly List<Process> Prozesse = new List<Process>();
+        public static readonly object ProzessLock = new object();
+
         public static int Run(string exe, string args, out string stdout, out string stderr)
         {
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
@@ -575,7 +584,9 @@ namespace Mkv2Mp4
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            using (Process p = Process.Start(psi))
+            Process p = Process.Start(psi);
+            lock (ProzessLock) { Prozesse.Add(p); }
+            try
             {
                 Task<string> o = p.StandardOutput.ReadToEndAsync();
                 Task<string> e = p.StandardError.ReadToEndAsync();
@@ -584,6 +595,31 @@ namespace Mkv2Mp4
                 stderr = e.Result;
                 return p.ExitCode;
             }
+            finally
+            {
+                lock (ProzessLock) { Prozesse.Remove(p); }
+                p.Dispose();
+            }
+        }
+
+        // Logo aus der eingebetteten Ressource (build.ps1: /resource:src\logo.png,Mkv2Mp4.logo.png)
+        public static ImageSource Logo()
+        {
+            try
+            {
+                using (Stream s = typeof(Helfer).Assembly.GetManifestResourceStream("Mkv2Mp4.logo.png"))
+                {
+                    if (s == null) return null;
+                    BitmapImage b = new BitmapImage();
+                    b.BeginInit();
+                    b.CacheOption = BitmapCacheOption.OnLoad;
+                    b.StreamSource = s;
+                    b.EndInit();
+                    b.Freeze();
+                    return b;
+                }
+            }
+            catch { return null; }
         }
 
         public static string FindTool(string name)
@@ -779,6 +815,8 @@ $BTNSTYLE$
 
         private readonly bool[] _slots = new bool[MaxSlots];
         private readonly List<Process> _prozesse = new List<Process>();
+        private readonly List<Job> _alleJobs = new List<Job>();
+        private volatile int _laufId;
         private readonly object _prozessLock = new object();
 
         private TextBox _txtQuelle, _txtZiel;
@@ -803,21 +841,6 @@ $BTNSTYLE$
         private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo;
         private long _bytesGesamt;
 
-        // Logo aus der eingebetteten Ressource (build.ps1: /resource:src\logo.png,Mkv2Mp4.logo.png)
-        private static ImageSource LogoLaden()
-        {
-            using (Stream s = typeof(MainWindow).Assembly.GetManifestResourceStream("Mkv2Mp4.logo.png"))
-            {
-                if (s == null) return null;
-                BitmapImage b = new BitmapImage();
-                b.BeginInit();
-                b.CacheOption = BitmapCacheOption.OnLoad;
-                b.StreamSource = s;
-                b.EndInit();
-                b.Freeze();
-                return b;
-            }
-        }
 
         private static string XamlBauen()
         {
@@ -897,7 +920,7 @@ $BTNSTYLE$
             _stRechts = (TextBlock)w.FindName("StRechts");
 
             Image logo = (Image)w.FindName("LogoBild");
-            if (logo != null) logo.Source = LogoLaden();
+            if (logo != null) logo.Source = Helfer.Logo();
 
             _liste.ItemsSource = _jobs;
 
@@ -1076,6 +1099,7 @@ $BTNSTYLE$
                 Job j = ErzeugeJob(f, ziel, null);
                 if (j == null) continue;
                 _jobs.Add(j);
+                _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
                 neu++;
             }
@@ -1143,6 +1167,7 @@ $BTNSTYLE$
             }
 
             _jobs.Clear();
+            _alleJobs.Clear();
             _anzahlGesamt = 0;
             _anzahlFertig = 0;
             _anzahlMitUt = 0;
@@ -1157,6 +1182,7 @@ $BTNSTYLE$
                 Job j = ErzeugeJob(f, ziel, quelle);
                 if (j == null) continue;
                 _jobs.Add(j);
+                _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
             }
             _anzahlGesamt = _jobs.Count;
@@ -1315,11 +1341,12 @@ $BTNSTYLE$
                 bool? entscheidung = _ueberschreiben;
                 if (entscheidung == null)
                 {
-                    MessageBoxResult antwort = MessageBox.Show(
-                        Texte.UeberschreibenFrage(vorhanden.Count), Texte.Titel,
-                        MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                    if (antwort == MessageBoxResult.Cancel) return;
-                    entscheidung = antwort == MessageBoxResult.Yes;
+                    MeldungDialog frage = new MeldungDialog(Texte.Titel,
+                        Texte.UeberschreibenFrage(vorhanden.Count), 1);
+                    frage.Owner = this;
+                    frage.ShowDialog();
+                    if (frage.Abgebrochen) return;
+                    entscheidung = frage.Bestaetigt;
                 }
                 ueberschreiben = entscheidung.Value;
             }
@@ -1373,6 +1400,7 @@ $BTNSTYLE$
             }
 
             _laeuft = true;
+            _laufId++;
             _abbrechen = false;
             _pausiert = false;
             Knoepfe(LaufZustand.Laeuft);
@@ -1414,6 +1442,7 @@ $BTNSTYLE$
 
         private void Arbeite(Job j)
         {
+            int lauf = _laufId;
             try
             {
                 double dauer;
@@ -1423,8 +1452,13 @@ $BTNSTYLE$
                 string ordner = Path.GetDirectoryName(j.Ziel);
                 if (!string.IsNullOrEmpty(ordner) && !Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
 
-                int code = StarteFfmpeg(j);
-                if (_abbrechen) { Aufraeumen(j); return; }
+                int code = StarteFfmpeg(j, lauf);
+                if (_abbrechen)
+                {
+                    // Nur die eigene, unvollstaendige Datei entfernen (nicht die eines neuen Laufs).
+                    if (lauf == _laufId) Aufraeumen(j);
+                    return;
+                }
                 if (code != 0 || !File.Exists(j.Ziel))
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
@@ -1441,13 +1475,14 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                if (!_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; j.Hinweis = ex.Message; }
-                Aufraeumen(j);
+                if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; j.Hinweis = ex.Message; }
+                if (lauf == _laufId) Aufraeumen(j);
             }
             finally
             {
                 Dispatcher.Invoke(new Action(delegate
                 {
+                    if (lauf != _laufId) return;
                     if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
                     j.StatusAuffrischen();
@@ -1489,7 +1524,7 @@ $BTNSTYLE$
             catch { return false; }
         }
 
-        private int StarteFfmpeg(Job j)
+        private int StarteFfmpeg(Job j, int lauf)
         {
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
@@ -1511,7 +1546,7 @@ $BTNSTYLE$
             string line;
             while ((line = p.StandardOutput.ReadLine()) != null)
             {
-                if (_abbrechen) { try { p.Kill(); } catch { } break; }
+                if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
                 if (line.StartsWith("out_time_"))
                 {
                     int eq = line.IndexOf('=');
@@ -1988,22 +2023,51 @@ $BTNSTYLE$
         {
             if (!_laeuft) return;
             _abbrechen = true;
+            _laufId++;                      // alle Meldungen des alten Laufs entwerten
             _stRechts.Text = Texte.AbbruchLaeuft;
+
+            // ffmpeg beenden
             lock (_prozessLock)
             {
                 foreach (Process p in _prozesse) { try { p.Kill(); } catch { } }
+                foreach (Process p in _prozesse) { try { p.WaitForExit(3000); } catch { } }
             }
-            foreach (Job j in _jobs)
-            {
-                if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung || j.Status == JobStatus.Wartet)
-                    j.Status = JobStatus.Abgebrochen;
-            }
+            // ffprobe beenden (Pruefung/Analyse)
+            List<Process> proben;
+            lock (Helfer.ProzessLock) { proben = new List<Process>(Helfer.Prozesse); }
+            foreach (Process p in proben) { try { p.Kill(); } catch { } }
+            foreach (Process p in proben) { try { p.WaitForExit(3000); } catch { } }
+
+            // Nur angefangene Zieldateien entfernen (bei laufendem Remux).
+            foreach (Job j in _alleJobs)
+                if (j.Status == JobStatus.Aktiv) Aufraeumen(j);
+
+            // Auftraege und Anzeigen vollstaendig zuruecksetzen
             _warteschlange.Clear();
+            _pausiert = false;
+            _jobs.Clear();
+            foreach (Job j in _alleJobs)
+            {
+                j.Prozent = 0;
+                j.Fehler = null;
+                j.Hinweis = null;
+                j.Slot = 0;
+                j.Status = File.Exists(j.Ziel) ? JobStatus.Vorhanden : JobStatus.Bereit;
+                _jobs.Add(j);
+            }
+            _anzahlGesamt = _jobs.Count;
+            _anzahlFertig = 0;
+            _anzahlMitUt = 0;
+            _anzahlMitVideo = 0;
+
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
-            _stRechts.Text = Texte.AbgebrochenKurz;
-            _stRechts.Foreground = Helfer.Rot;
             StatistikAktualisieren();
+            _barGesamt.Value = 0;
+            _lblProzent.Text = Texte.ProzentNull;
+            SetzeStatus(Texte.AbgebrochenKurz, Helfer.Rot);
+            _stRechts.Text = Texte.Bereit;
+            _stRechts.Foreground = Helfer.TextGrau;
         }
 
         private void Abschluss()
@@ -2170,19 +2234,87 @@ $BTNSTYLE$
             }
             if (!hatVideo)
             {
-                MessageBox.Show(Texte.MindestensEinVideo, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MeldungDialog hinweis = new MeldungDialog(Title, Texte.MindestensEinVideo, 2);
+                hinweis.Owner = this;
+                hinweis.ShowDialog();
                 return;
             }
             if (entfaellt.Count > 0)
             {
-                MessageBoxResult antwort = MessageBox.Show(
-                    Texte.EntfaelltFrage(string.Join("\n", entfaellt.ToArray())), Title,
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning);
-                if (antwort != MessageBoxResult.Yes) return;
+                MeldungDialog frage = new MeldungDialog(Title,
+                    Texte.EntfaelltFrage(string.Join("\n", entfaellt.ToArray())), 0);
+                frage.Owner = this;
+                frage.ShowDialog();
+                if (!frage.Bestaetigt) return;
             }
             Bestaetigt = true;
             Close();
         }
+    }
+
+    // Frage-/Hinweisfenster im Stil des Hauptfensters (abgerundete Buttons, gleiche Farben).
+    internal sealed class MeldungDialog : Window
+    {
+        private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='$TITEL$' Width='470' SizeToContent='Height' ResizeMode='NoResize'
+        WindowStartupLocation='CenterOwner' ShowInTaskbar='False' FontFamily='Segoe UI' FontSize='12'
+        Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
+  <Window.Resources>
+    $BTNSTYLE$
+  </Window.Resources>
+  <Grid Margin='18'>
+    <Grid.RowDefinitions>
+      <RowDefinition Height='Auto'/>
+      <RowDefinition Height='Auto'/>
+    </Grid.RowDefinitions>
+    <TextBlock x:Name='LblText' TextWrapping='Wrap' Foreground='#1F2937' FontSize='13' LineHeight='19'/>
+    <StackPanel Grid.Row='1' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,18,0,0'>
+      <Button x:Name='BtnJa' Content='$JA$' Style='{StaticResource Btn}' Width='110' Margin='0,0,8,0'/>
+      <Button x:Name='BtnNein' Content='$NEIN$' Style='{StaticResource Btn}' Width='110' Margin='0,0,8,0'/>
+      <Button x:Name='BtnOk' Content='$OK$' Style='{StaticResource Btn}' Width='110'/>
+      <Button x:Name='BtnAbbr' Content='$ABBR$' Style='{StaticResource Btn}' Width='120'/>
+    </StackPanel>
+  </Grid>
+</Window>";
+
+        public bool Bestaetigt { get; private set; }
+        public bool Abgebrochen { get; private set; }
+
+        // modus: 0 = Ja/Nein, 1 = Ja/Nein/Abbrechen, 2 = OK
+        public MeldungDialog(string titel, string text, int modus)
+        {
+            string xaml = Xaml
+                .Replace("$TITEL$", titel)
+                .Replace("$JA$", Texte.Ja)
+                .Replace("$NEIN$", Texte.Nein)
+                .Replace("$OK$", Texte.Ok)
+                .Replace("$ABBR$", Texte.Abbrechen)
+                .Replace("$BTNSTYLE$", XamlStil.Btn);
+
+            Window w = (Window)XamlReader.Parse(xaml);
+            Helfer.UebernehmeFenster(this, w);
+            Icon = Helfer.Logo();
+
+            ((TextBlock)w.FindName("LblText")).Text = text;
+
+            Button ja = (Button)w.FindName("BtnJa");
+            Button nein = (Button)w.FindName("BtnNein");
+            Button ok = (Button)w.FindName("BtnOk");
+            Button abbr = (Button)w.FindName("BtnAbbr");
+
+            ja.Visibility = modus == 2 ? Visibility.Collapsed : Visibility.Visible;
+            nein.Visibility = modus == 2 ? Visibility.Collapsed : Visibility.Visible;
+            ok.Visibility = modus == 2 ? Visibility.Visible : Visibility.Collapsed;
+            abbr.Visibility = modus == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+            ja.Click += delegate { Bestaetigt = true; Close(); };
+            nein.Click += delegate { Bestaetigt = false; Close(); };
+            ok.Click += delegate { Bestaetigt = true; Close(); };
+            abbr.Click += delegate { Abgebrochen = true; Close(); };
+        }
+
+
     }
 
     internal static class Program
