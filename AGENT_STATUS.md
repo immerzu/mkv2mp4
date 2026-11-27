@@ -102,6 +102,24 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Videos, 3 Tonspuren, Default auf `eng` erhalten, Kapitel und Titel erhalten, Untertitel gemeldet;
   MD5 aller fünf Elementarströme Quelle = Ziel; Videopakete 240 → 240 je Spur.
 - Audit: Produktivcode 0 Klone (jscpd, gleiche Einstellungen).
+
+### v3.12 — Abschlussprüfung FIX-004
+
+- GUI-Tests per UI-Automation (freigegeben): Spur abwählen, Verlustbestätigung „Nein" (Dialog
+  bleibt offen) und „Ja" (Konvertierung mit abgewählter Spur), Dialog „Abbrechen" (Datei bleibt
+  in der Liste, keine MP4).
+- Gefundene und behobene Fehler: `ShowDialog() == true` galt bei `Close()` nie als bestätigt
+  (Dialog wirkte nicht); Dauerprüfung schlug bei bewusst verworfenen, längeren Spuren fehl
+  (jetzt nur ohne verworfene Spuren); Dialog bestätigte ohne laufenden Prozess keine Konvertierung.
+- Codec-Tests mit ffmpeg 9.1: AC3, E-AC3 und **DTS** lassen sich per Stream Copy in MP4 schreiben
+  (MD5 identisch), DTS war zuvor fälschlich gesperrt und ist jetzt erlaubt. TrueHD nur mit
+  `-strict -2` (experimentell) → bleibt gesperrt. DTS-HD lässt sich mit dem vorhandenen Encoder
+  nicht erzeugen (kein Profil), ist aber als `dts` abgedeckt.
+- Standardspuren: Quelle mit Default auf Englisch → Ziel behält Englisch; Quelle ohne Default →
+  MP4 setzt die erste Spur (technische Grenze, dokumentiert).
+- Parallelität: Datei mit Untertiteln bleibt „Auswahl", kompatible Dateien (inkl. DTS) laufen
+  weiter (2 von 3 umgewandelt, 1 Zeile wartet).
+- Audit: Produktivcode 0 Klone.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)

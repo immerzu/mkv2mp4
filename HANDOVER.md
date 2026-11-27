@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.12 vorbereitet, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.12 / FIX-004, 2026-11-27)
 
 ## Deutsch
 

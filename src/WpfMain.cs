@@ -190,6 +190,12 @@ namespace Mkv2Mp4
         {
             get { return W("Diese Datei wartet auf die Spurauswahl.", "This file waits for track selection."); }
         }
+        public static string WartenAufAuswahl(int n)
+        {
+            return De ? n + " Datei(en) warten auf die Spurauswahl."
+                      : n + " file(s) waiting for track selection.";
+        }
+
         public static string KeineDateiGewaehlt
         {
             get { return W("Bitte zuerst eine Datei in der Liste auswählen.", "Select a file in the list first."); }
@@ -1177,14 +1183,15 @@ $BTNSTYLE$
             }
 
             _warteschlange.Clear();
-            // Vor dem Start: Dateien mit inkompatiblen Spuren seriell abfragen (nie parallel).
             if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
+            // Dateien ohne Entscheidung nur als "Auswahl" markieren; kompatible laufen unabhaengig weiter.
+            int offen = 0;
             foreach (Job j in _jobs)
             {
                 if (j.Spuren == null || j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Fertig || j.Status == JobStatus.Fehler) continue;
-                if (SpurauswahlDialog(j)) j.AuswahlBestaetigt = true;
-                else j.Status = JobStatus.Auswahl;
+                j.Status = JobStatus.Auswahl;
+                offen++;
             }
 
             foreach (Job j in _jobs)
@@ -1229,6 +1236,7 @@ $BTNSTYLE$
             Knoepfe(LaufZustand.Laeuft);
             _stRechts.Text = Texte.Laeuft;
             _stRechts.Foreground = Helfer.TextGrau;
+            if (offen > 0) SetzeStatus(Texte.WartenAufAuswahl(offen), Helfer.TextGrau);
 
             for (int s = 0; s < MaxSlots; s++) _slots[s] = false;
             for (int k = 0; k < ParallelAnzahl(); k++) StarteNaechsten();
@@ -1267,7 +1275,7 @@ $BTNSTYLE$
             try
             {
                 double dauer;
-                if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
+                if (!VideoDauer(j.Quelle, out dauer) && !DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
                 j.Dauer = dauer;
 
                 string ordner = Path.GetDirectoryName(j.Ziel);
@@ -1436,9 +1444,9 @@ $BTNSTYLE$
             }
             if (typ == "audio")
             {
-                string[] ok = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac" };
+                string[] ok = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac", "dts" };
                 if (Array.IndexOf(ok, codec) >= 0) return true;
-                grund = "Tonspur-Codec '" + codec + "' passt nicht in MP4 (nur Stream Copy)";
+                grund = "Tonspur-Codec '" + codec + "' lässt sich nicht per Stream Copy in MP4 schreiben";
                 return false;
             }
             if (typ == "subtitle")
@@ -1610,6 +1618,19 @@ $BTNSTYLE$
             return b.ToString();
         }
 
+        // Dauer der ersten Videospur (relevant fuer Fortschritt und Pruefung).
+        private bool VideoDauer(string datei, out double dauer)
+        {
+            dauer = 0;
+            string stdout;
+            if (!Probe("-select_streams v:0 -show_entries stream=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+                return false;
+            string wert;
+            if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
+                double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
+            return dauer > 0;
+        }
+
         private bool DauerErmitteln(string datei, out double dauer)
         {
             dauer = 0;
@@ -1626,9 +1647,13 @@ $BTNSTYLE$
         private string PruefePakete(Job j)
         {
             double d1, d2;
-            if (!DauerErmitteln(j.Quelle, out d1)) return Texte.QuellePruefung;
-            if (!DauerErmitteln(j.Ziel, out d2)) return Texte.ZielPruefung;
-            if (Math.Abs(d1 - d2) > 0.5) return Texte.DauerWeicht(d1, d2);
+            if (!VideoDauer(j.Quelle, out d1) && !DauerErmitteln(j.Quelle, out d1)) return Texte.QuellePruefung;
+            if (!VideoDauer(j.Ziel, out d2) && !DauerErmitteln(j.Ziel, out d2)) return Texte.ZielPruefung;
+            // Bei bewusst verworfenen Spuren kann die Containerdauer abweichen (z. B. laengere Untertitel);
+            // dann entscheidet die Paketpruefung, nicht die Formatdauer.
+            bool verworfeneSpuren = false;
+            foreach (Spur s in j.Spuren) if (!s.Ausgewaehlt) verworfeneSpuren = true;
+            if (!verworfeneSpuren && Math.Abs(d1 - d2) > 0.5) return Texte.DauerWeicht(d1, d2);
 
             string stdout;
             if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Quelle), out stdout))
@@ -1710,7 +1735,27 @@ $BTNSTYLE$
             if (SpurauswahlDialog(j))
             {
                 j.AuswahlBestaetigt = true;
+                if (j.Status == JobStatus.Auswahl) j.Status = JobStatus.Wartet;
                 StatistikAktualisieren();
+                if (_laeuft && !_pausiert)
+                {
+                    _warteschlange.Enqueue(j);
+                    StarteNaechsten();
+                }
+                else if (!_laeuft)
+                {
+                    // Nur diese Datei starten (keine globale Ueberschreib-Frage ausloesen).
+                    _laeuft = true;
+                    _abbrechen = false;
+                    _pausiert = false;
+                    Knoepfe(LaufZustand.Laeuft);
+                    _stRechts.Text = Texte.Laeuft;
+                    _stRechts.Foreground = Helfer.TextGrau;
+                    for (int s = 0; s < MaxSlots; s++) _slots[s] = false;
+                    _warteschlange.Clear();
+                    _warteschlange.Enqueue(j);
+                    StarteNaechsten();
+                }
             }
         }
 
@@ -1719,7 +1764,8 @@ $BTNSTYLE$
         {
             SpurDialog dialog = new SpurDialog(j.Name, j.Spuren, j.Kapitel);
             dialog.Owner = this;
-            return dialog.ShowDialog() == true && dialog.Bestaetigt;
+            dialog.ShowDialog();
+            return dialog.Bestaetigt;
         }
 
         private void PauseUmschalten()
