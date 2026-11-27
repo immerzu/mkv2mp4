@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.06, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.07, 2026-11-27)
 
 ## Deutsch
 
@@ -9,9 +9,9 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.06 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.06>
+- **v3.07 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.06.exe` und `1Ausgabe\mkv2mp4_v3.06.exe` (Release-Ablage); im Repo nicht.
+- EXE: `dist\mkv2mp4_v3.07.exe` und `1Ausgabe\mkv2mp4_v3.07.exe` (Release-Ablage); im Repo nicht.
 - Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
   Titelleiste/Taskleiste/Explorer).
 - Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
@@ -55,6 +55,10 @@ Alles in `src/WpfMain.cs`:
    nur als Übersteuerung für Tests und Support.
 9. **Logo aus einer Vorlage.** PNG-Ressource für das Fenster, ICO in der EXE; beide stammen aus
    `1Bilder/`. Ablage jeder Version zusätzlich in `1Ausgabe/`.
+10. **Wiederholte Logik in kleine Helfer gezogen (v3.07).** `Helfer.Werte` (ffprobe-Ausgabe),
+    `Probe` (ein ffprobe-Aufruf), `SetzeStatus` (Statuszeile), `Knoepfe` (Knopfzustand),
+    `MaxSlots`, `Zaehlen` (Statuszählung), `Helfer.Klemme/Prozent`. Kein Verhalten geändert,
+    Produktivcode wieder klonfrei (jscpd 0).
 
 ### Fallstricke (teuer gelernt)
 
@@ -95,9 +99,9 @@ Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
 
 ### State
 
-- **v3.06 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.06>
+- **v3.07 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
 - Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
-- EXE: `dist\mkv2mp4_v3.06.exe` and `1Ausgabe\mkv2mp4_v3.06.exe` (release drop folder); not in the
+- EXE: `dist\mkv2mp4_v3.07.exe` and `1Ausgabe\mkv2mp4_v3.07.exe` (release drop folder); not in the
   repo.
 - Logo: top right in the window (vector), same symbol as the EXE icon (`src\app.ico`,
   title bar/task bar/Explorer).
@@ -139,6 +143,11 @@ All in `src/WpfMain.cs`:
 7. **dist/ is not versioned.** Attach the EXE per release with `gh release upload`.
 8. **Language from the system, not a switch.** No extra control; `-sprache` is a test/support
    override only.
+9. **Logo from one template.** PNG resource for the window, ICO inside the EXE; both come from
+   `1Bilder/`. Every version is also copied to `1Ausgabe/`.
+10. **Repeated logic moved into small helpers (v3.07).** `Helfer.Werte` (ffprobe output), `Probe`
+    (single ffprobe call), `SetzeStatus` (status bar), `Knoepfe` (button state), `MaxSlots`,
+    `Zaehlen` (status counting), `Helfer.Klemme/Prozent`. No behaviour changed.
 
 ### Pitfalls (learned the hard way)
 

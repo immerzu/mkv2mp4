@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.06. **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.07. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -54,6 +54,16 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   „Fertig (1. Video)" plus Statuszeilen-Hinweis gemeldet, statt still verworfen.
 - Abschluss nennt Sammelzahlen und den ersten Fehler mit Grund.
 
+### v3.07 — Duplikat-Sanierung veröffentlicht
+
+- Acht produktive Befunde aus MKV-MP4-DUP-001 behoben: `Helfer.Werte`, `Probe`,
+  `SetzeStatus`, `Knoepfe(LaufZustand)`, `MaxSlots`, `Zaehlen`, `Helfer.Klemme/Prozent`,
+  Entfernen von `Texte.UtHinweis`.
+- jscpd (gleiche Einstellungen): Produktivcode 0 Klone / 0 Zeilen; gesamt 14 Klone (6,07 %),
+  Rest ausschließlich in `legacy/` (unverändert).
+- EXE `mkv2mp4_v3.07.exe`, 596.992 B, SHA-256
+  `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
+
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 
 - Gesamtfortschritt v3.03 (1,76-GB-Datei, Abfrage per UI Automation, 25 ms): 0 % → 45 % → 91 %
@@ -78,7 +88,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ### Repo
 
-- <https://github.com/immerzu/mkv2mp4> (Branch main), Release v3.04 mit EXE als Asset.
+- <https://github.com/immerzu/mkv2mp4> (Branch main), Release v3.07 mit EXE als Asset.
 - Vor dem Push geprüft: keine IP-, Benutzer- oder lokalen Pfadangaben in den Dateien.
 
 ### Offen
@@ -92,7 +102,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ## English
 
-**State:** 2026-11-27, v3.06. **Harness:** OpenCode.
+**State:** 2026-11-27, v3.07. **Harness:** OpenCode.
 
 ### Goal
 
@@ -143,6 +153,16 @@ bitrate, resolution and frame rate stay unchanged.
   reported as "Done (1st video)" plus a status bar hint instead of being dropped silently.
 - The summary names the totals and the first error with its reason.
 
+### v3.07 — duplicate clean-up released
+
+- Eight productive findings from MKV-MP4-DUP-001 fixed: `Helfer.Werte`, `Probe`, `SetzeStatus`,
+  `Knoepfe(LaufZustand)`, `MaxSlots`, `Zaehlen`, `Helfer.Klemme/Prozent`, removal of
+  `Texte.UtHinweis`.
+- jscpd (same settings): production code 0 clones / 0 lines; overall 14 clones (6.07 %), remaining
+  ones only in `legacy/` (unchanged).
+- EXE `mkv2mp4_v3.07.exe`, 596,992 B, SHA-256
+  `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
+
 ### Evidence (2026-11-27, test files generated with ffmpeg in a temp folder)
 
 - Overall progress v3.03 (1.76 GB file, polled via UI Automation, 25 ms): 0 % → 45 % → 91 % → 99 %
@@ -167,7 +187,7 @@ bitrate, resolution and frame rate stay unchanged.
 
 ### Repo
 
-- <https://github.com/immerzu/mkv2mp4> (branch main), release v3.04 with the EXE as asset.
+- <https://github.com/immerzu/mkv2mp4> (branch main), release v3.07 with the EXE as asset.
 - Checked before push: no IP addresses, user names or local paths in the files.
 
 ### Open
