@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -31,6 +31,7 @@ namespace Mkv2Mp4
         public string Titel { get; set; }
         public bool Standard { get; set; }
         public bool Kompatibel { get; set; }
+        public bool Ignorierbar { get; set; }   // technischer Zusatzstrom (z. B. timed_id3), blockiert nicht
         public string Grund { get; set; }        // bei inkompatibel: konkreter Grund
 
         public bool Ausgewaehlt
@@ -244,13 +245,15 @@ namespace Mkv2Mp4
         }
 
         // Hinweis für den Tooltip, wenn Spuren verworfen wurden (leer, wenn nichts verworfen wurde).
-        public static string Verworfen(int untertitel, int video)
+        public static string Verworfen(int untertitel, int video, int daten)
         {
             string s = "";
             if (untertitel > 0) s += De ? untertitel + " Untertitelspur(en) nicht übernommen."
                                        : untertitel + " subtitle track(s) not copied.";
             if (video > 0) s += (s.Length > 0 ? " " : "") + (De ? video + " weitere Videospur(en) nicht übernommen."
                                                                 : video + " extra video track(s) not copied.");
+            if (daten > 0) s += (s.Length > 0 ? " " : "") + (De ? daten + " Datenstrom/Datenströme nicht übernommen (z. B. timed_id3)."
+                                                                : daten + " data stream(s) not copied (e.g. timed_id3).");
             return s;
         }
 
@@ -886,6 +889,12 @@ $BTNSTYLE$
                     Einlesen(false);
                     if (_jobs.Count > 0) Starten();
                 }
+                else if (!string.IsNullOrEmpty(_startQuelle))
+                {
+                    // -quelle oder ein auf die EXE gezogener Ordner: sofort einlesen (ohne Start).
+                    if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = _startQuelle;
+                    Einlesen(false);
+                }
             };
         }
 
@@ -1026,7 +1035,7 @@ $BTNSTYLE$
                     bool alleKompatibel = true;
                     foreach (Spur s in spuren)
                     {
-                        if (!s.Kompatibel) alleKompatibel = false;
+                        if (!s.Kompatibel && !s.Ignorierbar) alleKompatibel = false;
                         if (s.Typ == "subtitle") j.Untertitel++;
                         if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                     }
@@ -1445,9 +1454,11 @@ $BTNSTYLE$
         }
 
         // MP4-Kompatibilitaet einer Spur (nur Stream Copy, keine Neukodierung).
-        private static bool IstKompatibel(string typ, string codec, bool attachedPic, out string grund)
+        // ignorierbar: technischer Zusatzstrom ohne Wiedergabeinhalt, blockiert die Konvertierung nicht.
+        private static bool IstKompatibel(string typ, string codec, bool attachedPic, out string grund, out bool ignorierbar)
         {
             grund = null;
+            ignorierbar = false;
             if (typ == "video")
             {
                 if (attachedPic)
@@ -1479,7 +1490,9 @@ $BTNSTYLE$
                 grund = "Anhang (z. B. Schriftart) kann MP4 nicht aufnehmen";
                 return false;
             }
-            grund = "Datenstrom ('" + typ + "') kann MP4 nicht aufnehmen";
+            // Datenstroeme (timed_id3, SCTE-35 ...) tragen keinen Wiedergabeinhalt und blockieren nicht.
+            grund = "Datenstrom ('" + codec + "') wird nicht übernommen";
+            ignorierbar = true;
             return false;
         }
 
@@ -1526,7 +1539,9 @@ $BTNSTYLE$
                 s.Sprache = SpracheName(Feld(felder, "tag:language"));
                 s.Titel = Feld(felder, "tag:title");
                 s.Standard = standard;
-                s.Kompatibel = IstKompatibel(typ, codec, attached, out grund);
+                bool ignorierbar;
+                s.Kompatibel = IstKompatibel(typ, codec, attached, out grund, out ignorierbar);
+                s.Ignorierbar = ignorierbar;
                 s.Grund = grund;
                 s.Ausgewaehlt = s.Kompatibel;
                 s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
@@ -1752,14 +1767,15 @@ $BTNSTYLE$
         // Hinweis fuer die Statuszeile: verworfene Spuren gegenueber der Datei.
         private static string HinweisAuswahl(Job j)
         {
-            int ut = 0, video = 0;
+            int ut = 0, video = 0, daten = 0;
             foreach (Spur s in j.Spuren)
             {
                 if (s.Ausgewaehlt) continue;
                 if (s.Typ == "subtitle") ut++;
                 else if (s.Typ == "video") video++;
+                else if (s.Ignorierbar) daten++;
             }
-            return Texte.Verworfen(ut, video);
+            return Texte.Verworfen(ut, video, daten);
         }
         // ------------------------------------------------------------ Steuerung
 

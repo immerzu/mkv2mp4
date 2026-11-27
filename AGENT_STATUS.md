@@ -145,6 +145,16 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Unterordner bleiben erhalten (kein `MP4`-Unterordner).
 - Test mit Ziel = Quelle und Unterordner: `a.mp4` neben `a.mkv`, `staffel2\b.mp4` neben
   `staffel2\b.mkv`; Ziel-Feld per UI Automation als Pfad gelesen.
+
+### v3.14 — Start reagierte nicht bei timed_id3-Datenströmen
+
+- Ursache: TV-Aufnahmen enthalten oft eine `data`-Spur (`timed_id3`). Sie wurde als inkompatibel
+  gewertet, alle Dateien warteten auf den Spurauswahldialog, „Start" tat nichts.
+- Datenströme sind jetzt „ignorierbar": kein Dialogblocker, Hinweis in der Statuszeile
+  („N Datenstrom/Datenströme nicht übernommen"), im Dialog weiterhin sichtbar.
+- `-quelle` (und ein auf die EXE gezogener Ordner) liest beim Start sofort ein und setzt das Ziel.
+- Beleg: `E:\Downloads\!rar\mkv2mp4` (4 MobLand-Folgen mit timed_id3) → „4 MKV-Datei(en)
+  eingelesen", Ziel gesetzt, Wartend 4, keine Auswahlblockade.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
