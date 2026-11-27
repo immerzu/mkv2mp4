@@ -18,6 +18,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
+- Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
+- Fehler bleiben sichtbar und nennen den Grund.
 - Fehlergrund ist sichtbar: sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle.
 - Untertitelspuren werden nicht übernommen (MP4 kann kein PGS); die Datei wird trotzdem umgepackt
   und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile. Weitere Videospuren
@@ -86,6 +88,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - 1 to 3 parallel conversions; further files start automatically.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Per-file status: waiting, active, done, present, error.
+- Finished files disappear from the list; the counter in title bar and header keeps the totals.
+- Errors stay visible and state their reason.
 - The error reason is visible: immediately in the status bar, permanently as a tooltip on the
   status cell.
 - Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked

@@ -64,7 +64,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - EXE `mkv2mp4_v3.07.exe`, 596.992 B, SHA-256
   `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
 
-### v3.08 / v3.09 — Netzwerk, Drag und Drop, Ablage (unveröffentlicht)
+### v3.08 / v3.09 / v3.10 — Netzwerk, Drag und Drop, Ablage, Liste (unveröffentlicht)
 
 - Drag und Drop: Ordner oder Datei irgendwo ins Fenster ziehen (Preview-Events am Fenster, damit
   auch die Quellzeile kein Verbotsschild zeigt); Drop setzt die Quelle und liest sofort ein.
@@ -73,9 +73,15 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Zähler in Titelleiste und Kopfzeile (mittig): „x MKV-Dateien eingelesen - y MP4-Dateien
   umgewandelt"; wird bei jedem Statistik-Update fortgeschrieben.
 - Einlesen überspringt unzugängliche Unterordner (NAS) und nennt die Anzahl in der Statuszeile.
+- Fertige Dateien verschwinden aus der Liste (Zähler und Abschluss bleiben korrekt); Fehler
+  bleiben sichtbar.
+- Nach dem Remux steht die Anzeige auf 100 %, Status „Prüfung: <Datei>"; auf Netzwerkzielen
+  entfällt der `+faststart`-Umschreibedurchlauf (Ursache für „ewig 99 %").
 - Belege: UNC-Quelle `\\192.168.1.21\NAS-Share\VU_Serien\MobLand` eingelesen und konvertiert;
   Testbaum mit Unterordner → MP4 neben MKV, kein `MP4`-Ordner; Ziel gesetzt → flach; Titel und
-  Zähler per UI Automation gelesen.
+  Zähler per UI Automation gelesen; Lauf mit 3 Dateien (2 fertig, 1 DTS-Fehler) → Liste 1 Zeile,
+  Zähler „3 eingelesen - 2 umgewandelt", Abschluss „2 von 3"; Lauf mit 1 Datei → Liste 0 Zeilen.
+- Befund beim NAS-Lauf: kein Hänger, sondern SMB-I/O — Titel stieg von 3 auf 4 MP4 in 30 s.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)

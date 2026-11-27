@@ -109,6 +109,7 @@ namespace Mkv2Mp4
         public static string ZielFehlt(string msg) { return W("Zielordner nicht erreichbar: ", "Target folder not reachable: ") + msg; }
         public static string NichtsZuTun { get { return W("Nichts zu tun – alle Dateien sind fertig oder vorhanden.", "Nothing to do – all files are done or present."); } }
         public static string Laeuft { get { return W("Konvertierung läuft", "Conversion running"); } }
+        public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
         public static string AbgebrochenKurz { get { return W("Abgebrochen", "Cancelled"); } }
         public static string AbbruchLaeuft { get { return W("Abbruch läuft...", "Cancelling..."); } }
@@ -617,6 +618,10 @@ namespace Mkv2Mp4
         private string _startQuelle, _startZiel;
         private bool _autostart;
 
+        // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
+        private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo;
+        private long _bytesGesamt;
+
         // Logo aus der eingebetteten Ressource (build.ps1: /resource:src\logo.png,Mkv2Mp4.logo.png)
         private static ImageSource LogoLaden()
         {
@@ -833,6 +838,11 @@ namespace Mkv2Mp4
             }
 
             _jobs.Clear();
+            _anzahlGesamt = 0;
+            _anzahlFertig = 0;
+            _anzahlMitUt = 0;
+            _anzahlMitVideo = 0;
+            _bytesGesamt = 0;
             _barGesamt.Value = 0;
             _lblProzent.Text = Texte.ProzentNull;
             _lblFehler.Visibility = Visibility.Collapsed;
@@ -853,13 +863,15 @@ namespace Mkv2Mp4
                 if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 100; }
 
                 _jobs.Add(j);
+                _bytesGesamt += j.Groesse;
             }
+            _anzahlGesamt = _jobs.Count;
 
-            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _jobs.Count);
+            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
-            string status = _jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count);
+            string status = _anzahlGesamt == 0 ? Texte.KeineMkv : Texte.Eingelesen(_anzahlGesamt);
             if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
-            SetzeStatus(status, _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau);
+            SetzeStatus(status, _anzahlGesamt == 0 ? Helfer.Grau : Helfer.TextGrau);
             if (mitMeldung) StatusPruefen();
         }
 
@@ -894,7 +906,6 @@ namespace Mkv2Mp4
         private sealed class Zaehlung
         {
             public int Fertig, Aktiv, Wartend, Fehler, Vorhanden;
-            public int MitUntertitel, MitWeiteremVideo;
             public long Bytes;
             public int ProzentSumme;
             public string ErsterFehlerName, ErsterFehlerGrund;
@@ -912,8 +923,6 @@ namespace Mkv2Mp4
                     case JobStatus.Fertig:
                         z.Fertig++;
                         z.Vorhanden++;
-                        if (j.Untertitel > 0) z.MitUntertitel++;
-                        if (j.WeitereVideo > 0) z.MitWeiteremVideo++;
                         break;
                     case JobStatus.Aktiv: z.Aktiv++; break;
                     case JobStatus.Wartet: z.Wartend++; break;
@@ -936,17 +945,18 @@ namespace Mkv2Mp4
             Zaehlung z = Zaehlen();
 
             _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, z.Vorhanden);
-            string zaehler = Texte.Zaehler(_jobs.Count, z.Fertig);
+            string zaehler = Texte.Zaehler(_anzahlGesamt, _anzahlFertig);
             _lblZaehler.Text = zaehler;
             Title = Texte.Titel + " — " + zaehler;
-            _lblGesamt.Text = Texte.StatistikGesamt(_jobs.Count, Helfer.Groesse(z.Bytes));
-            _lblFertig.Text = Texte.Statistik(0, z.Fertig, 0);
+            _lblGesamt.Text = Texte.StatistikGesamt(_anzahlGesamt, Helfer.Groesse(_bytesGesamt));
+            _lblFertig.Text = Texte.Statistik(0, _anzahlFertig, 0);
             _lblAktiv.Text = Texte.Statistik(1, z.Aktiv, ParallelAnzahl());
             _lblWartend.Text = Texte.Statistik(2, z.Wartend, 0);
             _lblFehler.Text = Texte.Statistik(3, z.Fehler, 0);
             _lblFehler.Visibility = z.Fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            int p = _jobs.Count == 0 ? 0 : (int)Math.Round((double)z.ProzentSumme / _jobs.Count);
+            double summe = _anzahlFertig * 100.0 + z.ProzentSumme;
+            int p = _anzahlGesamt == 0 ? 0 : (int)Math.Round(summe / _anzahlGesamt);
             p = Helfer.Klemme(p, 100);
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
@@ -1074,10 +1084,13 @@ namespace Mkv2Mp4
                 if (code != 0 || !File.Exists(j.Ziel))
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
+                // Remux ist fertig: Anzeige auf 100 %, waehrend die Pruefung noch laeuft.
+                j.Prozent = 100;
+                Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
+
                 string pruef = PruefePakete(j.Quelle, j.Ziel);
                 if (pruef != null) throw new InvalidOperationException(pruef);
 
-                j.Prozent = 100;
                 j.Hinweis = Texte.Verworfen(untertitel, weitereVideo);
                 j.Status = JobStatus.Fertig;
             }
@@ -1093,8 +1106,15 @@ namespace Mkv2Mp4
                     if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
                     j.StatusAuffrischen();
-                    if (j.Status == JobStatus.Fertig && j.Hinweis != null && j.Hinweis.Length > 0)
-                        SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
+                    if (j.Status == JobStatus.Fertig)
+                    {
+                        if (j.Hinweis != null && j.Hinweis.Length > 0)
+                            SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
+                        _anzahlFertig++;
+                        if (j.Untertitel > 0) _anzahlMitUt++;
+                        if (j.WeitereVideo > 0) _anzahlMitVideo++;
+                        _jobs.Remove(j);
+                    }
                     StatistikAktualisieren();
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }));
@@ -1106,11 +1126,26 @@ namespace Mkv2Mp4
             try { if (File.Exists(j.Ziel)) File.Delete(j.Ziel); } catch { }
         }
 
+        // Netzlaufwerk/UNC: dort kostet +faststart einen zweiten Schreibdurchlauf
+        // (Datei wird komplett umgeschrieben) und laesst den Fortschritt bei 99 % stehen.
+        private static bool IstNetzwerkpfad(string pfad)
+        {
+            if (pfad.StartsWith("\\\\")) return true;
+            try
+            {
+                string wurzel = Path.GetPathRoot(pfad);
+                if (string.IsNullOrEmpty(wurzel)) return false;
+                return new DriveInfo(wurzel).DriveType == DriveType.Network;
+            }
+            catch { return false; }
+        }
+
         private int StarteFfmpeg(Job j)
         {
+            string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
                 + " -i " + Helfer.Q(j.Quelle)
-                + " -map 0:v:0 -map 0:a -c copy -map_metadata 0 -movflags +faststart -y " + Helfer.Q(j.Ziel);
+                + " -map 0:v:0 -map 0:a -c copy -map_metadata 0" + movflags + " -y " + Helfer.Q(j.Ziel);
 
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
@@ -1303,12 +1338,12 @@ namespace Mkv2Mp4
             Knoepfe(LaufZustand.Bereit);
 
             Zaehlung z = Zaehlen();
-            int fehler = z.Fehler, fertig = z.Fertig, ut = z.MitUntertitel, vid = z.MitWeiteremVideo;
+            int fehler = z.Fehler, fertig = _anzahlFertig, ut = _anzahlMitUt, vid = _anzahlMitVideo;
             string fehlerName = z.ErsterFehlerName, fehlerGrund = z.ErsterFehlerGrund;
 
             _stRechts.Text = Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            string text = Texte.AbschlussLinks(fertig, _jobs.Count, ut, vid);
+            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ut, vid);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
