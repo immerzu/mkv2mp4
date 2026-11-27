@@ -72,6 +72,23 @@ namespace Mkv2Mp4
         public static string KeineMkv { get { return W("Keine MKV-Dateien gefunden.", "No MKV files found."); } }
         public static string Eingelesen(int n) { return De ? n + " MKV-Datei(en) eingelesen." : n + " MKV file(s) loaded."; }
 
+        // Kopf-/Titelleisten-Zaehler, z. B. "5 MKV-Dateien eingelesen - 3 MP4-Dateien umgewandelt".
+        public static string Zaehler(int mkv, int mp4)
+        {
+            if (De)
+                return (mkv == 1 ? "1 MKV-Datei eingelesen" : mkv + " MKV-Dateien eingelesen")
+                     + " - "
+                     + (mp4 == 1 ? "1 MP4-Datei umgewandelt" : mp4 + " MP4-Dateien umgewandelt");
+            return (mkv == 1 ? "1 MKV file loaded" : mkv + " MKV files loaded")
+                 + " - "
+                 + (mp4 == 1 ? "1 MP4 file converted" : mp4 + " MP4 files converted");
+        }
+        public static string OrdnerUebersprungen(int n)
+        {
+            return De ? " " + n + " Ordner ohne Zugriff übersprungen."
+                      : " " + n + " folders skipped (no access).";
+        }
+
         public static string StatistikGesamt(int n, string groesse)
         {
             return De ? "Gesamt: " + n + " Dateien / " + groesse : "Total: " + n + " files / " + groesse;
@@ -440,9 +457,11 @@ namespace Mkv2Mp4
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='Auto'/>
+        <ColumnDefinition Width='*'/>
       </Grid.ColumnDefinitions>
       <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
-      <Image x:Name='LogoBild' Grid.Column='1' Width='36' Height='36' VerticalAlignment='Center'/>
+      <TextBlock x:Name='LblZaehler' Grid.Column='1' Text='' FontSize='12' Foreground='#4B5563' VerticalAlignment='Center' Margin='12,0'/>
+      <Image x:Name='LogoBild' Grid.Column='2' Width='36' Height='36' VerticalAlignment='Center' HorizontalAlignment='Right'/>
     </Grid>
 
     <Grid Grid.Row='1'>
@@ -587,7 +606,7 @@ namespace Mkv2Mp4
         private CheckBox _chkUnter;
         private ComboBox _cmbParallel;
         private ListView _liste;
-        private TextBlock _lblMkvKopf, _lblMp4Kopf, _lblGesamt, _lblFertig, _lblAktiv, _lblWartend, _lblFehler, _lblProzent;
+        private TextBlock _lblMkvKopf, _lblMp4Kopf, _lblZaehler, _lblGesamt, _lblFertig, _lblAktiv, _lblWartend, _lblFehler, _lblProzent;
         private ProgressBar _barGesamt;
         private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu;
         private TextBlock _stLinks, _stRechts;
@@ -678,6 +697,7 @@ namespace Mkv2Mp4
             _liste = (ListView)w.FindName("Liste");
             _lblMkvKopf = (TextBlock)w.FindName("LblMkvKopf");
             _lblMp4Kopf = (TextBlock)w.FindName("LblMp4Kopf");
+            _lblZaehler = (TextBlock)w.FindName("LblZaehler");
             _lblGesamt = (TextBlock)w.FindName("LblGesamt");
             _lblFertig = (TextBlock)w.FindName("LblFertig");
             _lblAktiv = (TextBlock)w.FindName("LblAktiv");
@@ -707,6 +727,12 @@ namespace Mkv2Mp4
             _btnAbbruch.Click += delegate { Abbrechen(); };
             Closing += OnClosing;
 
+            // Drag und Drop fuer Ordner/Dateien, auch direkt in die Textfelder:
+            // Preview-Ereignisse am Fenster laufen vor der TextBox und verhindern das Verbotsschild.
+            AllowDrop = true;
+            PreviewDragOver += OnDragOver;
+            PreviewDrop += OnDrop;
+
             if (!string.IsNullOrEmpty(quelle)) _txtQuelle.Text = quelle;
             if (!string.IsNullOrEmpty(ziel)) _txtZiel.Text = ziel;
 
@@ -731,12 +757,7 @@ namespace Mkv2Mp4
                 if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
                     ziel.Text = d.SelectedPath;
-                    if (ziel == _txtQuelle)
-                    {
-                        if (string.IsNullOrEmpty(_txtZiel.Text.Trim()))
-                            _txtZiel.Text = Path.Combine(d.SelectedPath, "MP4");
-                        Einlesen(false);
-                    }
+                    if (ziel == _txtQuelle) Einlesen(false);
                     else StatusPruefen();
                 }
             }
@@ -747,6 +768,43 @@ namespace Mkv2Mp4
         {
             _stLinks.Text = text;
             _stLinks.Foreground = farbe;
+        }
+
+        // ------------------------------------------------------------ Drag und Drop
+
+        private void OnDragOver(object sender, DragEventArgs e)
+        {
+            e.Effects = DragDropEffects.None;
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (pfade != null && pfade.Length > 0 && (Directory.Exists(pfade[0]) || File.Exists(pfade[0])))
+                    e.Effects = DragDropEffects.Copy;
+            }
+            e.Handled = true;
+        }
+
+        private void OnDrop(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (pfade == null || pfade.Length == 0) return;
+            QuelleUebernehmen(pfade[0]);
+        }
+
+        // Ordner oder Datei als Quelle uebernehmen und sofort einlesen.
+        private void QuelleUebernehmen(string pfad)
+        {
+            if (_laeuft) return;
+            if (File.Exists(pfad)) pfad = Path.GetDirectoryName(pfad);
+            if (string.IsNullOrEmpty(pfad) || !Directory.Exists(pfad))
+            {
+                SetzeStatus(Texte.QuellordnerFehlt, Helfer.Rot);
+                return;
+            }
+            _txtQuelle.Text = pfad;
+            Einlesen(false);
         }
 
         // ------------------------------------------------------------ Einlesen
@@ -762,22 +820,17 @@ namespace Mkv2Mp4
                 return;
             }
 
+            // Ziel ist optional: ohne Ziel landet jede MP4 neben ihrer MKV.
             string ziel = _txtZiel.Text.Trim();
-            if (ziel.Length == 0)
-            {
-                ziel = Path.Combine(quelle, "MP4");
-                _txtZiel.Text = ziel;
-            }
 
-            SearchOption opt = _chkUnter.IsChecked == true ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-            List<string> dateien = new List<string>();
-            try { dateien.AddRange(Directory.GetFiles(quelle, "*.mkv", opt)); }
+            int uebersprungen;
+            List<string> dateien;
+            try { dateien = SucheMkv(quelle, _chkUnter.IsChecked == true, out uebersprungen); }
             catch (Exception ex)
             {
                 SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                 return;
             }
-            dateien.Sort(StringComparer.OrdinalIgnoreCase);
 
             _jobs.Clear();
             _barGesamt.Value = 0;
@@ -792,7 +845,9 @@ namespace Mkv2Mp4
                 Job j = new Job();
                 j.Quelle = f;
                 j.Name = Path.GetFileName(f);
-                j.Ziel = Path.ChangeExtension(Path.Combine(ziel, Relativ(quelle, f)), ".mp4");
+                j.Ziel = ziel.Length == 0
+                    ? Path.ChangeExtension(f, ".mp4")
+                    : Path.Combine(ziel, Path.GetFileNameWithoutExtension(f) + ".mp4");
                 j.ZielName = Path.GetFileName(j.Ziel);
                 j.Groesse = fi.Length;
                 if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 100; }
@@ -802,16 +857,37 @@ namespace Mkv2Mp4
 
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _jobs.Count);
             StatistikAktualisieren();
-            SetzeStatus(_jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count),
-                _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau);
+            string status = _jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count);
+            if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
+            SetzeStatus(status, _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau);
             if (mitMeldung) StatusPruefen();
         }
 
-        private static string Relativ(string basis, string pfad)
+        // Rekursive Suche, die unzugaengliche Unterordner (typisch auf NAS-Freigaben) ueberspringt.
+        private static List<string> SucheMkv(string ordner, bool unterordner, out int uebersprungen)
         {
-            if (pfad.StartsWith(basis, StringComparison.OrdinalIgnoreCase))
-                return pfad.Substring(basis.Length).TrimStart('\\', '/');
-            return Path.GetFileName(pfad);
+            List<string> dateien = new List<string>();
+            uebersprungen = 0;
+            Queue<string> offen = new Queue<string>();
+            offen.Enqueue(ordner);
+            while (offen.Count > 0)
+            {
+                string aktuell = offen.Dequeue();
+                try
+                {
+                    dateien.AddRange(Directory.GetFiles(aktuell, "*.mkv", SearchOption.TopDirectoryOnly));
+                    if (unterordner)
+                        foreach (string unter in Directory.GetDirectories(aktuell)) offen.Enqueue(unter);
+                }
+                catch (Exception)
+                {
+                    // Wurzelordner: Fehler weiterreichen; Unterordner: ueberspringen und zaehlen.
+                    if (string.Equals(aktuell, ordner, StringComparison.OrdinalIgnoreCase)) throw;
+                    uebersprungen++;
+                }
+            }
+            dateien.Sort(StringComparer.OrdinalIgnoreCase);
+            return dateien;
         }
 
         // Einmalige Auswertung aller Jobs; Statistik und Abschluss nutzen dieselbe Zaehlung.
@@ -860,6 +936,9 @@ namespace Mkv2Mp4
             Zaehlung z = Zaehlen();
 
             _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, z.Vorhanden);
+            string zaehler = Texte.Zaehler(_jobs.Count, z.Fertig);
+            _lblZaehler.Text = zaehler;
+            Title = Texte.Titel + " — " + zaehler;
             _lblGesamt.Text = Texte.StatistikGesamt(_jobs.Count, Helfer.Groesse(z.Bytes));
             _lblFertig.Text = Texte.Statistik(0, z.Fertig, 0);
             _lblAktiv.Text = Texte.Statistik(1, z.Aktiv, ParallelAnzahl());
@@ -903,11 +982,15 @@ namespace Mkv2Mp4
                 return;
             }
 
-            try { Directory.CreateDirectory(_txtZiel.Text.Trim()); }
-            catch (Exception ex)
+            string zielOrdner = _txtZiel.Text.Trim();
+            if (zielOrdner.Length > 0)
             {
-                SetzeStatus(Texte.ZielFehlt(ex.Message), Helfer.Rot);
-                return;
+                try { Directory.CreateDirectory(zielOrdner); }
+                catch (Exception ex)
+                {
+                    SetzeStatus(Texte.ZielFehlt(ex.Message), Helfer.Rot);
+                    return;
+                }
             }
 
             _warteschlange.Clear();

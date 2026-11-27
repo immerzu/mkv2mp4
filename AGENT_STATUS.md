@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.07. **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.09 vorbereitet (nicht veröffentlicht; zuletzt veröffentlicht: v3.07). **Harness:** OpenCode.
 
 ### Ziel
 
@@ -63,6 +63,20 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Rest ausschließlich in `legacy/` (unverändert).
 - EXE `mkv2mp4_v3.07.exe`, 596.992 B, SHA-256
   `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
+
+### v3.08 / v3.09 — Netzwerk, Drag und Drop, Ablage (unveröffentlicht)
+
+- Drag und Drop: Ordner oder Datei irgendwo ins Fenster ziehen (Preview-Events am Fenster, damit
+  auch die Quellzeile kein Verbotsschild zeigt); Drop setzt die Quelle und liest sofort ein.
+- Unterordner im Quellbaum: MP4 entsteht neben jeder MKV, kein `MP4`-Unterordner mehr.
+- Zielordner ist optional; wenn gesetzt, liegen alle MP4 flach darin (kein Spiegeln der Struktur).
+- Zähler in Titelleiste und Kopfzeile (mittig): „x MKV-Dateien eingelesen - y MP4-Dateien
+  umgewandelt"; wird bei jedem Statistik-Update fortgeschrieben.
+- Einlesen überspringt unzugängliche Unterordner (NAS) und nennt die Anzahl in der Statuszeile.
+- Belege: UNC-Quelle `\\192.168.1.21\NAS-Share\VU_Serien\MobLand` eingelesen und konvertiert;
+  Testbaum mit Unterordner → MP4 neben MKV, kein `MP4`-Ordner; Ziel gesetzt → flach; Titel und
+  Zähler per UI Automation gelesen.
+- Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 

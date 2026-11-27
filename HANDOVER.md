@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.07, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.09 vorbereitet, 2026-11-27)
 
 ## Deutsch
 
@@ -9,7 +9,11 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.07 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
+- **v3.07 veröffentlicht** (v3.08/v3.09 vorbereitet, nicht veröffentlicht):
+  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
+- Ablage: MP4 neben der MKV; Zielordner optional (dann flach); kein `MP4`-Unterordner.
+- Drag und Drop: Ordner/Datei irgendwo ins Fenster ziehen setzt die Quelle und liest ein.
+- Zähler in Titel und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
 - EXE: `dist\mkv2mp4_v3.07.exe` und `1Ausgabe\mkv2mp4_v3.07.exe` (Release-Ablage); im Repo nicht.
 - Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
@@ -99,7 +103,11 @@ Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
 
 ### State
 
-- **v3.07 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
+- **v3.07 released** (v3.08/v3.09 prepared, not released):
+  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
+- Output: MP4 next to its MKV; target folder optional (then flat); no `MP4` subfolder.
+- Drag and drop: dropping a folder/file anywhere on the window sets the source and scans it.
+- Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
 - Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
 - EXE: `dist\mkv2mp4_v3.07.exe` and `1Ausgabe\mkv2mp4_v3.07.exe` (release drop folder); not in the
   repo.
