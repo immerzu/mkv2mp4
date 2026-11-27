@@ -120,12 +120,6 @@ namespace Mkv2Mp4
                       : " Error in '" + name + "': " + grund;
         }
 
-        public static string UtHinweis(string name, int n)
-        {
-            return De ? name + ": " + n + " Untertitelspur(en) nicht übernommen."
-                      : name + ": " + n + " subtitle track(s) not copied.";
-        }
-
         // Hinweis für den Tooltip, wenn Spuren verworfen wurden (leer, wenn nichts verworfen wurde).
         public static string Verworfen(int untertitel, int video)
         {
