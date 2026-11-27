@@ -137,6 +137,14 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   DTS-Test abgedeckt).
 - Audit: Produktivcode 0 Klone; Test-Build 618,5 KB, SHA-256
   `7152B0A7664BD29D44088175A9B8725F93F9BAC8A22EC9AD23941BBE6FFC8C2E`.
+
+### v3.13 — Ziel bei Drag und Drop
+
+- Beim Ziehen eines Ordners/einer Datei wird das Ziel-Feld auf den Quellordner gesetzt.
+- Ablage: `<Ziel>\<relativer Pfad der MKV>`; bei Ziel = Quelle liegt die MP4 neben der MKV,
+  Unterordner bleiben erhalten (kein `MP4`-Unterordner).
+- Test mit Ziel = Quelle und Unterordner: `a.mp4` neben `a.mkv`, `staffel2\b.mp4` neben
+  `staffel2\b.mkv`; Ziel-Feld per UI Automation als Pfad gelesen.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)

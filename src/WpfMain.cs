@@ -900,7 +900,11 @@ $BTNSTYLE$
                 if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
                     ziel.Text = d.SelectedPath;
-                    if (ziel == _txtQuelle) Einlesen(false);
+                    if (ziel == _txtQuelle)
+                    {
+                        if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = d.SelectedPath;
+                        Einlesen(false);
+                    }
                     else StatusPruefen();
                 }
             }
@@ -947,6 +951,8 @@ $BTNSTYLE$
                 return;
             }
             _txtQuelle.Text = pfad;
+            // Ziel anzeigen: der Ordner, in dem die MP4 abgelegt werden (Struktur wie die Quelle).
+            _txtZiel.Text = pfad;
             Einlesen(false);
         }
 
@@ -993,9 +999,10 @@ $BTNSTYLE$
                 Job j = new Job();
                 j.Quelle = f;
                 j.Name = Path.GetFileName(f);
+                // Ziel: Ordnerstruktur der Quelle beibehalten (bei Ziel = Quelle liegt die MP4 neben der MKV).
                 j.Ziel = ziel.Length == 0
                     ? Path.ChangeExtension(f, ".mp4")
-                    : Path.Combine(ziel, Path.GetFileNameWithoutExtension(f) + ".mp4");
+                    : Path.ChangeExtension(Path.Combine(ziel, Relativ(quelle, f)), ".mp4");
                 j.ZielName = Path.GetFileName(j.Ziel);
                 j.Groesse = fi.Length;
                 if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
@@ -1037,6 +1044,13 @@ $BTNSTYLE$
             if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
             SetzeStatus(status, _anzahlGesamt == 0 ? Helfer.Grau : Helfer.TextGrau);
             if (mitMeldung) StatusPruefen();
+        }
+
+        private static string Relativ(string basis, string pfad)
+        {
+            if (pfad.StartsWith(basis, StringComparison.OrdinalIgnoreCase))
+                return pfad.Substring(basis.Length).TrimStart('\\', '/');
+            return Path.GetFileName(pfad);
         }
 
         // Rekursive Suche, die unzugaengliche Unterordner (typisch auf NAS-Freigaben) ueberspringt.
