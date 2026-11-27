@@ -283,6 +283,10 @@ namespace Mkv2Mp4
         public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
         public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
         public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
+        public static string SpurPaketeWeichen(string spur, long a, long b)
+        {
+            return W("Pakete weichen ab (" + spur + "): ", "packets differ (" + spur + "): ") + a + " → " + b;
+        }
         public static string SpurzahlWeicht(int a, int b) { return W("Spuranzahl weicht ab: Quellauswahl ", "track count differs: selection ") + a + " → " + b; }
         public static string SpurWeicht(string a, string b) { return W("Spur-Codec weicht ab: ", "track codec differs: ") + a + " → " + b; }
         public static string DauerWeicht(double a, double b) { return W("Dauer weicht ab: ", "duration differs: ") + a + " → " + b; }
@@ -1275,7 +1279,7 @@ $BTNSTYLE$
             try
             {
                 double dauer;
-                if (!VideoDauer(j.Quelle, out dauer) && !DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
+                if (!SpurDauer(j.Quelle, "video", 0, out dauer) && !DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
                 j.Dauer = dauer;
 
                 string ordner = Path.GetDirectoryName(j.Ziel);
@@ -1618,18 +1622,6 @@ $BTNSTYLE$
             return b.ToString();
         }
 
-        // Dauer der ersten Videospur (relevant fuer Fortschritt und Pruefung).
-        private bool VideoDauer(string datei, out double dauer)
-        {
-            dauer = 0;
-            string stdout;
-            if (!Probe("-select_streams v:0 -show_entries stream=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
-                return false;
-            string wert;
-            if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
-                double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
-            return dauer > 0;
-        }
 
         private bool DauerErmitteln(string datei, out double dauer)
         {
@@ -1646,14 +1638,37 @@ $BTNSTYLE$
         // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Videopakete je Videospur.
         private string PruefePakete(Job j)
         {
-            double d1, d2;
-            if (!VideoDauer(j.Quelle, out d1) && !DauerErmitteln(j.Quelle, out d1)) return Texte.QuellePruefung;
-            if (!VideoDauer(j.Ziel, out d2) && !DauerErmitteln(j.Ziel, out d2)) return Texte.ZielPruefung;
-            // Bei bewusst verworfenen Spuren kann die Containerdauer abweichen (z. B. laengere Untertitel);
-            // dann entscheidet die Paketpruefung, nicht die Formatdauer.
-            bool verworfeneSpuren = false;
-            foreach (Spur s in j.Spuren) if (!s.Ausgewaehlt) verworfeneSpuren = true;
-            if (!verworfeneSpuren && Math.Abs(d1 - d2) > 0.5) return Texte.DauerWeicht(d1, d2);
+            // Dauer je ausgewaehlter Spur (MP4-Quellen liefern sie; MKV meist N/A).
+            double erwartet = 0;
+            bool dauerBekannt = false;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt) continue;
+                double d;
+                if (SpurDauer(j.Quelle, s.Typ, s.TypNr, out d))
+                {
+                    dauerBekannt = true;
+                    if (d > erwartet) erwartet = d;
+                }
+            }
+            double zielDauer;
+            if (!DauerErmitteln(j.Ziel, out zielDauer)) return Texte.ZielPruefung;
+            if (dauerBekannt)
+            {
+                // Containerbedingte Abweichung (Zeitbasis, letzte Probe) grosszuegig, aber endlich.
+                if (Math.Abs(erwartet - zielDauer) > 1.0) return Texte.DauerWeicht(erwartet, zielDauer);
+            }
+            else
+            {
+                bool verworfeneSpuren = false;
+                foreach (Spur s in j.Spuren) if (!s.Ausgewaehlt) verworfeneSpuren = true;
+                if (!verworfeneSpuren)
+                {
+                    double quellDauer;
+                    if (!DauerErmitteln(j.Quelle, out quellDauer)) return Texte.QuellePruefung;
+                    if (Math.Abs(quellDauer - zielDauer) > 0.5) return Texte.DauerWeicht(quellDauer, zielDauer);
+                }
+            }
 
             string stdout;
             if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Quelle), out stdout))
@@ -1662,8 +1677,8 @@ $BTNSTYLE$
             if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Ziel), out stdoutZiel))
                 return Texte.ZielPruefung;
 
-            List<string> erwartet = new List<string>();
-            foreach (Spur s in j.Spuren) if (s.Ausgewaehlt) erwartet.Add(s.Codec);
+            List<string> erwartetCodecs = new List<string>();
+            foreach (Spur s in j.Spuren) if (s.Ausgewaehlt) erwartetCodecs.Add(s.Codec);
             List<string> vorhanden = new List<string>();
             foreach (string zeile in stdoutZiel.Split('\n'))
             {
@@ -1675,29 +1690,45 @@ $BTNSTYLE$
                 if (typ != "video" && typ != "audio" && typ != "subtitle") continue;
                 vorhanden.Add(t[0].Trim());
             }
-            if (erwartet.Count != vorhanden.Count)
-                return Texte.SpurzahlWeicht(erwartet.Count, vorhanden.Count);
-            for (int i = 0; i < erwartet.Count; i++)
-                if (erwartet[i] != vorhanden[i]) return Texte.SpurWeicht(erwartet[i], vorhanden[i]);
+            if (erwartetCodecs.Count != vorhanden.Count)
+                return Texte.SpurzahlWeicht(erwartetCodecs.Count, vorhanden.Count);
+            for (int i = 0; i < erwartetCodecs.Count; i++)
+                if (erwartetCodecs[i] != vorhanden[i]) return Texte.SpurWeicht(erwartetCodecs[i], vorhanden[i]);
 
-            int videoNr = 0;
+            // Paketanzahl jeder ausgewaehlten Video- und Tonspur einzeln vergleichen.
+            int videoNr = 0, audioNr = 0;
             foreach (Spur s in j.Spuren)
             {
-                if (!s.Ausgewaehlt || s.Typ != "video") continue;
+                if (!s.Ausgewaehlt) continue;
+                if (s.Typ != "video" && s.Typ != "audio") continue;
+                int zielNr = s.Typ == "video" ? videoNr : audioNr;
                 long p1, p2;
-                if (!Pakete(j.Quelle, s.TypNr, out p1)) return Texte.QuellePruefung;
-                if (!Pakete(j.Ziel, videoNr, out p2)) return Texte.ZielPruefung;
-                if (p1 != p2) return Texte.PaketeWeichen(p1, p2);
-                videoNr++;
+                if (!Pakete(j.Quelle, s.Typ, s.TypNr, out p1)) return Texte.QuellePruefung;
+                if (!Pakete(j.Ziel, s.Typ, zielNr, out p2)) return Texte.ZielPruefung;
+                if (p1 != p2) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
+                if (s.Typ == "video") videoNr++; else audioNr++;
             }
             return null;
         }
 
-        private bool Pakete(string datei, int videoIndex, out long pakete)
+        // Dauer einer einzelnen Spur; false, wenn der Container keine liefert (typisch MKV).
+        private bool SpurDauer(string datei, string typ, int index, out double dauer)
+        {
+            dauer = 0;
+            string stdout;
+            if (!Probe("-select_streams " + TypKurz(typ) + ":" + index + " -show_entries stream=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+                return false;
+            string wert;
+            if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
+                double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
+            return dauer > 0;
+        }
+
+        private bool Pakete(string datei, string typ, int index, out long pakete)
         {
             pakete = 0;
             string stdout;
-            if (!Probe("-select_streams v:" + videoIndex + " -count_packets -show_entries stream=nb_read_packets -of default=nw=1 " + Helfer.Q(datei), out stdout))
+            if (!Probe("-select_streams " + TypKurz(typ) + ":" + index + " -count_packets -show_entries stream=nb_read_packets -of default=nw=1 " + Helfer.Q(datei), out stdout))
                 return false;
             string v;
             if (Helfer.Werte(stdout).TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);

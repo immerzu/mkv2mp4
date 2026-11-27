@@ -29,6 +29,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   Dialog auch bei vollständig kompatiblen Dateien.
 - Fortschritt: 100 % erst nach bestandener Prüfung; während der Prüfung bleibt 99 % mit
   Statuszeile „Prüfung: …".
+- Nachprüfung je Datei: jede ausgewählte Video- und Tonspur einzeln (Codec, Paketanzahl, Dauer);
+  unvollständige Ausgaben gelten als Fehler und werden gelöscht.
 - Tonspuren: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC und **DTS** werden per Stream Copy übernommen.
   TrueHD wird abgelehnt (MP4 nur experimentell). DTS im MP4 spielt nicht jeder Player.
 - Standardspur: Default-Kennzeichnungen der Quelle werden übertragen. Hat die Quelle keine
@@ -116,6 +118,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   opens the same dialog even for fully compatible files.
 - Progress: 100 % only after verification; during verification it stays at 99 % with
   "Verifying: …" in the status bar.
+- Post-check per file: every selected video and audio track individually (codec, packet count,
+  duration); incomplete outputs count as errors and are deleted.
 - Audio: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC and **DTS** are copied as-is. TrueHD is rejected
   (experimental in MP4). DTS inside MP4 is not playable everywhere.
 - Default flags from the source are carried over. If the source has no default flag, MP4 sets the

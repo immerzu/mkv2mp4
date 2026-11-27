@@ -120,6 +120,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Parallelität: Datei mit Untertiteln bleibt „Auswahl", kompatible Dateien (inkl. DTS) laufen
   weiter (2 von 3 umgewandelt, 1 Zeile wartet).
 - Audit: Produktivcode 0 Klone.
+
+### v3.12 — Abschluss-QS FIX-005
+
+- Prüfung je ausgewählter Spur: Videopakete **und** Tonpakete einzeln (Quelle = Ziel), Dauer je
+  Spur wenn der Container sie liefert, sonst Containerdauer nur ohne verworfene Spuren.
+- Negativtest: ffmpeg-Attrappe liefert eine 6-s-MP4 statt 10 s → App meldet „Dauer weicht ab:
+  10,023 → 6,014" bzw. bei verworfenen Untertiteln „Pakete weichen ab (Video 1): 240 → 144",
+  Zieldatei wird gelöscht.
+- GUI: Video 2 abgewählt (Verlusttext vollständig ausgelesen, „Nein" → Dialog bleibt, „Ja" →
+  MP4 mit 1 Video/3 Tonspuren); beide Videos abgewählt → „Mindestens eine Videospur muss
+  ausgewählt bleiben.", Dialog bleibt offen.
+- Verlusttext (Wortlaut): „Folgende Inhalte entfallen: Video 2 (abgewählt), Untertitel 1/2
+  (Codec subrip passt nicht in MP4 …) – Trotzdem fortfahren?"
+- DTS-HD: mit dem vorhandenen Encoder nicht erzeugbar → **ungeprüft** (Codec ist `dts`, durch
+  DTS-Test abgedeckt).
+- Audit: Produktivcode 0 Klone; Test-Build 618,5 KB, SHA-256
+  `7152B0A7664BD29D44088175A9B8725F93F9BAC8A22EC9AD23941BBE6FFC8C2E`.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
