@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.05. **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.06. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -46,6 +46,14 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `tools\make-icon.ps1`, per `/win32icon` eingebettet.
 - `build.ps1` kopiert jede Version zusätzlich nach `1Ausgabe\` (Release-Ablage).
 
+### v3.06 — Fehlergrund und weitere Videospuren
+
+- Fehler zeigen ihren Grund: sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle
+  (`Hinweis` am `Job`).
+- Zweite und weitere Videospuren werden gezählt (`PruefeKompatibel` → `out weitereVideo`) und als
+  „Fertig (1. Video)" plus Statuszeilen-Hinweis gemeldet, statt still verworfen.
+- Abschluss nennt Sammelzahlen und den ersten Fehler mit Grund.
+
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 
 - Gesamtfortschritt v3.03 (1,76-GB-Datei, Abfrage per UI Automation, 25 ms): 0 % → 45 % → 91 %
@@ -61,6 +69,10 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   (Source/Target/Subfolders/Progress/Status, „Done (no subs)", „13.2 MB"), beide 3 Dateien fertig.
 - v3.05: Logo oben rechts (36×36) im Screenshot sichtbar, EXE-Icon per
   `ExtractAssociatedIcon` 32×32 ausgelesen; Fenster 1435×728 (175 %), 1 Datei umgewandelt.
+- v3.06: Lauf mit 4 Dateien — `dts.mkv` → Status „Fehler", Statuszeile „Fehler bei 'dts.mkv':
+  Tonspur-Codec 'dts' passt nicht in MP4", keine `dts.mp4`; `zwei-video.mkv` → „Fertig (1. Video)",
+  Statuszeile „1 Datei(en) mit verworfener Videospur", Streams 3 → 2; Pakete normal/multi3/
+  zwei-video je 240 → 240; multi3 mit 4 Streams unverändert.
 - Mehrspur-Audio: MKV mit 3× AAC (ger/eng/fre) → MP4 mit 3 Tonspuren, Videopakete 240→240.
 - Fenster bei 175 % Skalierung: 1435×728 physisch (Screenshot DPI-fähig).
 
@@ -80,7 +92,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ## English
 
-**State:** 2026-11-27, v3.05. **Harness:** OpenCode.
+**State:** 2026-11-27, v3.06. **Harness:** OpenCode.
 
 ### Goal
 
@@ -123,6 +135,14 @@ bitrate, resolution and frame rate stay unchanged.
   `tools\make-icon.ps1`, embedded via `/win32icon`.
 - `build.ps1` also copies every version to `1Ausgabe\` (release drop folder).
 
+### v3.06 — error reason and extra video tracks
+
+- Errors show their reason: immediately in the status bar, permanently as a tooltip on the status
+  cell (`Hinweis` on `Job`).
+- Second and further video tracks are counted (`PruefeKompatibel` → `out weitereVideo`) and
+  reported as "Done (1st video)" plus a status bar hint instead of being dropped silently.
+- The summary names the totals and the first error with its reason.
+
 ### Evidence (2026-11-27, test files generated with ffmpeg in a temp folder)
 
 - Overall progress v3.03 (1.76 GB file, polled via UI Automation, 25 ms): 0 % → 45 % → 91 % → 99 %
@@ -138,6 +158,10 @@ bitrate, resolution and frame rate stay unchanged.
   (Source/Target/Subfolders/Progress/Status, "Done (no subs)", "13.2 MB"), 3 files done in both.
 - v3.05: logo top right (36×36) visible in the screenshot, EXE icon read back with
   `ExtractAssociatedIcon` (32×32); window 1435×728 (175 %), 1 file converted.
+- v3.06: run with 4 files — `dts.mkv` → status "Error", status bar "Error in 'dts.mkv': audio
+  codec 'dts' does not fit MP4", no `dts.mp4`; `zwei-video.mkv` → "Done (1st video)", status bar
+  "1 file(s) with dropped video track", streams 3 → 2; packets normal/multi3/zwei-video 240 → 240
+  each; multi3 keeps 4 streams.
 - Multi-track audio: MKV with 3× AAC (ger/eng/fre) → MP4 with 3 audio tracks, video packets 240→240.
 - Window at 175 % scaling: 1435×728 physical pixels (DPI-aware screenshot).
 

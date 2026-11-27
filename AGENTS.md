@@ -72,6 +72,10 @@ Sprachen ergänzen.
   Fehler — nicht umwandeln.
 - **Untertitel sind ein Hinweis, kein Abbruch.** Sie werden nicht übernommen (MP4 kann kein PGS);
   die Oberfläche zeigt je Datei „Fertig (ohne UT)" und die Anzahl in der Statuszeile.
+- **Nur die erste Videospur wird übernommen.** Weitere Videospuren (Cover u. a.) werden als
+  „Fertig (1. Video)" gemeldet, nicht still verworfen.
+- **Fehler immer mit Grund.** Statuszeile zeigt den Grund beim Auftreten, die Statuszelle dauerhaft
+  als Tooltip; ein Fehler löscht seine angefangene Zieldatei.
 - **Quelldateien nicht anfassen** (nicht ändern, nicht löschen).
 - **Vorhandene MP4 nicht überschreiben** — als „Vorhanden" anzeigen und überspringen.
 - **Keine sensiblen Daten ins Repo:** keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens.

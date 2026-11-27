@@ -103,13 +103,21 @@ namespace Mkv2Mp4
                 : W("Konvertierung abgeschlossen", "Conversion finished");
         }
 
-        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt)
+        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt, int ohneVideo)
         {
             string s = De ? "Fertig: " + fertig + " von " + gesamt + " Datei(en)."
                           : "Done: " + fertig + " of " + gesamt + " file(s).";
             if (ohneUt > 0) s += De ? " " + ohneUt + " Datei(en) ohne Untertitelspur(en)."
                                    : " " + ohneUt + " file(s) without subtitle tracks.";
+            if (ohneVideo > 0) s += De ? " " + ohneVideo + " Datei(en) mit verworfener Videospur."
+                                      : " " + ohneVideo + " file(s) with dropped video track.";
             return s;
+        }
+
+        public static string FehlerDetail(string name, string grund)
+        {
+            return De ? " Fehler bei '" + name + "': " + grund
+                      : " Error in '" + name + "': " + grund;
         }
 
         public static string UtHinweis(string name, int n)
@@ -118,15 +126,29 @@ namespace Mkv2Mp4
                       : name + ": " + n + " subtitle track(s) not copied.";
         }
 
+        // Hinweis für den Tooltip, wenn Spuren verworfen wurden (leer, wenn nichts verworfen wurde).
+        public static string Verworfen(int untertitel, int video)
+        {
+            string s = "";
+            if (untertitel > 0) s += De ? untertitel + " Untertitelspur(en) nicht übernommen."
+                                       : untertitel + " subtitle track(s) not copied.";
+            if (video > 0) s += (s.Length > 0 ? " " : "") + (De ? video + " weitere Videospur(en) nicht übernommen."
+                                                                : video + " extra video track(s) not copied.");
+            return s;
+        }
+
         public static string Verbunden(string pfad) { return W("Zielordner verbunden: ", "Target folder connected: ") + pfad; }
 
         // Status einer Datei
-        public static string Status(JobStatus s, int slot, int untertitel)
+        public static string Status(JobStatus s, int slot, int untertitel, int video)
         {
             switch (s)
             {
                 case JobStatus.Aktiv: return W("Aktiv ", "Active ") + slot;
-                case JobStatus.Fertig: return untertitel > 0 ? W("Fertig (ohne UT)", "Done (no subs)") : W("Fertig", "Done");
+                case JobStatus.Fertig:
+                    if (untertitel > 0) return W("Fertig (ohne UT)", "Done (no subs)");
+                    if (video > 0) return W("Fertig (1. Video)", "Done (1st video)");
+                    return W("Fertig", "Done");
                 case JobStatus.Fehler: return W("Fehler", "Error");
                 case JobStatus.Vorhanden: return W("Vorhanden", "Present");
                 case JobStatus.Abgebrochen: return W("Abbruch", "Cancelled");
@@ -151,6 +173,7 @@ namespace Mkv2Mp4
         private int _prozent;
         private JobStatus _status = JobStatus.Wartet;
         private string _fehler;
+        private string _hinweis;
 
         public string Name { get; set; }
         public string ZielName { get; set; }
@@ -160,6 +183,7 @@ namespace Mkv2Mp4
         public double Dauer { get; set; }
         public int Slot { get; set; }
         public int Untertitel { get; set; }
+        public int WeitereVideo { get; set; }
 
         public string GroesseText
         {
@@ -198,6 +222,18 @@ namespace Mkv2Mp4
             set { _fehler = value; Melde("Fehler"); }
         }
 
+        // Grund für den Tooltip: Fehlermeldung oder Hinweis auf verworfene Spuren.
+        public string Hinweis
+        {
+            get { return _hinweis; }
+            set
+            {
+                if (_hinweis == value) return;
+                _hinweis = value;
+                Melde("Hinweis");
+            }
+        }
+
         public string ProzentText
         {
             get { return _prozent + " %"; }
@@ -205,7 +241,7 @@ namespace Mkv2Mp4
 
         public string StatusText
         {
-            get { return Texte.Status(_status, Slot, Untertitel); }
+            get { return Texte.Status(_status, Slot, Untertitel, WeitereVideo); }
         }
 
         // Status-Text/Anzeige neu melden, wenn sich nur der Slot ändert.
@@ -462,7 +498,7 @@ namespace Mkv2Mp4
           </GridViewColumn>
           <GridViewColumn Header='$STAT$' Width='115'>
             <GridViewColumn.CellTemplate>
-              <DataTemplate><TextBlock Text='{Binding StatusText}' Foreground='{Binding StatusBrush}'/></DataTemplate>
+              <DataTemplate><TextBlock Text='{Binding StatusText}' Foreground='{Binding StatusBrush}' ToolTip='{Binding Hinweis}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
         </GridView>
@@ -819,6 +855,8 @@ namespace Mkv2Mp4
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
                 j.Fehler = null;
+                j.Hinweis = null;
+                j.WeitereVideo = 0;
                 j.Untertitel = 0;
                 Aufraeumen(j);
                 _warteschlange.Enqueue(j);
@@ -876,10 +914,11 @@ namespace Mkv2Mp4
         {
             try
             {
-                int untertitel;
-                string grund = PruefeKompatibel(j.Quelle, out untertitel);
+                int untertitel, weitereVideo;
+                string grund = PruefeKompatibel(j.Quelle, out untertitel, out weitereVideo);
                 if (grund != null) throw new InvalidOperationException(grund);
                 j.Untertitel = untertitel;
+                j.WeitereVideo = weitereVideo;
 
                 double dauer;
                 if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
@@ -897,11 +936,12 @@ namespace Mkv2Mp4
                 if (pruef != null) throw new InvalidOperationException(pruef);
 
                 j.Prozent = 100;
+                j.Hinweis = Texte.Verworfen(untertitel, weitereVideo);
                 j.Status = JobStatus.Fertig;
             }
             catch (Exception ex)
             {
-                if (!_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; }
+                if (!_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; j.Hinweis = ex.Message; }
                 Aufraeumen(j);
             }
             finally
@@ -911,9 +951,9 @@ namespace Mkv2Mp4
                     if (j.Slot >= 1 && j.Slot <= 3) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
                     j.StatusAuffrischen();
-                    if (j.Status == JobStatus.Fertig && j.Untertitel > 0)
+                    if (j.Status == JobStatus.Fertig && j.Hinweis != null && j.Hinweis.Length > 0)
                     {
-                        _stLinks.Text = Texte.UtHinweis(j.Name, j.Untertitel);
+                        _stLinks.Text = j.Name + ": " + j.Hinweis;
                         _stLinks.Foreground = Helfer.TextGrau;
                     }
                     StatistikAktualisieren();
@@ -979,9 +1019,10 @@ namespace Mkv2Mp4
             return p.ExitCode;
         }
 
-        private string PruefeKompatibel(string datei, out int untertitel)
+        private string PruefeKompatibel(string datei, out int untertitel, out int weitereVideo)
         {
             untertitel = 0;
+            weitereVideo = 0;
             string stdout, stderr;
             int code = Helfer.Run(_ffprobe, "-v error -show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei),
                 out stdout, out stderr);
@@ -1005,11 +1046,18 @@ namespace Mkv2Mp4
                 if (Array.IndexOf(typen, a) >= 0) { typ = a; codec = b; }
                 else { typ = b; codec = a; }
 
-                if (typ == "video" && !hatVideo)
+                if (typ == "video")
                 {
-                    hatVideo = true;
-                    if (Array.IndexOf(videoOk, codec) < 0)
-                        return Texte.VideoPasstNicht(codec);
+                    if (!hatVideo)
+                    {
+                        hatVideo = true;
+                        if (Array.IndexOf(videoOk, codec) < 0)
+                            return Texte.VideoPasstNicht(codec);
+                    }
+                    else
+                    {
+                        weitereVideo++;
+                    }
                 }
                 else if (typ == "audio")
                 {
@@ -1128,19 +1176,27 @@ namespace Mkv2Mp4
             _btnAbbruch.IsEnabled = false;
             _btnPause.Content = Texte.Pause;
 
-            int fehler = 0, fertig = 0, ut = 0;
+            int fehler = 0, fertig = 0, ut = 0, vid = 0;
+            string fehlerName = null, fehlerGrund = null;
             foreach (Job j in _jobs)
             {
-                if (j.Status == JobStatus.Fehler) fehler++;
+                if (j.Status == JobStatus.Fehler)
+                {
+                    fehler++;
+                    if (fehlerName == null) { fehlerName = j.Name; fehlerGrund = j.Hinweis ?? j.Fehler; }
+                }
                 if (j.Status == JobStatus.Fertig)
                 {
                     fertig++;
                     if (j.Untertitel > 0) ut++;
+                    if (j.WeitereVideo > 0) vid++;
                 }
             }
             _stRechts.Text = Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            _stLinks.Text = Texte.AbschlussLinks(fertig, _jobs.Count, ut);
+            _stLinks.Text = Texte.AbschlussLinks(fertig, _jobs.Count, ut, vid);
+            if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
+                _stLinks.Text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             _stLinks.Foreground = fehler > 0 ? Helfer.Rot : Helfer.TextGrau;
             StatistikAktualisieren();
         }

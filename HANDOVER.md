@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.05, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.06, 2026-11-27)
 
 ## Deutsch
 
@@ -9,9 +9,9 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.05 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.05>
+- **v3.06 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.06>
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.05.exe` und `1Ausgabe\mkv2mp4_v3.05.exe` (Release-Ablage); im Repo nicht.
+- EXE: `dist\mkv2mp4_v3.06.exe` und `1Ausgabe\mkv2mp4_v3.06.exe` (Release-Ablage); im Repo nicht.
 - Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
   Titelleiste/Taskleiste/Explorer).
 - Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
@@ -22,6 +22,9 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
   Dateien), Start setzt danach ohne Neu-Einlesen fort.
 - Prüfung je Datei: gleiche Videopaketzahl, Dauer ±0,5 s; sonst Fehler.
 - Untertitel: nicht übernommen, aber sichtbar gemeldet („Fertig (ohne UT)", Anzahl in Statuszeile).
+- Fehler: Grund sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle; Zieldatei wird
+  gelöscht.
+- Weitere Videospuren: nur die erste wird übernommen, Rest als „Fertig (1. Video)" gemeldet.
 
 ### Architektur
 
@@ -66,6 +69,9 @@ Alles in `src/WpfMain.cs`:
 - ICO für `System.Drawing.Icon`/csc **klassisch als DIB** schreiben (32 bpp, bottom-up, AND-Maske);
   PNG-Einträge lehnt die Icon-Klasse ab. byte[] aus einer PowerShell-Funktion mit `,$arr`
   zurückgeben, sonst zerlegt PowerShell das Array in Einzelbytes.
+- `ItemContainerStyle` mit `BasedOn='{StaticResource {x:Type ListViewItem}}'` lässt sich über
+  `XamlReader.Parse` **nicht** auflösen („Ressource kann nicht gefunden werden") — Tooltip direkt
+  an den Zell-`TextBlock` binden.
 
 ### Offene Punkte
 
@@ -89,9 +95,9 @@ Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
 
 ### State
 
-- **v3.05 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.05>
+- **v3.06 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.06>
 - Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
-- EXE: `dist\mkv2mp4_v3.05.exe` and `1Ausgabe\mkv2mp4_v3.05.exe` (release drop folder); not in the
+- EXE: `dist\mkv2mp4_v3.06.exe` and `1Ausgabe\mkv2mp4_v3.06.exe` (release drop folder); not in the
   repo.
 - Logo: top right in the window (vector), same symbol as the EXE icon (`src\app.ico`,
   title bar/task bar/Explorer).
@@ -103,6 +109,9 @@ Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
   resumes afterwards without a rescan.
 - Verification per file: identical video packet count, duration within ±0.5 s; otherwise error.
 - Subtitles: not copied, but reported ("Done (no subs)", count in the status bar).
+- Errors: reason immediately in the status bar, permanently as a tooltip on the status cell; the
+  target file is deleted.
+- Extra video tracks: only the first one is kept, the rest is reported as "Done (1st video)".
 
 ### Architecture
 
@@ -141,6 +150,10 @@ All in `src/WpfMain.cs`:
 - `UIAutomationClient` fails in **PowerShell 7**; use `powershell.exe` (5.1).
 - Kill ffmpeg on cancel and delete the partial target file.
 - Never create test files in user video folders; use `%TEMP%`.
+- ICO for `System.Drawing.Icon`/csc must be DIB (32 bpp, bottom-up, AND mask); the icon class
+  rejects PNG entries. Return byte[] from a PowerShell function with `,$arr`.
+- `ItemContainerStyle` with `BasedOn='{StaticResource {x:Type ListViewItem}}'` cannot be resolved
+  through `XamlReader.Parse`; bind the tooltip to the cell TextBlock instead.
 
 ### Open points
 

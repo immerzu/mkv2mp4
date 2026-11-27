@@ -15,8 +15,10 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
+- Fehlergrund ist sichtbar: sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle.
 - Untertitelspuren werden nicht übernommen (MP4 kann kein PGS); die Datei wird trotzdem umgepackt
-  und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile.
+  und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile. Weitere Videospuren
+  (z. B. Cover) werden ebenfalls nicht übernommen und als „Fertig (1. Video)" gemeldet.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
 - Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. „Start" setzt danach
   alle offenen Dateien fort — ohne erneutes Einlesen.
@@ -78,8 +80,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - 1 to 3 parallel conversions; further files start automatically.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Per-file status: waiting, active, done, present, error.
+- The error reason is visible: immediately in the status bar, permanently as a tooltip on the
+  status cell.
 - Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
-  "Done (no subs)", with the count shown in the status bar.
+  "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
+  are dropped as well and reported as "Done (1st video)".
 - Pause stops feeding new files; running files finish first.
 - Cancel terminates running processes and deletes partially written outputs. "Start" then
   resumes all open files without a rescan.
