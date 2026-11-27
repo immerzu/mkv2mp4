@@ -16,7 +16,7 @@ Auflösung und Bildrate müssen unverändert bleiben. Grund: Ruckler beim Spulen
 | `src/VersionInfo.cs` | wird bei jedem Build erzeugt |
 | `build.ps1` | kompiliert mit `csc.exe` aus dem .NET Framework |
 | `version.txt` | Version im Format `x.xx` |
-| `dist/` | EXE; nur die jeweils aktuelle Version wird versioniert |
+| `dist/` | EXE; wird nicht versioniert, sondern als Release-Asset angehängt |
 
 ## Build und Release
 
@@ -26,16 +26,22 @@ pwsh -NoProfile -File .\build.ps1
 # Ergebnis: dist\mkv2mp4_v<version>.exe
 ```
 
-**Nach jeder Version:** committen, pushen, Release anlegen:
+**Nach jeder Version:** committen, pushen, Release anlegen und EXE anhängen:
 
 ```powershell
 gh release create v<version> --title "v<version> — <Kurzbeschreibung>" --notes "<Changelog>" --target main
+gh release upload v<version> dist\mkv2mp4_v<version>.exe
 ```
+
+Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und wird ausschließlich am
+Release gehandelt.
 
 ## Harte Regeln
 
-- **Nie neu kodieren.** Wenn ein Codec nicht in MP4 passt (DTS, PGS-Untertitel), Fehler melden
-  statt umzuwandeln.
+- **Nie neu kodieren.** Video- und Tonspur-Codecs, die MP4 nicht aufnimmt (z. B. DTS), sind ein
+  Fehler — nicht umwandeln.
+- **Untertitel sind ein Hinweis, kein Abbruch.** Sie werden nicht übernommen (MP4 kann kein PGS);
+  die Oberfläche zeigt je Datei „Fertig (ohne UT)" und die Anzahl in der Statuszeile.
 - **Quelldateien nicht anfassen** (nicht ändern, nicht löschen).
 - **Vorhandene MP4 nicht überschreiben** — als „Vorhanden" anzeigen und überspringen.
 - **Keine sensiblen Daten ins Repo:** keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens.

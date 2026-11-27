@@ -29,6 +29,7 @@ namespace Mkv2Mp4
         public long Groesse { get; set; }
         public double Dauer { get; set; }
         public int Slot { get; set; }
+        public int Untertitel { get; set; }
 
         public string GroesseText
         {
@@ -79,13 +80,20 @@ namespace Mkv2Mp4
                 switch (_status)
                 {
                     case JobStatus.Aktiv: return "Aktiv " + Slot;
-                    case JobStatus.Fertig: return "Fertig";
+                    case JobStatus.Fertig: return Untertitel > 0 ? "Fertig (ohne UT)" : "Fertig";
                     case JobStatus.Fehler: return "Fehler";
                     case JobStatus.Vorhanden: return "Vorhanden";
                     case JobStatus.Abgebrochen: return "Abbruch";
                     default: return "Wartet";
                 }
             }
+        }
+
+        // Status-Text/Anzeige neu melden, wenn sich nur der Slot ändert.
+        public void StatusAuffrischen()
+        {
+            Melde("StatusText");
+            Melde("StatusBrush");
         }
 
         public Brush StatusBrush
@@ -306,7 +314,7 @@ namespace Mkv2Mp4
               <DataTemplate><TextBlock Text='{Binding GroesseText}' TextAlignment='Right' Foreground='#4B5563'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='Dateiname' Width='190' DisplayMemberBinding='{Binding ZielName}'/>
+          <GridViewColumn Header='Dateiname' Width='175' DisplayMemberBinding='{Binding ZielName}'/>
           <GridViewColumn Header='Fortschritt' Width='200'>
             <GridViewColumn.CellTemplate>
               <DataTemplate>
@@ -322,7 +330,7 @@ namespace Mkv2Mp4
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='Status' Width='90'>
+          <GridViewColumn Header='Status' Width='115'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding StatusText}' Foreground='{Binding StatusBrush}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
@@ -563,7 +571,7 @@ namespace Mkv2Mp4
 
         private void StatistikAktualisieren()
         {
-            int fertig = 0, aktiv = 0, wartend = 0, fehler = 0;
+            int fertig = 0, aktiv = 0, wartend = 0, fehler = 0, vorhanden = 0;
             long summe = 0;
             int prozentSumme = 0;
 
@@ -573,13 +581,15 @@ namespace Mkv2Mp4
                 prozentSumme += j.Prozent;
                 switch (j.Status)
                 {
-                    case JobStatus.Fertig: fertig++; break;
+                    case JobStatus.Fertig: fertig++; vorhanden++; break;
                     case JobStatus.Aktiv: aktiv++; break;
                     case JobStatus.Wartet: wartend++; break;
                     case JobStatus.Fehler: fehler++; break;
+                    case JobStatus.Vorhanden: vorhanden++; break;
                 }
             }
 
+            _lblMp4Kopf.Text = "MP4 – Zieldateien (" + vorhanden + ")";
             _lblGesamt.Text = "Gesamt: " + _jobs.Count + " Dateien / " + Helfer.Groesse(summe);
             _lblFertig.Text = "Fertig: " + fertig;
             _lblAktiv.Text = "Aktiv: " + aktiv + "/" + ParallelAnzahl();
@@ -625,12 +635,14 @@ namespace Mkv2Mp4
             _warteschlange.Clear();
             foreach (Job j in _jobs)
             {
-                if (j.Status == JobStatus.Wartet)
-                {
-                    j.Prozent = 0;
-                    j.Fehler = null;
-                    _warteschlange.Enqueue(j);
-                }
+                // Alles, was weder fertig noch vorhanden ist: erneut versuchen (z. B. nach Abbruch/Fehler).
+                if (j.Status == JobStatus.Fertig || j.Status == JobStatus.Vorhanden) continue;
+                j.Status = JobStatus.Wartet;
+                j.Prozent = 0;
+                j.Fehler = null;
+                j.Untertitel = 0;
+                Aufraeumen(j);
+                _warteschlange.Enqueue(j);
             }
             if (_warteschlange.Count == 0)
             {
@@ -674,6 +686,7 @@ namespace Mkv2Mp4
             job.Slot = slot + 1;
             job.Status = JobStatus.Aktiv;
             job.Prozent = 0;
+            job.StatusAuffrischen();
             StatistikAktualisieren();
 
             Job aktuell = job;
@@ -684,8 +697,10 @@ namespace Mkv2Mp4
         {
             try
             {
-                string grund = PruefeKompatibel(j.Quelle);
+                int untertitel;
+                string grund = PruefeKompatibel(j.Quelle, out untertitel);
                 if (grund != null) throw new InvalidOperationException(grund);
+                j.Untertitel = untertitel;
 
                 double dauer;
                 if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
@@ -716,7 +731,12 @@ namespace Mkv2Mp4
                 {
                     if (j.Slot >= 1 && j.Slot <= 3) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
-                    j.Status = j.Status;
+                    j.StatusAuffrischen();
+                    if (j.Status == JobStatus.Fertig && j.Untertitel > 0)
+                    {
+                        _stLinks.Text = j.Name + ": " + j.Untertitel + " Untertitelspur(en) nicht übernommen.";
+                        _stLinks.Foreground = Helfer.TextGrau;
+                    }
                     StatistikAktualisieren();
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }));
@@ -760,7 +780,16 @@ namespace Mkv2Mp4
                             if (j.Dauer > 0.1) pz = (int)Math.Round(us / (j.Dauer * 1000000.0) * 100.0);
                             if (pz > 99) pz = 99;
                             if (pz < 0) pz = 0;
-                            j.Prozent = pz;
+                            if (pz != j.Prozent)
+                            {
+                                Job zeile = j;
+                                int wert = pz;
+                                Dispatcher.Invoke(new Action(delegate
+                                {
+                                    zeile.Prozent = wert;
+                                    StatistikAktualisieren();
+                                }));
+                            }
                         }
                     }
                 }
@@ -771,8 +800,9 @@ namespace Mkv2Mp4
             return p.ExitCode;
         }
 
-        private string PruefeKompatibel(string datei)
+        private string PruefeKompatibel(string datei, out int untertitel)
         {
+            untertitel = 0;
             string stdout, stderr;
             int code = Helfer.Run(_ffprobe, "-v error -show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei),
                 out stdout, out stderr);
@@ -806,6 +836,10 @@ namespace Mkv2Mp4
                 {
                     if (Array.IndexOf(audioOk, codec) < 0)
                         return "Tonspur-Codec '" + codec + "' passt nicht in MP4";
+                }
+                else if (typ == "subtitle")
+                {
+                    untertitel++;
                 }
             }
             if (!hatVideo) return "keine Videospur";
@@ -868,7 +902,7 @@ namespace Mkv2Mp4
             if (!_laeuft) return;
             _pausiert = !_pausiert;
             _btnPause.Content = _pausiert ? "Fortsetzen" : "Pause";
-            _stRechts.Text = _pausiert ? "Pausiert – laufende Dateien werden beendet" : "Konvertierung läuft";
+            _stRechts.Text = _pausiert ? "Pausiert – laufende Dateien laufen zu Ende" : "Konvertierung läuft";
             if (!_pausiert)
             {
                 int frei = ParallelAnzahl() - AktiveAnzahl();
@@ -915,15 +949,20 @@ namespace Mkv2Mp4
             _btnAbbruch.IsEnabled = false;
             _btnPause.Content = "Pause";
 
-            int fehler = 0, fertig = 0;
+            int fehler = 0, fertig = 0, ut = 0;
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fehler) fehler++;
-                if (j.Status == JobStatus.Fertig) fertig++;
+                if (j.Status == JobStatus.Fertig)
+                {
+                    fertig++;
+                    if (j.Untertitel > 0) ut++;
+                }
             }
             _stRechts.Text = fehler > 0 ? "Fertig mit " + fehler + " Fehler(n)" : "Konvertierung abgeschlossen";
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            _stLinks.Text = "Fertig: " + fertig + " von " + _jobs.Count + " Datei(en).";
+            _stLinks.Text = "Fertig: " + fertig + " von " + _jobs.Count + " Datei(en)."
+                + (ut > 0 ? " " + ut + " Datei(en) ohne Untertitelspur(en)." : "");
             _stLinks.Foreground = fehler > 0 ? Helfer.Rot : Helfer.TextGrau;
             StatistikAktualisieren();
         }

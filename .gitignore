@@ -1,5 +1,4 @@
-dist/*.exe
-!dist/mkv2mp4_v3.02.exe
+dist/
 *.log
 *.user
 .vs/

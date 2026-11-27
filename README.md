@@ -11,8 +11,11 @@ Ruckler beim Spulen in Kodi.
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
+- Untertitelspuren werden nicht übernommen (MP4 kann kein PGS); die Datei wird trotzdem umgepackt
+  und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
-- Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien.
+- Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. „Start" setzt danach
+  alle offenen Dateien fort — ohne erneutes Einlesen.
 - Nach jeder Datei Prüfung: gleiche Videopaketzahl, Dauer ±0,5 s.
 
 ## Verhalten
