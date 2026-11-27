@@ -207,6 +207,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   weiter; Überschreiben bestätigt + Abbruch → Datei weg (akzeptiert); Regression 3/3.
 - Audit: Produktivcode 0 Klone.
 
+### v3.19 — durchgehender Fortschritt inklusive Prüfung (FIX-009)
+
+- Fortschritt je Datei: 0–50 % Remux aus `out_time_us` **und** `total_size` (Maximum beider
+  Anteile; deckt das Nachschreiben gepufferter Daten auf SMB ab), 50–70 % Quellprüfung,
+  70–100 % Zielprüfung. Beide Prüfungen lesen die Pakete als Strom (`-show_packets`, `pos`) und
+  melden den echten Anteil über die Dateiposition; Pakete werden gezählt, nicht gesammelt.
+- Nur noch **zwei** ffprobe-Kopfabfragen je Datei (`DateiInfo`: Index, Typ, Codec, Dauer plus
+  Containerdauer) statt sechs Einzelabfragen; Prüfumfang unverändert (Dauer, Spurzahl, Codecs,
+  Paketanzahl je ausgewählter Spur). `Unbestimmt` nur noch für die kurze Kopfabfrage.
+- Fortschritt monoton (`MeldeFortschritt`), Gesamtwert im selben Takt; 100 % und Fertig im
+  selben Schritt (gemessen: 0 ms Abstand bei 10-ms-Raster).
+- Messungen (gleiche Datei, 243 MB auf SMB): v3.18 Ende 29,8 s mit 8,4 s Halt bei 90 %;
+  v3.19 Ende 31,5 s (anderes Testfile), längster Halt 1,4 s, keine Rück Sprünge; v3.19 auf
+  243 MB: Ende 17,4 s. Lokal 1,17 GB: v3.18 2,3 s (Sprung 0→68), v3.19 2,8 s in Stufen
+  0/30/50/61/70/100.
+- Belege: 3 parallel 6,5 s monoton; Abbruch bei 20 % (Remux) und 58 % (Prüfung) → Zähler 0,
+  0 %, keine MP4, 0 Prozesse, 5 s später unverändert; nach 2 fertigen Dateien → 2 MP4 erhalten,
+  dritte entfernt; Negativtest Dauer (1800,023 → 6,014 s) und Pakete (54000 → 21600) erkannt,
+  MP4 gelöscht; Mehrspurdatei 2×Video + 3×Audio Pakete 240/432 unverändert; MKV-Zeitstempel
+  unverändert.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.19.0.0, `1Ausgabe\mkv2mp4_v3.19.exe` (648.192 B, SHA-256
+  `4012B757491A64BAD0C12F9719FA7BB830461E5CF2C0B6940141B16CE081D804`); lokaler Commit,
+  nicht gepusht.
+
+
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
 - Ursache: `MainWindow` erzeugt im Konstruktor ein Hilfsfenster per `XamlReader.Parse`. Dieses

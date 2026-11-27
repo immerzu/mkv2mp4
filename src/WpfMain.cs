@@ -1105,6 +1105,14 @@ $BTNSTYLE$
         {
             if (_laeuft || dateien == null || dateien.Length == 0) return;
             string ziel = _txtZiel.Text.Trim();
+
+            // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist.
+            if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()))
+            {
+                string quellOrdner = Path.GetDirectoryName(dateien[0]);
+                if (!string.IsNullOrEmpty(quellOrdner)) _txtQuelle.Text = quellOrdner;
+            }
+
             int neu = 0;
             foreach (string f in dateien)
             {
@@ -1480,13 +1488,13 @@ $BTNSTYLE$
                 if (code != 0 || !File.Exists(j.Ziel))
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
-                // Remux fertig (90 %); waehrend der Pruefung laeuft eine Aktivitaetsanzeige.
-                j.Prozent = 90;
+                // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
+                j.Prozent = Math.Max(j.Prozent, 50);
                 j.Unbestimmt = true;
                 j.Status = JobStatus.Pruefung;
                 Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
 
-                string pruef = PruefePakete(j);
+                string pruef = PruefePakete(j, lauf);
                 if (pruef != null) throw new InvalidOperationException(pruef);
 
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
@@ -1528,14 +1536,38 @@ $BTNSTYLE$
         }
 
         // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
+        // Windows gibt die Handles beendeter Prozesse kurz verzoegert frei -> kurz erneut versuchen.
         private string Aufraeumen(Job j)
         {
-            try
+            string letzterFehler = null;
+            for (int versuch = 0; versuch < 15; versuch++)
             {
-                if (File.Exists(j.Ziel)) File.Delete(j.Ziel);
-                return null;
+                try
+                {
+                    if (!File.Exists(j.Ziel)) return null;
+                    File.Delete(j.Ziel);
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    letzterFehler = ex.Message;
+                    System.Threading.Thread.Sleep(100);
+                }
             }
-            catch (Exception ex) { return ex.Message; }
+            return letzterFehler;
+        }
+
+        // Meldet einen Dateifortschritt monoton (nie rueckwaerts) an die Oberflaeche.
+        private void MeldeFortschritt(Job j, int lauf, int prozent)
+        {
+            if (prozent <= j.Prozent) return;
+            Dispatcher.Invoke(new Action(delegate
+            {
+                if (lauf != _laufId || prozent <= j.Prozent) return;
+                j.Unbestimmt = false;
+                j.Prozent = prozent;
+                StatistikAktualisieren();
+            }));
         }
 
         // Netzlaufwerk/UNC: dort kostet +faststart einen zweiten Schreibdurchlauf
@@ -1570,35 +1602,33 @@ $BTNSTYLE$
             Process p = Process.Start(psi);
             lock (_prozessLock) { _prozesse.Add(p); }
 
+            // Groesse der Quelle als zweiter, unabhaengiger Fortschrittswert: am Ende des Remux
+            // schreibt ffmpeg noch gepufferte Daten, waehrend out_time bereits am Ende steht.
+            long quellGroesse = 0;
+            try { quellGroesse = new FileInfo(j.Quelle).Length; } catch { }
+
             Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
             string line;
+            double anteilZeit = 0, anteilGroesse = 0;
             while ((line = p.StandardOutput.ReadLine()) != null)
             {
                 if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                double wert;
+                if (!double.TryParse(line.Substring(eq + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out wert)) continue;
                 if (line.StartsWith("out_time_"))
                 {
-                    int eq = line.IndexOf('=');
-                    if (eq > 0)
-                    {
-                        double us;
-                        if (double.TryParse(line.Substring(eq + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out us))
-                        {
-                            int pz = 0;
-                            if (j.Dauer > 0.1) pz = (int)Math.Round(us / (j.Dauer * 1000000.0) * 100.0);
-                            pz = Helfer.Klemme(pz, 90);
-                            if (pz != j.Prozent)
-                            {
-                                Job zeile = j;
-                                int wert = pz;
-                                Dispatcher.Invoke(new Action(delegate
-                                {
-                                    zeile.Prozent = wert;
-                                    StatistikAktualisieren();
-                                }));
-                            }
-                        }
-                    }
+                    if (j.Dauer > 0.1) anteilZeit = wert / (j.Dauer * 1000000.0);
                 }
+                else if (line.StartsWith("total_size="))
+                {
+                    if (quellGroesse > 0) anteilGroesse = wert / quellGroesse;
+                }
+                else continue;
+
+                double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
+                MeldeFortschritt(j, lauf, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
             }
             p.WaitForExit();
             string err = fehlerTask.Result;
@@ -1694,13 +1724,7 @@ $BTNSTYLE$
                 string zeile = roh.Trim();
                 if (zeile.Length == 0) continue;
 
-                Dictionary<string, string> felder = new Dictionary<string, string>();
-                foreach (string teil in zeile.Split('|'))
-                {
-                    int eq = teil.IndexOf('=');
-                    if (eq <= 0) continue;
-                    felder[teil.Substring(0, eq)] = teil.Substring(eq + 1);
-                }
+                Dictionary<string, string> felder = Felder(zeile);
 
                 string typ = Feld(felder, "codec_type") ?? "data";
                 string codec = Feld(felder, "codec_name") ?? "-";
@@ -1843,28 +1867,106 @@ $BTNSTYLE$
             return dauer > 0;
         }
 
-        // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Videopakete je Videospur.
-        private string PruefePakete(Job j)
+        // Zerlegt eine compact-Zeile (p=0:nk=0) in ihre Schluessel/Werte.
+        private static Dictionary<string, string> Felder(string zeile)
         {
+            Dictionary<string, string> felder = new Dictionary<string, string>();
+            foreach (string teil in zeile.Split('|'))
+            {
+                int gleich = teil.IndexOf('=');
+                if (gleich <= 0) continue;
+                felder[teil.Substring(0, gleich)] = teil.Substring(gleich + 1);
+            }
+            return felder;
+        }
+        // Eine Abfrage je Datei: Spuren (Index, Typ, Codec, Dauer) und Containerdauer.
+        private sealed class SpurInfo
+        {
+            public int Index;
+            public string Typ;
+            public string Codec;
+            public double Dauer;
+        }
+
+        private bool DateiInfo(string datei, out List<SpurInfo> spuren, out double dauer)
+        {
+            spuren = new List<SpurInfo>();
+            dauer = 0;
+            string stdout;
+            if (!Probe("-show_entries stream=index,codec_type,codec_name,duration:format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout))
+                return false;
+            foreach (string roh in stdout.Split('\n'))
+            {
+                string zeile = roh.Trim();
+                if (zeile.Length == 0) continue;
+                Dictionary<string, string> felder = Felder(zeile);
+                string wert;
+                if (!felder.TryGetValue("index", out wert))
+                {
+                    if (felder.TryGetValue("duration", out wert))
+                        double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
+                    continue;
+                }
+                SpurInfo si = new SpurInfo();
+                if (!int.TryParse(wert, out si.Index)) continue;
+                felder.TryGetValue("codec_type", out si.Typ);
+                felder.TryGetValue("codec_name", out si.Codec);
+                if (felder.TryGetValue("duration", out wert))
+                    double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out si.Dauer);
+                spuren.Add(si);
+            }
+            spuren.Sort(delegate (SpurInfo a, SpurInfo b) { return a.Index.CompareTo(b.Index); });
+            return spuren.Count > 0;
+        }
+
+        // Streamindizes eines Typs in Dateireihenfolge; Position = TypNr.
+        private static List<int> Indizes(List<SpurInfo> spuren, string typ)
+        {
+            List<int> liste = new List<int>();
+            foreach (SpurInfo si in spuren)
+                if (si.Typ == typ) liste.Add(si.Index);
+            return liste;
+        }
+
+        // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Paketanzahl je ausgewaehlter Spur.
+        private string PruefePakete(Job j, int lauf)
+        {
+            List<SpurInfo> quellSpuren, zielSpuren;
+            double quellContainer, zielContainer;
+            if (!DateiInfo(j.Quelle, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
+            if (!DateiInfo(j.Ziel, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
+            if (zielContainer <= 0) return Texte.ZielPruefung;
+
             // Dauer je ausgewaehlter Spur (MP4-Quellen liefern sie; MKV meist N/A).
+            Dictionary<string, List<SpurInfo>> quellNachTyp = new Dictionary<string, List<SpurInfo>>();
+            foreach (SpurInfo si in quellSpuren)
+            {
+                List<SpurInfo> liste;
+                if (!quellNachTyp.TryGetValue(si.Typ ?? "", out liste))
+                {
+                    liste = new List<SpurInfo>();
+                    quellNachTyp[si.Typ ?? ""] = liste;
+                }
+                liste.Add(si);
+            }
+
             double erwartet = 0;
             bool dauerBekannt = false;
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Ausgewaehlt) continue;
-                double d;
-                if (SpurDauer(j.Quelle, s.Typ, s.TypNr, out d))
+                List<SpurInfo> liste;
+                if (!quellNachTyp.TryGetValue(s.Typ, out liste) || s.TypNr >= liste.Count) continue;
+                double d = liste[s.TypNr].Dauer;
+                if (d > 0)
                 {
                     dauerBekannt = true;
                     if (d > erwartet) erwartet = d;
                 }
             }
-            double zielDauer;
-            if (!DauerErmitteln(j.Ziel, out zielDauer)) return Texte.ZielPruefung;
             if (dauerBekannt)
             {
-                // Containerbedingte Abweichung (Zeitbasis, letzte Probe) grosszuegig, aber endlich.
-                if (Math.Abs(erwartet - zielDauer) > 1.0) return Texte.DauerWeicht(erwartet, zielDauer);
+                if (Math.Abs(erwartet - zielContainer) > 1.0) return Texte.DauerWeicht(erwartet, zielContainer);
             }
             else
             {
@@ -1872,83 +1974,118 @@ $BTNSTYLE$
                 foreach (Spur s in j.Spuren) if (!s.Ausgewaehlt) verworfeneSpuren = true;
                 if (!verworfeneSpuren)
                 {
-                    double quellDauer;
-                    if (!DauerErmitteln(j.Quelle, out quellDauer)) return Texte.QuellePruefung;
-                    if (Math.Abs(quellDauer - zielDauer) > 0.5) return Texte.DauerWeicht(quellDauer, zielDauer);
+                    if (quellContainer <= 0) return Texte.QuellePruefung;
+                    if (Math.Abs(quellContainer - zielContainer) > 0.5) return Texte.DauerWeicht(quellContainer, zielContainer);
                 }
             }
 
-            string stdout;
-            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Quelle), out stdout))
-                return Texte.QuellePruefung;
-            string stdoutZiel;
-            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Ziel), out stdoutZiel))
-                return Texte.ZielPruefung;
-
+            // Codecs je Spur in der Zieldatei
             List<string> erwartetCodecs = new List<string>();
             foreach (Spur s in j.Spuren) if (s.Ausgewaehlt) erwartetCodecs.Add(s.Codec);
             List<string> vorhanden = new List<string>();
-            foreach (string zeile in stdoutZiel.Split('\n'))
+            foreach (SpurInfo si in zielSpuren)
             {
-                string z = zeile.Trim();
-                if (z.Length == 0) continue;
-                string[] t = z.Split(',');
-                if (t.Length < 2) continue;
-                string typ = t[1].Trim();     // ffprobe: Codec zuerst, Typ danach
-                if (typ != "video" && typ != "audio" && typ != "subtitle") continue;
-                vorhanden.Add(t[0].Trim());
+                if (si.Typ != "video" && si.Typ != "audio" && si.Typ != "subtitle") continue;
+                vorhanden.Add(si.Codec);
             }
             if (erwartetCodecs.Count != vorhanden.Count)
                 return Texte.SpurzahlWeicht(erwartetCodecs.Count, vorhanden.Count);
             for (int i = 0; i < erwartetCodecs.Count; i++)
                 if (erwartetCodecs[i] != vorhanden[i]) return Texte.SpurWeicht(erwartetCodecs[i], vorhanden[i]);
 
-            // Paketanzahl jeder ausgewaehlten Video- und Tonspur vergleichen –
-            // je Datei in EINEM ffprobe-Durchlauf (auf Netzlaufwerken sonst minutenlang).
-            Dictionary<string, long> quellPakete, zielPakete;
-            if (!AllePakete(j.Quelle, out quellPakete)) return Texte.QuellePruefung;
-            if (!AllePakete(j.Ziel, out zielPakete)) return Texte.ZielPruefung;
+            // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
+            Dictionary<int, long> quellPakete, zielPakete;
+            if (!ZaehlePakete(j, j.Quelle, 50, 70, lauf, out quellPakete)) return Texte.QuellePruefung;
+            if (!ZaehlePakete(j, j.Ziel, 70, 100, lauf, out zielPakete)) return Texte.ZielPruefung;
 
-            int videoNr = 0, audioNr = 0;
+            List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
+            List<int> qa = Indizes(quellSpuren, "audio"), zA = Indizes(zielSpuren, "audio");
+
+            int vZiel = 0, aZiel = 0;
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Ausgewaehlt) continue;
-                if (s.Typ != "video" && s.Typ != "audio") continue;
-                int zielNr = s.Typ == "video" ? videoNr : audioNr;
+                int qIdx, zIdx;
+                if (s.Typ == "video")
+                {
+                    if (s.TypNr >= qv.Count || vZiel >= zV.Count) return Texte.QuellePruefung;
+                    qIdx = qv[s.TypNr]; zIdx = zV[vZiel++];
+                }
+                else if (s.Typ == "audio")
+                {
+                    if (s.TypNr >= qa.Count || aZiel >= zA.Count) return Texte.QuellePruefung;
+                    qIdx = qa[s.TypNr]; zIdx = zA[aZiel++];
+                }
+                else continue;
+
                 long p1, p2;
-                if (!quellPakete.TryGetValue(s.Typ + ":" + s.TypNr, out p1)) return Texte.QuellePruefung;
-                if (!zielPakete.TryGetValue(s.Typ + ":" + zielNr, out p2)) return Texte.ZielPruefung;
+                if (!quellPakete.TryGetValue(qIdx, out p1)) return Texte.QuellePruefung;
+                if (!zielPakete.TryGetValue(zIdx, out p2)) return Texte.ZielPruefung;
                 if (p1 != p2) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
-                if (s.Typ == "video") videoNr++; else audioNr++;
             }
             return null;
         }
-
-        // Paketanzahl aller Spuren in einem Durchlauf (spart Netz-I/O).
-        private bool AllePakete(string datei, out Dictionary<string, long> pakete)
+        // Liest die Pakete einer Datei als Strom und meldet den Fortschritt ueber die Dateiposition.
+        private bool ZaehlePakete(Job j, string datei, double von, double bis, int lauf, out Dictionary<int, long> pakete)
         {
-            pakete = new Dictionary<string, long>();
-            string stdout;
-            if (!Probe("-count_packets -show_entries stream=index,codec_type,nb_read_packets -of compact=p=0:nk=1 " + Helfer.Q(datei), out stdout))
-                return false;
-            Dictionary<string, int> nr = new Dictionary<string, int>();
-            foreach (string roh in stdout.Split('\n'))
-            {
-                string zeile = roh.Trim();
-                if (zeile.Length == 0) continue;
-                string[] t = zeile.Split('|');
-                if (t.Length < 3) continue;
-                string typ = t[1].Trim();
-                long anzahl;
-                if (!long.TryParse(t[2].Trim(), out anzahl)) continue;
-                int index;
-                nr.TryGetValue(typ, out index);
-                nr[typ] = index + 1;
-                pakete[typ + ":" + index] = anzahl;
-            }
-            return pakete.Count > 0;
-        }
+            pakete = new Dictionary<int, long>();
+            long groesse = 0;
+            try { groesse = new FileInfo(datei).Length; } catch { }
+            if (groesse <= 0) return false;
 
+            ProcessStartInfo psi = new ProcessStartInfo(_ffprobe,
+                "-v error -show_packets -show_entries packet=stream_index,pos -of compact=p=0:nk=0 " + Helfer.Q(datei));
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+
+            Process p = Process.Start(psi);
+            lock (_prozessLock) { _prozesse.Add(p); }
+            DateTime letzteMeldung = DateTime.MinValue;
+            long maxPos = 0;
+            try
+            {
+                Task<string> fehler = p.StandardError.ReadToEndAsync();
+                string line;
+                while ((line = p.StandardOutput.ReadLine()) != null)
+                {
+                    if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
+
+                    int idx = -1;
+                    long pos = 0;
+                    foreach (string teil in line.Split('|'))
+                    {
+                        if (teil.StartsWith("stream_index=")) int.TryParse(teil.Substring(13), out idx);
+                        else if (teil.StartsWith("pos=")) long.TryParse(teil.Substring(4), out pos);
+                    }
+                    if (idx < 0) continue;
+
+                    long n;
+                    pakete.TryGetValue(idx, out n);
+                    pakete[idx] = n + 1;
+                    if (pos > maxPos) maxPos = pos;
+
+                    DateTime jetzt = DateTime.UtcNow;
+                    if ((jetzt - letzteMeldung).TotalMilliseconds >= 250)
+                    {
+                        letzteMeldung = jetzt;
+                        double anteil = Math.Min(1.0, (double)maxPos / groesse);
+                        int pz = (int)Math.Round(von + (bis - von) * anteil);
+                        MeldeFortschritt(j, lauf, Helfer.Klemme(pz, 99));
+                    }
+                }
+                p.WaitForExit();
+                string rest = fehler.Result;
+            }
+            finally
+            {
+                lock (_prozessLock) { _prozesse.Remove(p); }
+                p.Dispose();
+            }
+            if (pakete.Count == 0) return false;
+            return true;
+        }
         // Dauer einer einzelnen Spur; false, wenn der Container keine liefert (typisch MKV).
         private bool SpurDauer(string datei, string typ, int index, out double dauer)
         {
