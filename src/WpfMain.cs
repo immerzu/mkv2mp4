@@ -225,6 +225,11 @@ namespace Mkv2Mp4
         public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
         public static string AbgebrochenKurz { get { return W("Abgebrochen", "Cancelled"); } }
+        public static string NichtGeloescht(int n, string name)
+        {
+            return De ? n + " Datei(en) konnten nicht gelöscht werden (z. B. " + name + ")."
+                      : n + " file(s) could not be deleted (e.g. " + name + ").";
+        }
         public static string AbbruchLaeuft { get { return W("Abbruch läuft...", "Cancelling..."); } }
 
         public static string Abschluss(int fehler)
@@ -352,6 +357,7 @@ namespace Mkv2Mp4
     internal sealed class Job : INotifyPropertyChanged
     {
         private int _prozent;
+        private bool _unbestimmt;
         private JobStatus _status = JobStatus.Wartet;
         private string _fehler;
         private string _hinweis;
@@ -421,6 +427,18 @@ namespace Mkv2Mp4
         public string ProzentText
         {
             get { return Helfer.Prozent(_prozent); }
+        }
+
+        // Waehrend der Paketpruefung: echte Aktivitaetsanzeige statt vorgetaeuschtem Fortschritt.
+        public bool Unbestimmt
+        {
+            get { return _unbestimmt; }
+            set
+            {
+                if (_unbestimmt == value) return;
+                _unbestimmt = value;
+                Melde("Unbestimmt");
+            }
         }
 
         public string StatusText
@@ -744,7 +762,7 @@ $BTNSTYLE$
                     <ColumnDefinition Width='52'/>
                   </Grid.ColumnDefinitions>
                   <ProgressBar Value='{Binding Prozent}' Maximum='100' Width='156' Height='10' Margin='4,0,6,0' HorizontalAlignment='Left'
-                               Foreground='{Binding BalkenBrush}' Background='#E5E7EB' BorderThickness='0' VerticalAlignment='Center'/>
+                               Foreground='{Binding BalkenBrush}' Background='#E5E7EB' BorderThickness='0' VerticalAlignment='Center' IsIndeterminate='{Binding Unbestimmt}'/>
                   <TextBlock Grid.Column='1' Text='{Binding ProzentText}' VerticalAlignment='Center' Foreground='#4B5563'/>
                 </Grid>
               </DataTemplate>
@@ -1462,13 +1480,17 @@ $BTNSTYLE$
                 if (code != 0 || !File.Exists(j.Ziel))
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
-                // Remux beendet; die Pruefung laeuft noch, daher bleibt der Fortschritt bei 99 %.
+                // Remux fertig (90 %); waehrend der Pruefung laeuft eine Aktivitaetsanzeige.
+                j.Prozent = 90;
+                j.Unbestimmt = true;
                 j.Status = JobStatus.Pruefung;
                 Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
 
                 string pruef = PruefePakete(j);
                 if (pruef != null) throw new InvalidOperationException(pruef);
 
+                // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
+                j.Unbestimmt = false;
                 j.Prozent = 100;
                 j.Hinweis = HinweisAuswahl(j);
                 j.Status = JobStatus.Fertig;
@@ -1505,9 +1527,15 @@ $BTNSTYLE$
             }
         }
 
-        private void Aufraeumen(Job j)
+        // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
+        private string Aufraeumen(Job j)
         {
-            try { if (File.Exists(j.Ziel)) File.Delete(j.Ziel); } catch { }
+            try
+            {
+                if (File.Exists(j.Ziel)) File.Delete(j.Ziel);
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
         }
 
         // Netzlaufwerk/UNC: dort kostet +faststart einen zweiten Schreibdurchlauf
@@ -1557,7 +1585,7 @@ $BTNSTYLE$
                         {
                             int pz = 0;
                             if (j.Dauer > 0.1) pz = (int)Math.Round(us / (j.Dauer * 1000000.0) * 100.0);
-                            pz = Helfer.Klemme(pz, 99);
+                            pz = Helfer.Klemme(pz, 90);
                             if (pz != j.Prozent)
                             {
                                 Job zeile = j;
@@ -2038,9 +2066,14 @@ $BTNSTYLE$
             foreach (Process p in proben) { try { p.Kill(); } catch { } }
             foreach (Process p in proben) { try { p.WaitForExit(3000); } catch { } }
 
-            // Nur angefangene Zieldateien entfernen (bei laufendem Remux).
+            // Nur angefangene bzw. noch nicht geprueften Zieldateien entfernen.
+            List<string> nichtGeloescht = new List<string>();
             foreach (Job j in _alleJobs)
-                if (j.Status == JobStatus.Aktiv) Aufraeumen(j);
+            {
+                if (j.Status != JobStatus.Aktiv && j.Status != JobStatus.Pruefung) continue;
+                string meldung = Aufraeumen(j);
+                if (meldung != null) nichtGeloescht.Add(j.Name);
+            }
 
             // Auftraege und Anzeigen vollstaendig zuruecksetzen
             _warteschlange.Clear();
@@ -2066,6 +2099,8 @@ $BTNSTYLE$
             _barGesamt.Value = 0;
             _lblProzent.Text = Texte.ProzentNull;
             SetzeStatus(Texte.AbgebrochenKurz, Helfer.Rot);
+            if (nichtGeloescht.Count > 0)
+                SetzeStatus(Texte.NichtGeloescht(nichtGeloescht.Count, nichtGeloescht[0]), Helfer.Rot);
             _stRechts.Text = Texte.Bereit;
             _stRechts.Foreground = Helfer.TextGrau;
         }

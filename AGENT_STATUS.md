@@ -191,6 +191,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: Produktivcode 0 Klone.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
+### v3.18 — Abbruchsicherheit und echter Fortschritt (FIX-008)
+
+- Fortschritt je Datei: 0–90 % Remux; während der Paketprüfung animierte Aktivitätsanzeige
+  (`IsIndeterminate`) mit Status „Prüfung"; 100 % und Fertig im selben Schritt.
+- Abbruch entfernt jetzt auch bei Status „Prüfung" die ungeprüfte MP4; fertige und nicht
+  überschriebene Dateien bleiben unberührt; Löschfehler werden gemeldet
+  („N Datei(en) konnten nicht gelöscht werden (z. B. …)").
+- Fremde ffmpeg/ffprobe-Prozesse werden nicht beendet (nur die eigenen aus `Helfer.Prozesse`/
+  `_prozesse`).
+- Messungen: lokal 3,44 GB — Remux bis 90 % in 5,1 s, Prüfung 7,8 s, 100 %+Fertig im selben
+  Messpunkt (40-ms-Poll). NAS 658 MB — Remux 44,3 s, Prüfung 23,6 s, MKV unverändert.
+- Belege: Abbruch bei 35 % → 0/0/0/0, MP4 entfernt; Abbruch bei 90 % (Prüfung) → MP4 entfernt,
+  Zähler 0; Löschfehler (ReadOnly) → Meldung, Datei bleibt; fremder ffmpeg lief nach Abbruch
+  weiter; Überschreiben bestätigt + Abbruch → Datei weg (akzeptiert); Regression 3/3.
+- Audit: Produktivcode 0 Klone.
+
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
 - Ursache: `MainWindow` erzeugt im Konstruktor ein Hilfsfenster per `XamlReader.Parse`. Dieses

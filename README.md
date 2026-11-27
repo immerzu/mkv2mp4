@@ -33,9 +33,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   vorausgewählt und einzeln abwählbar; inkompatible sind rot und nicht wählbar. Vor dem Fortfahren
   wird ausdrücklich auf entfallende Inhalte hingewiesen. „Spuren auswählen …" öffnet denselben
   Dialog auch bei vollständig kompatiblen Dateien.
-- Fortschritt: 100 % erst nach bestandener Prüfung; während der Prüfung bleibt 99 % mit
-  Statuszeile „Prüfung: …".
-- Nachprüfung je Datei: jede ausgewählte Video- und Tonspur einzeln (Codec, Paketanzahl, Dauer);
+- Fortschritt: 0–90 % Remux; danach Prüfphase mit animierter Aktivitätsanzeige und Status
+  „Prüfung"; 100 % und Fertig entstehen im selben Schritt (keine Wartezeit).- Nachprüfung je Datei: jede ausgewählte Video- und Tonspur einzeln (Codec, Paketanzahl, Dauer);
   unvollständige Ausgaben gelten als Fehler und werden gelöscht.
 - Die Nachprüfung liest jede Datei **einmal** (alle Spuren in einem ffprobe-Durchlauf), wichtig auf
   Netzlaufwerken; während der Prüfung steht die Zeile auf „Prüfung".
@@ -134,8 +133,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
   selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
   opens the same dialog even for fully compatible files.
-- Progress: 100 % only after verification; during verification it stays at 99 % with
-  "Verifying: …" in the status bar.
+- Progress: 0–90 % remux; then the verification phase shows an animated activity indicator and
+  "Verifying"; 100 % and Done happen in the same step (no wait in between).
 - Post-check per file: every selected video and audio track individually (codec, packet count,
   duration); incomplete outputs count as errors and are deleted.
 - The post-check reads each file **once** (all tracks in one ffprobe pass) — important on network
