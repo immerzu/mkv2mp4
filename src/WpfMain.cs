@@ -807,35 +807,60 @@ namespace Mkv2Mp4
             return Path.GetFileName(pfad);
         }
 
-        private void StatistikAktualisieren()
+        // Einmalige Auswertung aller Jobs; Statistik und Abschluss nutzen dieselbe Zaehlung.
+        private sealed class Zaehlung
         {
-            int fertig = 0, aktiv = 0, wartend = 0, fehler = 0, vorhanden = 0;
-            long summe = 0;
-            int prozentSumme = 0;
+            public int Fertig, Aktiv, Wartend, Fehler, Vorhanden;
+            public int MitUntertitel, MitWeiteremVideo;
+            public long Bytes;
+            public int ProzentSumme;
+            public string ErsterFehlerName, ErsterFehlerGrund;
+        }
 
+        private Zaehlung Zaehlen()
+        {
+            Zaehlung z = new Zaehlung();
             foreach (Job j in _jobs)
             {
-                summe += j.Groesse;
-                prozentSumme += j.Prozent;
+                z.Bytes += j.Groesse;
+                z.ProzentSumme += j.Prozent;
                 switch (j.Status)
                 {
-                    case JobStatus.Fertig: fertig++; vorhanden++; break;
-                    case JobStatus.Aktiv: aktiv++; break;
-                    case JobStatus.Wartet: wartend++; break;
-                    case JobStatus.Fehler: fehler++; break;
-                    case JobStatus.Vorhanden: vorhanden++; break;
+                    case JobStatus.Fertig:
+                        z.Fertig++;
+                        z.Vorhanden++;
+                        if (j.Untertitel > 0) z.MitUntertitel++;
+                        if (j.WeitereVideo > 0) z.MitWeiteremVideo++;
+                        break;
+                    case JobStatus.Aktiv: z.Aktiv++; break;
+                    case JobStatus.Wartet: z.Wartend++; break;
+                    case JobStatus.Fehler:
+                        z.Fehler++;
+                        if (z.ErsterFehlerName == null)
+                        {
+                            z.ErsterFehlerName = j.Name;
+                            z.ErsterFehlerGrund = j.Hinweis ?? j.Fehler;
+                        }
+                        break;
+                    case JobStatus.Vorhanden: z.Vorhanden++; break;
                 }
             }
+            return z;
+        }
 
-            _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, vorhanden);
-            _lblGesamt.Text = Texte.StatistikGesamt(_jobs.Count, Helfer.Groesse(summe));
-            _lblFertig.Text = Texte.Statistik(0, fertig, 0);
-            _lblAktiv.Text = Texte.Statistik(1, aktiv, ParallelAnzahl());
-            _lblWartend.Text = Texte.Statistik(2, wartend, 0);
-            _lblFehler.Text = Texte.Statistik(3, fehler, 0);
-            _lblFehler.Visibility = fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
+        private void StatistikAktualisieren()
+        {
+            Zaehlung z = Zaehlen();
 
-            int p = _jobs.Count == 0 ? 0 : (int)Math.Round((double)prozentSumme / _jobs.Count);
+            _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, z.Vorhanden);
+            _lblGesamt.Text = Texte.StatistikGesamt(_jobs.Count, Helfer.Groesse(z.Bytes));
+            _lblFertig.Text = Texte.Statistik(0, z.Fertig, 0);
+            _lblAktiv.Text = Texte.Statistik(1, z.Aktiv, ParallelAnzahl());
+            _lblWartend.Text = Texte.Statistik(2, z.Wartend, 0);
+            _lblFehler.Text = Texte.Statistik(3, z.Fehler, 0);
+            _lblFehler.Visibility = z.Fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            int p = _jobs.Count == 0 ? 0 : (int)Math.Round((double)z.ProzentSumme / _jobs.Count);
             if (p < 0) p = 0;
             if (p > 100) p = 100;
             _barGesamt.Value = p;
@@ -1189,22 +1214,10 @@ namespace Mkv2Mp4
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
 
-            int fehler = 0, fertig = 0, ut = 0, vid = 0;
-            string fehlerName = null, fehlerGrund = null;
-            foreach (Job j in _jobs)
-            {
-                if (j.Status == JobStatus.Fehler)
-                {
-                    fehler++;
-                    if (fehlerName == null) { fehlerName = j.Name; fehlerGrund = j.Hinweis ?? j.Fehler; }
-                }
-                if (j.Status == JobStatus.Fertig)
-                {
-                    fertig++;
-                    if (j.Untertitel > 0) ut++;
-                    if (j.WeitereVideo > 0) vid++;
-                }
-            }
+            Zaehlung z = Zaehlen();
+            int fehler = z.Fehler, fertig = z.Fertig, ut = z.MitUntertitel, vid = z.MitWeiteremVideo;
+            string fehlerName = z.ErsterFehlerName, fehlerGrund = z.ErsterFehlerGrund;
+
             _stRechts.Text = Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
             string text = Texte.AbschlussLinks(fertig, _jobs.Count, ut, vid);
