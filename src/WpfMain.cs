@@ -109,6 +109,10 @@ namespace Mkv2Mp4
         public static string MitAnzahl(string kopf, int n) { return kopf + " (" + n + ")"; }
 
         public static string OrdnerWaehlen { get { return W("Ordner wählen", "Choose folder"); } }
+        public static string DateienWaehlen { get { return W("MKV-Dateien auswählen", "Select MKV files"); } }
+        public static string MkvFilter { get { return W("MKV-Dateien (*.mkv)|*.mkv|Alle Dateien (*.*)|*.*", "MKV files (*.mkv)|*.mkv|All files (*.*)|*.*"); } }
+        public static string Hinzugefuegt(int n) { return De ? n + " Datei(en) hinzugefügt." : n + " file(s) added."; }
+        public static string NichtsHinzugefuegt { get { return W("Keine neuen Dateien hinzugefügt.", "No new files added."); } }
 
         public static string QuellordnerFehlt { get { return W("Quellordner nicht erreichbar.", "Source folder not reachable."); } }
         public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
@@ -500,6 +504,34 @@ namespace Mkv2Mp4
             return v.ToString("N1", c) + " " + e[i];
         }
 
+        // Zuletzt verwendeter Ordner (dauerhaft in %APPDATA%\mkv2mp4\lastdir.txt)
+        private static string LetzterOrdnerDatei()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "mkv2mp4", "lastdir.txt");
+        }
+
+        public static string LetzterOrdner()
+        {
+            try
+            {
+                string p = LetzterOrdnerDatei();
+                return File.Exists(p) ? File.ReadAllText(p).Trim() : null;
+            }
+            catch { return null; }
+        }
+
+        public static void LetzterOrdnerMerken(string ordner)
+        {
+            try
+            {
+                string p = LetzterOrdnerDatei();
+                Directory.CreateDirectory(Path.GetDirectoryName(p));
+                File.WriteAllText(p, ordner);
+            }
+            catch { }
+        }
+
         public static string Q(string s)
         {
             return "\"" + s.Replace("\"", "\\\"") + "\"";
@@ -761,6 +793,7 @@ $BTNSTYLE$
         private string _startQuelle, _startZiel;
         private bool _autostart;
         private bool? _ueberschreiben;
+        private string[] _startDateien;
         private bool _alleSpuren;
 
         // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
@@ -815,13 +848,14 @@ $BTNSTYLE$
                 .Replace("$BEREIT$", Texte.Bereit);
         }
 
-        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben, bool alleSpuren)
+        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben, bool alleSpuren, string[] dateien)
         {
             _startQuelle = quelle;
             _startZiel = ziel;
             _autostart = autostart;
             _ueberschreiben = ueberschreiben;
             _alleSpuren = alleSpuren;
+            _startDateien = dateien;
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
@@ -864,7 +898,7 @@ $BTNSTYLE$
 
             _liste.ItemsSource = _jobs;
 
-            _btnQuelle.Click += delegate { OrdnerWaehlen(_txtQuelle); };
+            _btnQuelle.Click += delegate { DateienWaehlen(); };
             _btnZiel.Click += delegate { OrdnerWaehlen(_txtZiel); };
             _btnNeu.Click += delegate { Einlesen(true); };
             _btnSpuren.Click += delegate { SpurenWaehlen(); };
@@ -897,6 +931,15 @@ $BTNSTYLE$
                     // -quelle oder ein auf die EXE gezogener Ordner: sofort einlesen (ohne Start).
                     if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = _startQuelle;
                     Einlesen(false);
+                }
+                if (_startDateien != null && _startDateien.Length > 0)
+                {
+                    if (string.IsNullOrEmpty(_txtZiel.Text.Trim()))
+                    {
+                        string ordner = Path.GetDirectoryName(_startDateien[0]);
+                        if (!string.IsNullOrEmpty(ordner)) _txtZiel.Text = ordner;
+                    }
+                    DateienHinzufuegen(_startDateien);
                 }
             };
         }
@@ -968,6 +1011,109 @@ $BTNSTYLE$
             Einlesen(false);
         }
 
+        // Baut einen Job fuer eine MKV-Datei (Ziel, Groesse, Spurenanalyse).
+        // quelle = Basisordner fuer die relative Ablage; null = Ziel flach bzw. neben der Datei.
+        private Job ErzeugeJob(string f, string ziel, string quelle)
+        {
+            FileInfo fi;
+            try { fi = new FileInfo(f); } catch { return null; }
+
+            Job j = new Job();
+            j.Quelle = f;
+            j.Name = Path.GetFileName(f);
+            if (ziel.Length == 0) j.Ziel = Path.ChangeExtension(f, ".mp4");
+            else if (quelle != null) j.Ziel = Path.ChangeExtension(Path.Combine(ziel, Relativ(quelle, f)), ".mp4");
+            else j.Ziel = Path.ChangeExtension(Path.Combine(ziel, Path.GetFileName(f)), ".mp4");
+            j.ZielName = Path.GetFileName(j.Ziel);
+            j.Groesse = fi.Length;
+            if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
+
+            int kapitel;
+            string analyseFehler;
+            List<Spur> spuren = Analysiere(f, out analyseFehler, out kapitel);
+            if (spuren == null)
+            {
+                if (j.Status != JobStatus.Vorhanden)
+                {
+                    j.Status = JobStatus.Fehler;
+                    j.Fehler = analyseFehler;
+                    j.Hinweis = analyseFehler;
+                }
+            }
+            else
+            {
+                j.Spuren = spuren;
+                j.Kapitel = kapitel;
+                bool alleKompatibel = true;
+                foreach (Spur s in spuren)
+                {
+                    if (!s.Kompatibel && !s.Ignorierbar) alleKompatibel = false;
+                    if (s.Typ == "subtitle") j.Untertitel++;
+                    if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
+                }
+                j.AuswahlBestaetigt = alleKompatibel;
+            }
+            return j;
+        }
+
+        // Ergaenzt die Liste um ausgewaehlte Dateien (keine Duplikate, bestehende bleiben).
+        private void DateienHinzufuegen(string[] dateien)
+        {
+            if (_laeuft || dateien == null || dateien.Length == 0) return;
+            string ziel = _txtZiel.Text.Trim();
+            int neu = 0;
+            foreach (string f in dateien)
+            {
+                if (!string.Equals(Path.GetExtension(f), ".mkv", StringComparison.OrdinalIgnoreCase)) continue;
+                bool schonDa = false;
+                foreach (Job vorhanden in _jobs)
+                    if (string.Equals(vorhanden.Quelle, f, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
+                if (schonDa) continue;
+
+                Job j = ErzeugeJob(f, ziel, null);
+                if (j == null) continue;
+                _jobs.Add(j);
+                _bytesGesamt += j.Groesse;
+                neu++;
+            }
+            _anzahlGesamt = _jobs.Count;
+            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
+            StatistikAktualisieren();
+            SetzeStatus(neu > 0 ? Texte.Hinzugefuegt(neu) : Texte.NichtsHinzugefuegt,
+                neu > 0 ? Helfer.TextGrau : Helfer.Grau);
+        }
+
+        // Windows-Dateiauswahl (Explorer-Stil, Mehrfachauswahl, MKV-Filter).
+        private void DateienWaehlen()
+        {
+            if (_laeuft) return;
+            Microsoft.Win32.OpenFileDialog d = new Microsoft.Win32.OpenFileDialog();
+            d.Title = Texte.DateienWaehlen;
+            d.Filter = Texte.MkvFilter;
+            d.Multiselect = true;
+            d.CheckFileExists = true;
+
+            string letzter = Helfer.LetzterOrdner();
+            if (!string.IsNullOrEmpty(letzter) && Directory.Exists(letzter)) d.InitialDirectory = letzter;
+            else
+            {
+                string q = _txtQuelle.Text.Trim();
+                if (q.Length > 0 && Directory.Exists(q)) d.InitialDirectory = q;
+            }
+
+            if (d.ShowDialog() != true) return;   // Abbruch: nichts aendern
+
+            string ordner = Path.GetDirectoryName(d.FileNames[0]);
+            if (!string.IsNullOrEmpty(ordner))
+            {
+                Helfer.LetzterOrdnerMerken(ordner);
+                if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()) || !Directory.Exists(_txtQuelle.Text.Trim()))
+                    _txtQuelle.Text = ordner;
+                if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = ordner;
+            }
+            DateienHinzufuegen(d.FileNames);
+        }
+
         // ------------------------------------------------------------ Einlesen
 
         private void Einlesen(bool mitMeldung)
@@ -1005,46 +1151,8 @@ $BTNSTYLE$
 
             foreach (string f in dateien)
             {
-                FileInfo fi;
-                try { fi = new FileInfo(f); } catch { continue; }
-
-                Job j = new Job();
-                j.Quelle = f;
-                j.Name = Path.GetFileName(f);
-                // Ziel: Ordnerstruktur der Quelle beibehalten (bei Ziel = Quelle liegt die MP4 neben der MKV).
-                j.Ziel = ziel.Length == 0
-                    ? Path.ChangeExtension(f, ".mp4")
-                    : Path.ChangeExtension(Path.Combine(ziel, Relativ(quelle, f)), ".mp4");
-                j.ZielName = Path.GetFileName(j.Ziel);
-                j.Groesse = fi.Length;
-                if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
-
-                int kapitel;
-                string analyseFehler;
-                List<Spur> spuren = Analysiere(f, out analyseFehler, out kapitel);
-                if (spuren == null)
-                {
-                    if (j.Status != JobStatus.Vorhanden)
-                    {
-                        j.Status = JobStatus.Fehler;
-                        j.Fehler = analyseFehler;
-                        j.Hinweis = analyseFehler;
-                    }
-                }
-                else
-                {
-                    j.Spuren = spuren;
-                    j.Kapitel = kapitel;
-                    bool alleKompatibel = true;
-                    foreach (Spur s in spuren)
-                    {
-                        if (!s.Kompatibel && !s.Ignorierbar) alleKompatibel = false;
-                        if (s.Typ == "subtitle") j.Untertitel++;
-                        if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
-                    }
-                    j.AuswahlBestaetigt = alleKompatibel;
-                }
-
+                Job j = ErzeugeJob(f, ziel, quelle);
+                if (j == null) continue;
                 _jobs.Add(j);
                 _bytesGesamt += j.Groesse;
             }
@@ -2062,6 +2170,7 @@ $BTNSTYLE$
             bool autostart = false;
             bool? ueberschreiben = null;
             bool alleSpuren = false;
+            string dateienArg = null;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "-autostart", StringComparison.OrdinalIgnoreCase)) autostart = true;
@@ -2070,6 +2179,7 @@ $BTNSTYLE$
                 else if (string.Equals(args[i], "-ueberschreiben", StringComparison.OrdinalIgnoreCase)) ueberschreiben = true;
                 else if (string.Equals(args[i], "-behalten", StringComparison.OrdinalIgnoreCase)) ueberschreiben = false;
                 else if (string.Equals(args[i], "-alle", StringComparison.OrdinalIgnoreCase)) alleSpuren = true;
+                else if (string.Equals(args[i], "-dateien", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) dateienArg = args[++i];
                 else if (string.Equals(args[i], "-sprache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) Texte.Setze(args[++i]);
             }
 
@@ -2079,7 +2189,10 @@ $BTNSTYLE$
                 System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
                 Application app = new Application();
-                app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben, alleSpuren));
+                string[] dateien = null;
+            if (!string.IsNullOrEmpty(dateienArg))
+                dateien = dateienArg.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben, alleSpuren, dateien));
             }
             catch (Exception ex)
             {

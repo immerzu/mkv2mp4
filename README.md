@@ -10,6 +10,10 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 ### Funktionen
 
 - Quellordner inklusive Netzwerk- und UNC-Pfaden; Zielordner optional.
+- „Durchsuchen …" bei der Quelle öffnet den Windows-Dateiauswahldialog (Explorer-Stil) mit
+  MKV-Filter und Mehrfachauswahl. Ausgewählte Dateien werden zur Liste **hinzugefügt** (keine
+  Duplikate, bestehende Einträge bleiben). Der zuletzt verwendete Ordner wird gespeichert und
+  beim nächsten Öffnen vorausgewählt, auch nach einem Neustart.
 - Ohne Ziel landet jede MP4 neben ihrer MKV (kein Unterordner); mit Ziel flach im Zielordner.
 - Ordner oder Datei per Drag und Drop irgendwo ins Fenster ziehen — auch auf die Quellzeile.
   Dabei wird das Ziel-Feld automatisch auf den Quellordner gesetzt; die MP4 entsteht neben der MKV
@@ -103,6 +107,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 ### Features
 
 - Source folder including network and UNC paths; target folder optional.
+- "Browse …" for the source opens the standard Windows file dialog (Explorer style) with an MKV
+  filter and multi-selection. Selected files are **added** to the list (no duplicates, existing
+  entries are kept). The last used folder is stored and preselected next time, even after a restart.
 - Without a target, each MP4 is written next to its MKV (no subfolder); with a target, flat into it.
 - Drag a folder or file anywhere onto the window — including the source field. The target field is
   set to the source folder automatically; the MP4 is written next to its MKV (subfolder structure

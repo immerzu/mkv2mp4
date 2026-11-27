@@ -155,6 +155,17 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - `-quelle` (und ein auf die EXE gezogener Ordner) liest beim Start sofort ein und setzt das Ziel.
 - Beleg: `E:\Downloads\!rar\mkv2mp4` (4 MobLand-Folgen mit timed_id3) → „4 MKV-Datei(en)
   eingelesen", Ziel gesetzt, Wartend 4, keine Auswahlblockade.
+
+### v3.15 — Windows-Dateiauswahl (UI-006)
+
+- „Durchsuchen …" (Quelle) öffnet `OpenFileDialog` im Explorer-Stil, Filter MKV, Mehrfachauswahl;
+  Abbrechen ändert nichts.
+- Auswahl wird **hinzugefügt**, nicht ersetzt; Duplikate werden übersprungen.
+- Zuletzt verwendeter Ordner in `%APPDATA%\mkv2mp4\lastdir.txt`, beim Öffnen vorausgewählt.
+- Belege: einzeln 1, drei 3, Duplikate 2 Dateien; Start danach 3/3 konvertiert; Dialog-Screenshots
+  (Standardordner und gespeicherter Ordner `!rar\mkv2mp4`).
+- Offen: Speichern des Ordners nach einer echten Auswahl (Klick) nicht automatisiert geprüft;
+  Strg-/Shift-Mehrfachauswahl im Dialog nicht durchgeklickt (Dialogfunktion des Systems).
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
