@@ -872,7 +872,10 @@ $BTNSTYLE$
             _btnPause.Click += delegate { PauseUmschalten(); };
             _btnAbbruch.Click += delegate { Abbrechen(); };
             Closing += OnClosing;
-
+            // F-006: Das beim Start per XamlReader erzeugte Hilfsfenster bleibt als unsichtbares
+            // Window in Application.Windows registriert. Dadurch greift "OnLastWindowClose" nie
+            // und der Prozess lief nach dem Schliessen weiter. Deshalb hier ausdruecklich beenden.
+            Closed += delegate { Application.Current.Shutdown(); };
             // Drag und Drop fuer Ordner/Dateien, auch direkt in die Textfelder:
             // Preview-Ereignisse am Fenster laufen vor der TextBox und verhindern das Verbotsschild.
             AllowDrop = true;

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.12 vorbereitet (nicht veröffentlicht; zuletzt veröffentlicht: v3.07). **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.14. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -157,6 +157,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   eingelesen", Ziel gesetzt, Wartend 4, keine Auswahlblockade.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
+### v3.14 - Prozess lief nach dem Schließen weiter
+
+- Ursache: `MainWindow` erzeugt im Konstruktor ein Hilfsfenster per `XamlReader.Parse`. Dieses
+  `Window` bleibt in `Application.Windows` registriert (Befund: zwei Einträge beim Schließen,
+  einer davon unsichtbar). Dadurch greift `ShutdownMode.OnLastWindowClose` nie und der Prozess
+  blieb nach dem Schließen unbegrenzt aktiv (gemessen: nach 120 s noch 7 Threads).
+  `OnClosing` war dabei unverdächtig (`_laeuft = False`, keine Abbrechen-Sperre).
+- Fix (4 Zeilen): `Closed += delegate { Application.Current.Shutdown(); };` in `MainWindow`
+  neben `Closing += OnClosing`. Damit endet der Prozess nach dem Schließen zuverlässig.
+- Verhalten beim Schließen unverändert: läuft eine Konvertierung, bricht der erste Klick ab
+  (Fenster bleibt offen), der zweite schließt und beendet.
+- Beleg: v3.14 ohne Auftrag gestartet, Fenster geschlossen → Prozess nach 0,5 s beendet
+  (vorher: nach 120 s noch aktiv). Mit abgeschlossenem Auftrag (`-quelle`/`-ziel`/`-autostart`,
+  30-s-Testdatei) geschlossen → Prozess beendet, kein ffmpeg-Rest, MP4 vorhanden.
+  Testdateien in `%TEMP%\mkvtest`, danach entfernt.
+
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 
 - Gesamtfortschritt v3.03 (1,76-GB-Datei, Abfrage per UI Automation, 25 ms): 0 % → 45 % → 91 %
@@ -277,6 +293,11 @@ bitrate, resolution and frame rate stay unchanged.
   each; multi3 keeps 4 streams.
 - Multi-track audio: MKV with 3× AAC (ger/eng/fre) → MP4 with 3 audio tracks, video packets 240→240.
 - Window at 175 % scaling: 1435×728 physical pixels (DPI-aware screenshot).
+
+
+- v3.14: process kept running after closing (2nd window from `XamlReader.Parse` stayed registered).
+  Fixed by an explicit `Application.Current.Shutdown()` on `Closed`. Measured: process gone after
+  0.5 s (before: still alive after 120 s); after a completed job no leftover process or ffmpeg.
 
 ### Repo
 
