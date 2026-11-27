@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.04. **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.05. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -38,6 +38,14 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Zahlenformat der Größen folgt der Sprache (13,2 MB / 13.2 MB).
 - `README.md`, `HANDOVER.md`, `AGENT_STATUS.md` zweisprachig; Release-Titel nur `v<version>`.
 
+### v3.05 — Logo
+
+- Kopfzeile: Titel links, Logo (`src\logo.png`, 36×36) rechts; als Ressource eingebettet
+  (`/resource:src\logo.png,Mkv2Mp4.logo.png`, geladen in `LogoLaden()`).
+- EXE-Icon: `src\app.ico` (16–256 px) aus `1Bilder\MKV zu MP4 Konverter-Icon.png` über
+  `tools\make-icon.ps1`, per `/win32icon` eingebettet.
+- `build.ps1` kopiert jede Version zusätzlich nach `1Ausgabe\` (Release-Ablage).
+
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
 
 - Gesamtfortschritt v3.03 (1,76-GB-Datei, Abfrage per UI Automation, 25 ms): 0 % → 45 % → 91 %
@@ -51,7 +59,10 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Pause: Statuszeile „Pausiert – laufende Dateien laufen zu Ende", Knopf „Fortsetzen".
 - v3.04: Screenshot deutsch (Quelle/Ziel/Unterordner/Fortschritt/Status) und englisch
   (Source/Target/Subfolders/Progress/Status, „Done (no subs)", „13.2 MB"), beide 3 Dateien fertig.
-- Fenster bei 175 % Skalierung: 1435×665 physisch (Screenshot DPI-fähig).
+- v3.05: Logo oben rechts (36×36) im Screenshot sichtbar, EXE-Icon per
+  `ExtractAssociatedIcon` 32×32 ausgelesen; Fenster 1435×728 (175 %), 1 Datei umgewandelt.
+- Mehrspur-Audio: MKV mit 3× AAC (ger/eng/fre) → MP4 mit 3 Tonspuren, Videopakete 240→240.
+- Fenster bei 175 % Skalierung: 1435×728 physisch (Screenshot DPI-fähig).
 
 ### Repo
 
@@ -69,7 +80,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ## English
 
-**State:** 2026-11-27, v3.04. **Harness:** OpenCode.
+**State:** 2026-11-27, v3.05. **Harness:** OpenCode.
 
 ### Goal
 
@@ -104,6 +115,14 @@ bitrate, resolution and frame rate stay unchanged.
 - Size number format follows the language (13,2 MB / 13.2 MB).
 - `README.md`, `HANDOVER.md`, `AGENT_STATUS.md` bilingual; release title is only `v<version>`.
 
+### v3.05 — logo
+
+- Header row: title on the left, logo (`src\logo.png`, 36×36) on the right; embedded as a resource
+  (`/resource:src\logo.png,Mkv2Mp4.logo.png`, loaded in `LogoLaden()`).
+- EXE icon: `src\app.ico` (16–256 px) generated from `1Bilder\MKV zu MP4 Konverter-Icon.png` by
+  `tools\make-icon.ps1`, embedded via `/win32icon`.
+- `build.ps1` also copies every version to `1Ausgabe\` (release drop folder).
+
 ### Evidence (2026-11-27, test files generated with ffmpeg in a temp folder)
 
 - Overall progress v3.03 (1.76 GB file, polled via UI Automation, 25 ms): 0 % → 45 % → 91 % → 99 %
@@ -117,7 +136,10 @@ bitrate, resolution and frame rate stay unchanged.
 - Pause: status bar "Paused – running files finish first", button "Resume".
 - v3.04: screenshots German (Quelle/Ziel/Unterordner/Fortschritt/Status) and English
   (Source/Target/Subfolders/Progress/Status, "Done (no subs)", "13.2 MB"), 3 files done in both.
-- Window at 175 % scaling: 1435×665 physical pixels (DPI-aware screenshot).
+- v3.05: logo top right (36×36) visible in the screenshot, EXE icon read back with
+  `ExtractAssociatedIcon` (32×32); window 1435×728 (175 %), 1 file converted.
+- Multi-track audio: MKV with 3× AAC (ger/eng/fre) → MP4 with 3 audio tracks, video packets 240→240.
+- Window at 175 % scaling: 1435×728 physical pixels (DPI-aware screenshot).
 
 ### Repo
 

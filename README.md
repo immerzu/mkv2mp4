@@ -36,6 +36,8 @@ Die Oberfläche ist deutsch und englisch. Sie folgt automatisch der Windows-Anze
 ### Oberfläche
 
 WPF, DPI-unabhängig (scharf bei 100 %, 125 %, 150 %, 175 %), Fenster frei skalierbar.
+Oben rechts sitzt das Programmlogo; dasselbe Symbol ist als Icon in der EXE eingebettet
+(Titelleiste, Taskleiste, Explorer).
 
 ### Voraussetzungen
 
@@ -48,18 +50,20 @@ WPF, DPI-unabhängig (scharf bei 100 %, 125 %, 150 %, 175 %), Fenster frei skali
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation).
-Die Version steht in `version.txt` (Format `x.xx`). `dist/` ist nicht versioniert; die EXE wird
-als Release-Asset angehängt.
+Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und eine Kopie in
+`1Ausgabe\` (Ablage der Release-EXE). Die Version steht in `version.txt` (Format `x.xx`).
+`dist/` und `1Ausgabe/` sind nicht versioniert; die EXE wird als Release-Asset angehängt.
 
 ### Aufbau
 
 | Datei | Zweck |
 |---|---|
 | `src/WpfMain.cs` | Programm (WPF-Oberfläche, Job-Steuerung, ffmpeg-Aufrufe, Texte DE/EN) |
+| `src/app.ico` | Programmlogo als Windows-Icon (16–256 px) |
+| `tools/make-icon.ps1` | zeichnet das Logo, schreibt `src/app.ico` |
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
-| `build.ps1` | kompiliert mit dem .NET-Framework-csc |
+| `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
 | `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
 
 ---
@@ -94,6 +98,8 @@ The user interface is German and English. It follows the Windows display languag
 ### User interface
 
 WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable window.
+The program logo sits in the top right; the same symbol is embedded as the EXE icon
+(title bar, task bar, Explorer).
 
 ### Requirements
 
@@ -106,16 +112,20 @@ WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable win
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation).
-The version lives in `version.txt` (`x.xx`). `dist/` is not versioned; the EXE is attached as a
-release asset.
+Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation) plus a copy in `1Ausgabe\`
+(release drop folder). The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are
+not versioned; the EXE is attached as a release asset.
 
 ### Layout
 
 | File | Purpose |
 |---|---|
 | `src/WpfMain.cs` | the program (WPF UI, job scheduler, ffmpeg calls, DE/EN texts) |
+| `src/app.ico` | Programmlogo als Windows-Icon (16–256 px) |
+| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
+| `1Bilder/` | gelieferte Logo-Vorlage |
+| `tools/make-icon.ps1` | skaliert das Logo, schreibt `src/app.ico` |
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | generated on every build |
-| `build.ps1` | compiles with the .NET Framework csc |
+| `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
 | `legacy/` | earlier PowerShell and WinForms versions (unused) |

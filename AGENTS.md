@@ -16,7 +16,12 @@ Auflösung und Bildrate müssen unverändert bleiben. Grund: Ruckler beim Spulen
 | `src/VersionInfo.cs` | wird bei jedem Build erzeugt |
 | `build.ps1` | kompiliert mit `csc.exe` aus dem .NET Framework |
 | `version.txt` | Version im Format `x.xx` |
-| `dist/` | EXE; wird nicht versioniert, sondern als Release-Asset angehängt |
+| `src/app.ico` | Programmlogo als Windows-Icon (von `tools/make-icon.ps1` erzeugt) |
+| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
+| `1Bilder/` | gelieferte Logo-Vorlage |
+| `tools/make-icon.ps1` | skaliert das Logo und schreibt `src/app.ico` |
+| `dist/` | EXE des Builds; wird nicht versioniert |
+| `1Ausgabe/` | Ablage der Release-EXE; wird nicht versioniert |
 
 ## Build und Release
 
@@ -36,6 +41,23 @@ gh release upload v<version> dist\mkv2mp4_v<version>.exe
 Release-Titel ist **nur** `v<version>` (die Release-Liste zeigt ausschließlich Versionsnummern),
 der Body bleibt leer. Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und
 wird ausschließlich am Release gehandelt.
+
+## Release-Ablage
+
+Jede neue Version wird zusätzlich nach `1Ausgabe/` kopiert (macht `build.ps1` automatisch).
+Dort liegt immer die aktuelle Release-EXE; der Ordner ist nicht versioniert.
+
+## Logo
+
+Das gelieferte Logo liegt in `1Bilder\MKV zu MP4 Konverter-Icon.png`. Daraus entstehen zwei
+Artefakte, die zusammenpassen müssen:
+
+- `src\logo.png` (256 px) — wird als Ressource eingebettet und oben rechts im Fenster angezeigt.
+- `src\app.ico` (16–256 px) — von `tools\make-icon.ps1` erzeugt, per `/win32icon` in der EXE
+  (Titelleiste, Taskleiste, Explorer).
+
+Logo ändern: neues Bild nach `1Bilder\` legen, mit `tools\make-icon.ps1 -Quelle …` das ICO neu
+bauen und `src\logo.png` neu skalieren (256 px, HighQualityBicubic).
 
 ## Sprache der Oberfläche
 

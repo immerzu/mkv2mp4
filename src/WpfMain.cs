@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Mkv2Mp4
 {
@@ -319,7 +320,7 @@ namespace Mkv2Mp4
     {
         private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='$TITEL$' Width='820' Height='380' MinWidth='760' MinHeight='340'
+        Title='$TITEL$' Width='820' Height='416' MinWidth='760' MinHeight='376'
         WindowStartupLocation='CenterScreen' FontFamily='Segoe UI' FontSize='12'
         Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
 <Window.Resources>
@@ -370,13 +371,23 @@ namespace Mkv2Mp4
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
+      <RowDefinition Height='Auto'/>
       <RowDefinition Height='*'/>
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
     </Grid.RowDefinitions>
 
-    <Grid Grid.Row='0'>
+    <Grid Grid.Row='0' Margin='0,0,0,8'>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width='*'/>
+        <ColumnDefinition Width='Auto'/>
+      </Grid.ColumnDefinitions>
+      <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
+      <Image x:Name='LogoBild' Grid.Column='1' Width='36' Height='36' VerticalAlignment='Center'/>
+    </Grid>
+
+    <Grid Grid.Row='1'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='56'/>
         <ColumnDefinition Width='*'/>
@@ -387,7 +398,7 @@ namespace Mkv2Mp4
       <Button x:Name='BtnQuelle' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
-    <Grid Grid.Row='1' Margin='0,6,0,0'>
+    <Grid Grid.Row='2' Margin='0,6,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='56'/>
         <ColumnDefinition Width='*'/>
@@ -398,7 +409,7 @@ namespace Mkv2Mp4
       <Button x:Name='BtnZiel' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
-    <Grid Grid.Row='2' Margin='0,6,0,0'>
+    <Grid Grid.Row='3' Margin='0,6,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
@@ -414,7 +425,7 @@ namespace Mkv2Mp4
       <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
     </Grid>
 
-    <Grid Grid.Row='3' Margin='0,8,0,2'>
+    <Grid Grid.Row='4' Margin='0,8,0,2'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='43*'/>
         <ColumnDefinition Width='57*'/>
@@ -423,7 +434,7 @@ namespace Mkv2Mp4
       <TextBlock x:Name='LblMp4Kopf' Grid.Column='1' Text='$MP4KOPF$' FontWeight='Bold' Foreground='#1F2937'/>
     </Grid>
 
-    <ListView x:Name='Liste' Grid.Row='4' BorderBrush='#D8DDE4' BorderThickness='1'
+    <ListView x:Name='Liste' Grid.Row='5' BorderBrush='#D8DDE4' BorderThickness='1'
               Background='White' FontFamily='Segoe UI' FontSize='12' ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
       <ListView.View>
         <GridView>
@@ -458,7 +469,7 @@ namespace Mkv2Mp4
       </ListView.View>
     </ListView>
 
-    <Grid Grid.Row='5' Margin='0,6,0,0'>
+    <Grid Grid.Row='6' Margin='0,6,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='Auto'/>
@@ -473,7 +484,7 @@ namespace Mkv2Mp4
       <TextBlock x:Name='LblFehler' Grid.Column='4' Text='$FEHLER0$' Foreground='#DC2626' Margin='14,0,0,0' Visibility='Collapsed'/>
     </Grid>
 
-    <Grid Grid.Row='6' Margin='0,6,0,0'>
+    <Grid Grid.Row='7' Margin='0,6,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='52'/>
         <ColumnDefinition Width='*'/>
@@ -491,7 +502,7 @@ namespace Mkv2Mp4
       <Button x:Name='BtnAbbruch' Grid.Column='5' Content='$ABBRUCH$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
     </Grid>
 
-    <Border Grid.Row='7' Margin='0,6,0,0' Background='#EEF1F5' BorderBrush='#D8DDE4' BorderThickness='0,1,0,0' Padding='6,3'>
+    <Border Grid.Row='8' Margin='0,6,0,0' Background='#EEF1F5' BorderBrush='#D8DDE4' BorderThickness='0,1,0,0' Padding='6,3'>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width='*'/>
@@ -528,10 +539,27 @@ namespace Mkv2Mp4
         private string _startQuelle, _startZiel;
         private bool _autostart;
 
+        // Logo aus der eingebetteten Ressource (build.ps1: /resource:src\logo.png,Mkv2Mp4.logo.png)
+        private static ImageSource LogoLaden()
+        {
+            using (Stream s = typeof(MainWindow).Assembly.GetManifestResourceStream("Mkv2Mp4.logo.png"))
+            {
+                if (s == null) return null;
+                BitmapImage b = new BitmapImage();
+                b.BeginInit();
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.StreamSource = s;
+                b.EndInit();
+                b.Freeze();
+                return b;
+            }
+        }
+
         private static string XamlBauen()
         {
             return Xaml
                 .Replace("$TITEL$", Texte.Titel)
+                .Replace("$APPTITEL$", Texte.Titel)
                 .Replace("$QUELLE$", Texte.Quelle)
                 .Replace("$ZIEL$", Texte.Ziel)
                 .Replace("$DURCH$", Texte.Durchsuchen)
@@ -604,6 +632,9 @@ namespace Mkv2Mp4
             _btnNeu = (Button)w.FindName("BtnNeu");
             _stLinks = (TextBlock)w.FindName("StLinks");
             _stRechts = (TextBlock)w.FindName("StRechts");
+
+            Image logo = (Image)w.FindName("LogoBild");
+            if (logo != null) logo.Source = LogoLaden();
 
             _liste.ItemsSource = _jobs;
 

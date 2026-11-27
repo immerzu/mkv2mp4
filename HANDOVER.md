@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.04, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.05, 2026-11-27)
 
 ## Deutsch
 
@@ -9,12 +9,14 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.04 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.04>
+- **v3.05 veröffentlicht**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.05>
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.04.exe` — liegt nur lokal, ist **Release-Asset** (nicht im Repo).
+- EXE: `dist\mkv2mp4_v3.05.exe` und `1Ausgabe\mkv2mp4_v3.05.exe` (Release-Ablage); im Repo nicht.
+- Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
+  Titelleiste/Taskleiste/Explorer).
 - Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
   `-sprache de|en`.
-- Oberfläche: WPF, DPI-unabhängig (bei 175 % getestet, 1435×665 physisch, scharf).
+- Oberfläche: WPF, DPI-unabhängig (bei 175 % getestet, 1435×728 physisch, scharf).
 - Konvertierung: 1–3 parallel, Fortschritt je Datei aus `ffmpeg -progress`, Gesamtbalken und
   Zähler laufen mit, Pause (stoppt Nachschub), Abbruch (beendet Prozesse, löscht angefangene
   Dateien), Start setzt danach ohne Neu-Einlesen fort.
@@ -33,6 +35,9 @@ Alles in `src/WpfMain.cs`:
 - Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; jeder Job läuft in `Task.Run`.
 - `StarteFfmpeg` liest `-progress pipe:1` (`out_time_us=…`) und meldet Prozent über den Dispatcher,
   inklusive `StatistikAktualisieren()`.
+- Kopfzeile: Titel links, `Image` rechts mit eingebettetem PNG (`src/logo.png`, Ressource).
+- `src/app.ico` (16–256 px) wird per `/win32icon` eingebettet; `tools/make-icon.ps1` skaliert die
+  Vorlage aus `1Bilder/`.
 
 ### Entscheidungen (und warum)
 
@@ -45,6 +50,8 @@ Alles in `src/WpfMain.cs`:
 7. **dist/ nicht versioniert.** EXE je Release per `gh release upload` anhängen.
 8. **Sprache aus dem System, nicht per Umschalter.** Kein zusätzliches Bedienelement; `-sprache`
    nur als Übersteuerung für Tests und Support.
+9. **Logo aus einer Vorlage.** PNG-Ressource für das Fenster, ICO in der EXE; beide stammen aus
+   `1Bilder/`. Ablage jeder Version zusätzlich in `1Ausgabe/`.
 
 ### Fallstricke (teuer gelernt)
 
@@ -56,6 +63,9 @@ Alles in `src/WpfMain.cs`:
 - `UIAutomationClient` scheitert in **PowerShell 7**; mit `powershell.exe` (5.1) funktioniert es.
 - ffmpeg bei Abbruch killen und die angefangene Zieldatei löschen.
 - Testdateien nie in Nutzer-Videoordnern anlegen; `%TEMP%` verwenden.
+- ICO für `System.Drawing.Icon`/csc **klassisch als DIB** schreiben (32 bpp, bottom-up, AND-Maske);
+  PNG-Einträge lehnt die Icon-Klasse ab. byte[] aus einer PowerShell-Funktion mit `,$arr`
+  zurückgeben, sonst zerlegt PowerShell das Array in Einzelbytes.
 
 ### Offene Punkte
 
@@ -79,12 +89,15 @@ Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
 
 ### State
 
-- **v3.04 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.04>
+- **v3.05 released**: <https://github.com/immerzu/mkv2mp4/releases/tag/v3.05>
 - Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
-- EXE: `dist\mkv2mp4_v3.04.exe` — local only, attached as a **release asset** (not in the repo).
+- EXE: `dist\mkv2mp4_v3.05.exe` and `1Ausgabe\mkv2mp4_v3.05.exe` (release drop folder); not in the
+  repo.
+- Logo: top right in the window (vector), same symbol as the EXE icon (`src\app.ico`,
+  title bar/task bar/Explorer).
 - UI in German and English: German for a German Windows display language, otherwise English;
   override with `-sprache de|en`.
-- UI: WPF, DPI-independent (tested at 175 %, 1435×665 physical pixels, sharp).
+- UI: WPF, DPI-independent (tested at 175 %, 1435×728 physical pixels, sharp).
 - Conversion: 1–3 in parallel, per-file progress from `ffmpeg -progress`, overall bar and counters
   update live, pause (stops feeding), cancel (kills processes, deletes partial outputs), start
   resumes afterwards without a rescan.
@@ -103,6 +116,8 @@ All in `src/WpfMain.cs`:
 - Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; each job runs in `Task.Run`.
 - `StarteFfmpeg` reads `-progress pipe:1` (`out_time_us=…`) and reports percent through the
   dispatcher, including `StatistikAktualisieren()`.
+- Header row: title on the left, `Image` on the right with the embedded PNG (`src/logo.png`, resource).
+- `src/app.ico` (16–256 px) is embedded via `/win32icon`; `tools/make-icon.ps1` scales the template in `1Bilder/`.
 
 ### Decisions (and why)
 
