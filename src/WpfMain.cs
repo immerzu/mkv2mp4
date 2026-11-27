@@ -108,6 +108,16 @@ namespace Mkv2Mp4
         public static string FfmpegFehlt { get { return W("ffmpeg/ffprobe nicht gefunden.", "ffmpeg/ffprobe not found."); } }
         public static string ZielFehlt(string msg) { return W("Zielordner nicht erreichbar: ", "Target folder not reachable: ") + msg; }
         public static string NichtsZuTun { get { return W("Nichts zu tun – alle Dateien sind fertig oder vorhanden.", "Nothing to do – all files are done or present."); } }
+        public static string NichtsZuTunVorhanden(int n)
+        {
+            return De ? n + " Datei(en) sind bereits als MP4 vorhanden – nichts zu tun."
+                      : n + " file(s) already exist as MP4 – nothing to do.";
+        }
+        public static string UeberschreibenFrage(int n)
+        {
+            return De ? n + " Datei(en) sind bereits als MP4 vorhanden.\n\nSollen sie überschrieben werden?"
+                      : n + " file(s) already exist as MP4.\n\nOverwrite them?";
+        }
         public static string Laeuft { get { return W("Konvertierung läuft", "Conversion running"); } }
         public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
@@ -617,6 +627,7 @@ namespace Mkv2Mp4
         private bool _laeuft;
         private string _startQuelle, _startZiel;
         private bool _autostart;
+        private bool? _ueberschreiben;
 
         // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
         private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo;
@@ -668,11 +679,12 @@ namespace Mkv2Mp4
                 .Replace("$BEREIT$", Texte.Bereit);
         }
 
-        public MainWindow(string quelle, string ziel, bool autostart)
+        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben)
         {
             _startQuelle = quelle;
             _startZiel = ziel;
             _autostart = autostart;
+            _ueberschreiben = ueberschreiben;
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
@@ -860,7 +872,7 @@ namespace Mkv2Mp4
                     : Path.Combine(ziel, Path.GetFileNameWithoutExtension(f) + ".mp4");
                 j.ZielName = Path.GetFileName(j.Ziel);
                 j.Groesse = fi.Length;
-                if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 100; }
+                if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
 
                 _jobs.Add(j);
                 _bytesGesamt += j.Groesse;
@@ -1003,23 +1015,52 @@ namespace Mkv2Mp4
                 }
             }
 
+            // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
+            List<Job> vorhanden = new List<Job>();
+            foreach (Job j in _jobs) if (j.Status == JobStatus.Vorhanden) vorhanden.Add(j);
+
+            bool ueberschreiben = false;
+            if (vorhanden.Count > 0)
+            {
+                bool? entscheidung = _ueberschreiben;
+                if (entscheidung == null)
+                {
+                    MessageBoxResult antwort = MessageBox.Show(
+                        Texte.UeberschreibenFrage(vorhanden.Count), Texte.Titel,
+                        MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                    if (antwort == MessageBoxResult.Cancel) return;
+                    entscheidung = antwort == MessageBoxResult.Yes;
+                }
+                ueberschreiben = entscheidung.Value;
+            }
+
             _warteschlange.Clear();
             foreach (Job j in _jobs)
             {
-                // Alles, was weder fertig noch vorhanden ist: erneut versuchen (z. B. nach Abbruch/Fehler).
-                if (j.Status == JobStatus.Fertig || j.Status == JobStatus.Vorhanden) continue;
+                if (j.Status == JobStatus.Fertig) continue;
+                if (j.Status == JobStatus.Vorhanden)
+                {
+                    if (!ueberschreiben) continue;
+                    // Vorhandene ersetzen: ffmpeg ueberschreibt (-y), alte Datei bleibt bis dahin liegen.
+                }
+                else
+                {
+                    Aufraeumen(j);
+                }
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
                 j.Fehler = null;
                 j.Hinweis = null;
                 j.WeitereVideo = 0;
                 j.Untertitel = 0;
-                Aufraeumen(j);
                 _warteschlange.Enqueue(j);
             }
             if (_warteschlange.Count == 0)
             {
-                SetzeStatus(Texte.NichtsZuTun, Helfer.Grau);
+                SetzeStatus(vorhanden.Count > 0 ? Texte.NichtsZuTunVorhanden(vorhanden.Count) : Texte.NichtsZuTun,
+                    Helfer.Grau);
+                _stRechts.Text = Texte.Bereit;
+                _stRechts.Foreground = Helfer.TextGrau;
                 return;
             }
 
@@ -1375,11 +1416,14 @@ namespace Mkv2Mp4
         {
             string quelle = null, ziel = null;
             bool autostart = false;
+            bool? ueberschreiben = null;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "-autostart", StringComparison.OrdinalIgnoreCase)) autostart = true;
                 else if (string.Equals(args[i], "-quelle", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) quelle = args[++i];
                 else if (string.Equals(args[i], "-ziel", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ziel = args[++i];
+                else if (string.Equals(args[i], "-ueberschreiben", StringComparison.OrdinalIgnoreCase)) ueberschreiben = true;
+                else if (string.Equals(args[i], "-behalten", StringComparison.OrdinalIgnoreCase)) ueberschreiben = false;
                 else if (string.Equals(args[i], "-sprache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) Texte.Setze(args[++i]);
             }
 
@@ -1389,7 +1433,7 @@ namespace Mkv2Mp4
                 System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
                 Application app = new Application();
-                app.Run(new MainWindow(quelle, ziel, autostart));
+                app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben));
             }
             catch (Exception ex)
             {

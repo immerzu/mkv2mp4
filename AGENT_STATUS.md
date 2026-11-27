@@ -64,7 +64,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - EXE `mkv2mp4_v3.07.exe`, 596.992 B, SHA-256
   `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
 
-### v3.08 / v3.09 / v3.10 — Netzwerk, Drag und Drop, Ablage, Liste (unveröffentlicht)
+### v3.08 / v3.09 / v3.10 / v3.11 — Netzwerk, Drag und Drop, Ablage, Liste (unveröffentlicht)
 
 - Drag und Drop: Ordner oder Datei irgendwo ins Fenster ziehen (Preview-Events am Fenster, damit
   auch die Quellzeile kein Verbotsschild zeigt); Drop setzt die Quelle und liest sofort ein.
@@ -82,6 +82,12 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Zähler per UI Automation gelesen; Lauf mit 3 Dateien (2 fertig, 1 DTS-Fehler) → Liste 1 Zeile,
   Zähler „3 eingelesen - 2 umgewandelt", Abschluss „2 von 3"; Lauf mit 1 Datei → Liste 0 Zeilen.
 - Befund beim NAS-Lauf: kein Hänger, sondern SMB-I/O — Titel stieg von 3 auf 4 MP4 in 30 s.
+- v3.11: Vorhandene MP4 stehen auf 0 % (Status „Vorhanden", nicht 100 %); beim Start fragt ein
+  Dialog „… bereits als MP4 vorhanden. Sollen sie überschrieben werden?" (Ja/Nein/Abbrechen);
+  CLI-Entscheidung mit `-ueberschreiben` bzw. `-behalten`. Belege: Lauf 1 erzeugt 2 MP4
+  (2 umgewandelt, Liste 0); Lauf 2 mit `-behalten` → „2 Datei(en) sind bereits als MP4 vorhanden
+  - nichts zu tun", 0 umgewandelt; Lauf 3 mit `-ueberschreiben` → 2 umgewandelt, MP4 mit neuer
+  Zeit (12:47:03), Liste 0.
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)
