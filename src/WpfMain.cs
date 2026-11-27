@@ -15,7 +15,7 @@ using System.Windows.Media.Imaging;
 
 namespace Mkv2Mp4
 {
-    internal enum JobStatus { Wartet, Aktiv, Fertig, Fehler, Vorhanden, Abgebrochen, Auswahl }
+    internal enum JobStatus { Wartet, Aktiv, Pruefung, Fertig, Fehler, Vorhanden, Abgebrochen, Auswahl }
 
     // Eine Spur der Quelldatei mit Kompatibilitaetsbewertung fuer MP4.
     internal sealed class Spur : INotifyPropertyChanged
@@ -269,6 +269,7 @@ namespace Mkv2Mp4
             switch (s)
             {
                 case JobStatus.Aktiv: return W("Aktiv ", "Active ") + slot;
+                case JobStatus.Pruefung: return W("Prüfung", "Verifying");
                 case JobStatus.Fertig:
                     if (untertitel > 0) return W("Fertig (ohne UT)", "Done (no subs)");
                     if (video > 0) return W("Fertig (1. Video)", "Done (1st video)");
@@ -436,7 +437,8 @@ namespace Mkv2Mp4
             {
                 switch (_status)
                 {
-                    case JobStatus.Aktiv: return Helfer.Blau;
+                    case JobStatus.Aktiv:
+                    case JobStatus.Pruefung: return Helfer.Blau;
                     case JobStatus.Fertig: return Helfer.Gruen;
                     case JobStatus.Fehler: return Helfer.Rot;
                     default: return Helfer.Grau;
@@ -450,7 +452,8 @@ namespace Mkv2Mp4
             {
                 switch (_status)
                 {
-                    case JobStatus.Aktiv: return Helfer.Blau;
+                    case JobStatus.Aktiv:
+                    case JobStatus.Pruefung: return Helfer.Blau;
                     case JobStatus.Fertig:
                     case JobStatus.Vorhanden: return Helfer.Gruen;
                     case JobStatus.Fehler: return Helfer.Rot;
@@ -1223,6 +1226,7 @@ $BTNSTYLE$
                         z.Vorhanden++;
                         break;
                     case JobStatus.Aktiv: z.Aktiv++; break;
+                    case JobStatus.Pruefung: z.Aktiv++; break;
                     case JobStatus.Wartet: z.Wartend++; break;
                     case JobStatus.Fehler:
                         z.Fehler++;
@@ -1425,6 +1429,7 @@ $BTNSTYLE$
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
                 // Remux beendet; die Pruefung laeuft noch, daher bleibt der Fortschritt bei 99 %.
+                j.Status = JobStatus.Pruefung;
                 Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
 
                 string pruef = PruefePakete(j);
@@ -1835,7 +1840,12 @@ $BTNSTYLE$
             for (int i = 0; i < erwartetCodecs.Count; i++)
                 if (erwartetCodecs[i] != vorhanden[i]) return Texte.SpurWeicht(erwartetCodecs[i], vorhanden[i]);
 
-            // Paketanzahl jeder ausgewaehlten Video- und Tonspur einzeln vergleichen.
+            // Paketanzahl jeder ausgewaehlten Video- und Tonspur vergleichen –
+            // je Datei in EINEM ffprobe-Durchlauf (auf Netzlaufwerken sonst minutenlang).
+            Dictionary<string, long> quellPakete, zielPakete;
+            if (!AllePakete(j.Quelle, out quellPakete)) return Texte.QuellePruefung;
+            if (!AllePakete(j.Ziel, out zielPakete)) return Texte.ZielPruefung;
+
             int videoNr = 0, audioNr = 0;
             foreach (Spur s in j.Spuren)
             {
@@ -1843,12 +1853,37 @@ $BTNSTYLE$
                 if (s.Typ != "video" && s.Typ != "audio") continue;
                 int zielNr = s.Typ == "video" ? videoNr : audioNr;
                 long p1, p2;
-                if (!Pakete(j.Quelle, s.Typ, s.TypNr, out p1)) return Texte.QuellePruefung;
-                if (!Pakete(j.Ziel, s.Typ, zielNr, out p2)) return Texte.ZielPruefung;
+                if (!quellPakete.TryGetValue(s.Typ + ":" + s.TypNr, out p1)) return Texte.QuellePruefung;
+                if (!zielPakete.TryGetValue(s.Typ + ":" + zielNr, out p2)) return Texte.ZielPruefung;
                 if (p1 != p2) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
                 if (s.Typ == "video") videoNr++; else audioNr++;
             }
             return null;
+        }
+
+        // Paketanzahl aller Spuren in einem Durchlauf (spart Netz-I/O).
+        private bool AllePakete(string datei, out Dictionary<string, long> pakete)
+        {
+            pakete = new Dictionary<string, long>();
+            string stdout;
+            if (!Probe("-count_packets -show_entries stream=index,codec_type,nb_read_packets -of compact=p=0:nk=1 " + Helfer.Q(datei), out stdout))
+                return false;
+            Dictionary<string, int> nr = new Dictionary<string, int>();
+            foreach (string roh in stdout.Split('\n'))
+            {
+                string zeile = roh.Trim();
+                if (zeile.Length == 0) continue;
+                string[] t = zeile.Split('|');
+                if (t.Length < 3) continue;
+                string typ = t[1].Trim();
+                long anzahl;
+                if (!long.TryParse(t[2].Trim(), out anzahl)) continue;
+                int index;
+                nr.TryGetValue(typ, out index);
+                nr[typ] = index + 1;
+                pakete[typ + ":" + index] = anzahl;
+            }
+            return pakete.Count > 0;
         }
 
         // Dauer einer einzelnen Spur; false, wenn der Container keine liefert (typisch MKV).
@@ -1862,17 +1897,6 @@ $BTNSTYLE$
             if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
                 double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
             return dauer > 0;
-        }
-
-        private bool Pakete(string datei, string typ, int index, out long pakete)
-        {
-            pakete = 0;
-            string stdout;
-            if (!Probe("-select_streams " + TypKurz(typ) + ":" + index + " -count_packets -show_entries stream=nb_read_packets -of default=nw=1 " + Helfer.Q(datei), out stdout))
-                return false;
-            string v;
-            if (Helfer.Werte(stdout).TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);
-            return pakete > 0;
         }
 
         // Hinweis fuer die Statuszeile: verworfene Spuren gegenueber der Datei.
@@ -1956,7 +1980,7 @@ $BTNSTYLE$
         private int AktiveAnzahl()
         {
             int n = 0;
-            foreach (Job j in _jobs) if (j.Status == JobStatus.Aktiv) n++;
+            foreach (Job j in _jobs) if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung) n++;
             return n;
         }
 
@@ -1971,7 +1995,7 @@ $BTNSTYLE$
             }
             foreach (Job j in _jobs)
             {
-                if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Wartet)
+                if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung || j.Status == JobStatus.Wartet)
                     j.Status = JobStatus.Abgebrochen;
             }
             _warteschlange.Clear();

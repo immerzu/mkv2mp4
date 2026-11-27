@@ -37,6 +37,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   Statuszeile „Prüfung: …".
 - Nachprüfung je Datei: jede ausgewählte Video- und Tonspur einzeln (Codec, Paketanzahl, Dauer);
   unvollständige Ausgaben gelten als Fehler und werden gelöscht.
+- Die Nachprüfung liest jede Datei **einmal** (alle Spuren in einem ffprobe-Durchlauf), wichtig auf
+  Netzlaufwerken; während der Prüfung steht die Zeile auf „Prüfung".
 - Tonspuren: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC und **DTS** werden per Stream Copy übernommen.
   TrueHD wird abgelehnt (MP4 nur experimentell). DTS im MP4 spielt nicht jeder Player.
 - Datenströme wie `timed_id3` (TV-Zusatzdaten) blockieren nicht; sie werden nicht übernommen und in
@@ -133,6 +135,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   "Verifying: …" in the status bar.
 - Post-check per file: every selected video and audio track individually (codec, packet count,
   duration); incomplete outputs count as errors and are deleted.
+- The post-check reads each file **once** (all tracks in one ffprobe pass) — important on network
+  shares; the row shows "Verifying" while it runs.
 - Audio: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC and **DTS** are copied as-is. TrueHD is rejected
   (experimental in MP4). DTS inside MP4 is not playable everywhere.
 - Data streams such as `timed_id3` (TV metadata) do not block conversion; they are not copied and

@@ -166,6 +166,16 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   (Standardordner und gespeicherter Ordner `!rar\mkv2mp4`).
 - Offen: Speichern des Ordners nach einer echten Auswahl (Klick) nicht automatisiert geprüft;
   Strg-/Shift-Mehrfachauswahl im Dialog nicht durchgeklickt (Dialogfunktion des Systems).
+
+### v3.16 — Netzwerk-Stillstand bei der Prüfung
+
+- Ursache: Die Paketprüfung startete je Spur einen eigenen ffprobe-Lauf über Quelle und Ziel.
+  Auf `Z:` (Netzlaufwerk) wurden die Dateien dadurch mehrfach komplett durchs Netz gelesen —
+  die Anzeige blieb bei 99 % „stehen".
+- Jetzt ein ffprobe-Durchlauf je Datei für alle Spuren (`AllePakete`); bei 2 Spuren 2 statt 4
+  vollständige Lesevorgänge.
+- Neuer Zeilenstatus „Prüfung" (blau), damit die Phase sichtbar ist.
+- Belege: 3 Dateien 3/3; Negativtest weiterhin „Pakete weichen ab (Video 1): 240 → 144".
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
