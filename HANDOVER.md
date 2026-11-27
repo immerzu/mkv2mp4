@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.09 vorbereitet, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.12 vorbereitet, 2026-11-27)
 
 ## Deutsch
 
@@ -9,7 +9,7 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.07 veröffentlicht** (v3.08/v3.09 vorbereitet, nicht veröffentlicht):
+- **v3.07 veröffentlicht** (v3.08–v3.12 vorbereitet, nicht veröffentlicht):
   <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
 - Ablage: MP4 neben der MKV; Zielordner optional (dann flach); kein `MP4`-Unterordner.
 - Drag und Drop: Ordner/Datei irgendwo ins Fenster ziehen setzt die Quelle und liest ein.
@@ -63,6 +63,10 @@ Alles in `src/WpfMain.cs`:
     `Probe` (ein ffprobe-Aufruf), `SetzeStatus` (Statuszeile), `Knoepfe` (Knopfzustand),
     `MaxSlots`, `Zaehlen` (Statuszählung), `Helfer.Klemme/Prozent`. Kein Verhalten geändert,
     Produktivcode wieder klonfrei (jscpd 0).
+11. **Alle Spuren übernehmen, Verlust nur mit Zustimmung (v3.12).** Dynamisches Mapping je
+    ausgewählter Spur (`-map 0:v:N` usw.), Dispositionen und Metadaten werden übertragen. Der
+    Dialog zeigt Details und Gründe; Audio/Untertitel gelten für die ganze Datei, nicht für ein
+    einzelnes Video. MKV-Untertitel (subrip/ass/pgs) sind für MP4 nicht streambar.
 
 ### Fallstricke (teuer gelernt)
 
@@ -156,6 +160,10 @@ All in `src/WpfMain.cs`:
 10. **Repeated logic moved into small helpers (v3.07).** `Helfer.Werte` (ffprobe output), `Probe`
     (single ffprobe call), `SetzeStatus` (status bar), `Knoepfe` (button state), `MaxSlots`,
     `Zaehlen` (status counting), `Helfer.Klemme/Prozent`. No behaviour changed.
+11. **Keep all tracks, lose only with consent (v3.12).** Dynamic mapping per selected track
+    (`-map 0:v:N` etc.), dispositions and metadata are carried over. The dialog shows details and
+    reasons; audio/subtitles apply to the whole file, not to one video. MKV subtitles
+    (subrip/ass/pgs) are not streamable into MP4.
 
 ### Pitfalls (learned the hard way)
 

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.09 vorbereitet (nicht veröffentlicht; zuletzt veröffentlicht: v3.07). **Harness:** OpenCode.
+**Stand:** 2026-11-27, v3.12 vorbereitet (nicht veröffentlicht; zuletzt veröffentlicht: v3.07). **Harness:** OpenCode.
 
 ### Ziel
 
@@ -65,7 +65,6 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `1CDBF746A802E0E40D0F41F1521363128CD5E3703986802D7CBD242E47761098`.
 
 ### v3.08 / v3.09 / v3.10 / v3.11 — Netzwerk, Drag und Drop, Ablage, Liste (unveröffentlicht)
-
 - Drag und Drop: Ordner oder Datei irgendwo ins Fenster ziehen (Preview-Events am Fenster, damit
   auch die Quellzeile kein Verbotsschild zeigt); Drop setzt die Quelle und liest sofort ein.
 - Unterordner im Quellbaum: MP4 entsteht neben jeder MKV, kein `MP4`-Unterordner mehr.
@@ -88,6 +87,21 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   (2 umgewandelt, Liste 0); Lauf 2 mit `-behalten` → „2 Datei(en) sind bereits als MP4 vorhanden
   - nichts zu tun", 0 umgewandelt; Lauf 3 mit `-ueberschreiben` → 2 umgewandelt, MP4 mit neuer
   Zeit (12:47:03), Liste 0.
+
+### v3.12 — vollständige Spurübernahme und Spurauswahl (FIX-003)
+
+- Alle Videospuren, alle Tonspuren und MP4-fähige Untertitel (mov_text/tx3g) werden übernommen;
+  Sprach-/Titel-/Default-Kennzeichnungen, Kapitel und Metadaten bleiben erhalten.
+- Spurauswahldialog (WPF) mit Auswahl, Spur, Sprache, Codec, Details (Auflösung/FPS, Kanäle) und
+  Kompatibilitätsgrund; inkompatible Spuren rot und nicht wählbar; Hinweis, dass Audio/Untertitel
+  für die ganze Datei gelten; Bestätigung vor Verlust; Buttons im Hauptfenster-Stil (gemeinsames
+  `XamlStil.Btn`).
+- „Spuren auswählen …" im Hauptfenster; Dialoge laufen seriell vor dem Start (keine Überlappung).
+- Fortschritt: 100 % erst nach bestandener Prüfung, während der Prüfung 99 % + „Prüfung: …".
+- Belege: 2 Videos + 3 Tonspuren (ger/eng/fre) + 2 Untertitel + 2 Kapitel + Titel → MP4 mit 2
+  Videos, 3 Tonspuren, Default auf `eng` erhalten, Kapitel und Titel erhalten, Untertitel gemeldet;
+  MD5 aller fünf Elementarströme Quelle = Ziel; Videopakete 240 → 240 je Spur.
+- Audit: Produktivcode 0 Klone (jscpd, gleiche Einstellungen).
 - Offen: Drag und Drop muss der Nutzer praktisch ziehen (keine Maus-Automation durch den Agenten).
 
 ### Belege (2026-11-27, Testdateien mit ffmpeg in einem Temp-Ordner)

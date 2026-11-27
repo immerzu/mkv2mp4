@@ -19,6 +19,16 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
+- Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
+  MP4-fähige Codecs (mov_text/tx3g). Sprach-, Titel- und Standardkennzeichnungen, Kapitel und
+  Metadaten bleiben erhalten. Keine Neukodierung.
+- Spurauswahl: Sind Spuren inkompatibel, erscheint vor der Konvertierung ein Dialog mit Spur,
+  Sprache, Codec, Details (Auflösung/FPS, Kanäle) und Kompatibilitätsgrund. Kompatible Spuren sind
+  vorausgewählt und einzeln abwählbar; inkompatible sind rot und nicht wählbar. Vor dem Fortfahren
+  wird ausdrücklich auf entfallende Inhalte hingewiesen. „Spuren auswählen …" öffnet denselben
+  Dialog auch bei vollständig kompatiblen Dateien.
+- Fortschritt: 100 % erst nach bestandener Prüfung; während der Prüfung bleibt 99 % mit
+  Statuszeile „Prüfung: …".
 - Vorhandene MP4 zählen nicht als „umgewandelt" (0 %, Status „Vorhanden"); beim Start wird
   gefragt, ob sie überschrieben werden sollen (Ja/Nein/Abbrechen).
 - Fehler bleiben sichtbar und nennen den Grund.
@@ -91,6 +101,16 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Per-file status: waiting, active, done, present, error.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
+- All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
+  codecs (mov_text/tx3g). Language, title and default flags, chapters and metadata are kept.
+  No re-encoding.
+- Track selection: if tracks are incompatible, a dialog appears before conversion showing track,
+  language, codec, details (resolution/FPS, channels) and the compatibility reason. Compatible
+  tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
+  selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
+  opens the same dialog even for fully compatible files.
+- Progress: 100 % only after verification; during verification it stays at 99 % with
+  "Verifying: …" in the status bar.
 - Existing MP4 files do not count as converted (0 %, status "Present"); on start you are asked
   whether to overwrite them (Yes/No/Cancel).
 - Errors stay visible and state their reason.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 7
+#Requires -Version 7
 <#
     build.ps1 - kompiliert die portable EXE dist\mkv2mp4_v<version>.exe (WPF)
     Version kommt aus version.txt (Format x.xx) oder -Version.

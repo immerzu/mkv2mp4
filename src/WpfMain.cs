@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -15,7 +15,49 @@ using System.Windows.Media.Imaging;
 
 namespace Mkv2Mp4
 {
-    internal enum JobStatus { Wartet, Aktiv, Fertig, Fehler, Vorhanden, Abgebrochen }
+    internal enum JobStatus { Wartet, Aktiv, Fertig, Fehler, Vorhanden, Abgebrochen, Auswahl }
+
+    // Eine Spur der Quelldatei mit Kompatibilitaetsbewertung fuer MP4.
+    internal sealed class Spur : INotifyPropertyChanged
+    {
+        private bool _ausgewaehlt;
+
+        public string Typ { get; set; }          // video, audio, subtitle, attachment, data
+        public int TypNr { get; set; }           // Index innerhalb des Typs (0,1,2 ...)
+        public string Bezeichnung { get; set; }  // "Video 1", "Audio 2", "Untertitel 1"
+        public string Codec { get; set; }
+        public string Details { get; set; }      // Auflösung/FPS bzw. Kanäle/Bitrate
+        public string Sprache { get; set; }      // z. B. "Deutsch"; "-" wenn unbekannt
+        public string Titel { get; set; }
+        public bool Standard { get; set; }
+        public bool Kompatibel { get; set; }
+        public string Grund { get; set; }        // bei inkompatibel: konkreter Grund
+
+        public bool Ausgewaehlt
+        {
+            get { return _ausgewaehlt; }
+            set
+            {
+                if (_ausgewaehlt == value) return;
+                _ausgewaehlt = value;
+                PropertyChangedEventHandler h = PropertyChanged;
+                if (h != null) h(this, new PropertyChangedEventArgs("Ausgewaehlt"));
+            }
+        }
+
+        public string KompatibilitaetText
+        {
+            get { return Kompatibel ? "Kompatibel" : "Inkompatibel: " + Grund; }
+        }
+
+        public Brush ZeilenFarbe
+        {
+            get { return Kompatibel ? Helfer.Text : Helfer.Rot; }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+    }
+
 
     // Alle sichtbaren Texte: deutsch bei deutscher Windows-Sprache, sonst englisch.
     // Mit "-sprache de|en" übersteuerbar.
@@ -118,6 +160,53 @@ namespace Mkv2Mp4
             return De ? n + " Datei(en) sind bereits als MP4 vorhanden.\n\nSollen sie überschrieben werden?"
                       : n + " file(s) already exist as MP4.\n\nOverwrite them?";
         }
+
+        // Spurauswahl-Dialog
+        public static string SpurenTitel { get { return W("Spuren auswählen", "Select tracks"); } }
+        public static string SpurenWaehlen { get { return W("Spuren auswählen …", "Select tracks …"); } }
+        public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
+        public static string SpalteSpur { get { return W("Spur", "Track"); } }
+        public static string SpalteSprache { get { return W("Sprache", "Language"); } }
+        public static string SpalteCodec { get { return W("Codec", "Codec"); } }
+        public static string SpalteDetails { get { return W("Details", "Details"); } }
+        public static string SpalteKompatibel { get { return W("Kompatibilität", "Compatibility"); } }
+        public static string AlleKompatiblen { get { return W("Alle kompatiblen auswählen", "Select all compatible"); } }
+        public static string Fortfahren { get { return W("Mit ausgewählten Spuren fortfahren", "Continue with selected tracks"); } }
+        public static string Abbrechen { get { return W("Abbrechen", "Cancel"); } }
+        public static string KapitelHinweis(int n)
+        {
+            return De ? "Kapitel: " + n + " (werden übernommen)" : "Chapters: " + n + " (kept)";
+        }
+        public static string Entfaellt(string was)
+        {
+            return De ? "Nicht übernommen: " + was : "Not copied: " + was;
+        }
+        public static string EntfaelltFrage(string liste)
+        {
+            return De ? "Folgende Inhalte entfallen:\n\n" + liste + "\n\nTrotzdem fortfahren?"
+                      : "The following content will be lost:\n\n" + liste + "\n\nContinue anyway?";
+        }
+        public static string AuswahlNichtBestaetigt
+        {
+            get { return W("Diese Datei wartet auf die Spurauswahl.", "This file waits for track selection."); }
+        }
+        public static string KeineDateiGewaehlt
+        {
+            get { return W("Bitte zuerst eine Datei in der Liste auswählen.", "Select a file in the list first."); }
+        }
+        public static string Abgewaehlt { get { return W("abgewählt", "deselected"); } }
+        public static string MindestensEinVideo
+        {
+            get { return W("Mindestens eine Videospur muss ausgewählt bleiben.", "At least one video track must stay selected."); }
+        }
+        public static string SpurenGeltenFuerDatei
+        {
+            get
+            {
+                return W("Hinweis: Audio- und Untertitelspuren gelten für die gesamte Datei – sie gehören nicht zu einer einzelnen Videospur.",
+                         "Note: audio and subtitle tracks apply to the whole file – they are not tied to a single video track.");
+            }
+        }
         public static string Laeuft { get { return W("Konvertierung läuft", "Conversion running"); } }
         public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
@@ -172,6 +261,7 @@ namespace Mkv2Mp4
                     if (video > 0) return W("Fertig (1. Video)", "Done (1st video)");
                     return W("Fertig", "Done");
                 case JobStatus.Fehler: return W("Fehler", "Error");
+                case JobStatus.Auswahl: return W("Auswahl", "Select");
                 case JobStatus.Vorhanden: return W("Vorhanden", "Present");
                 case JobStatus.Abgebrochen: return W("Abbruch", "Cancelled");
                 default: return W("Wartet", "Waiting");
@@ -187,7 +277,54 @@ namespace Mkv2Mp4
         public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
         public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
         public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
+        public static string SpurzahlWeicht(int a, int b) { return W("Spuranzahl weicht ab: Quellauswahl ", "track count differs: selection ") + a + " → " + b; }
+        public static string SpurWeicht(string a, string b) { return W("Spur-Codec weicht ab: ", "track codec differs: ") + a + " → " + b; }
         public static string DauerWeicht(double a, double b) { return W("Dauer weicht ab: ", "duration differs: ") + a + " → " + b; }
+    }
+
+    // Einheitlicher Knopf-Stil fuer alle Fenster (abgerundet, leichter 3D-Effekt).
+    internal static class XamlStil
+    {
+        public const string Btn = @"<Style x:Key='Btn' TargetType='Button'>
+    <Setter Property='Width' Value='120'/>
+    <Setter Property='Height' Value='28'/>
+    <Setter Property='Foreground' Value='#1F2937'/>
+    <Setter Property='BorderBrush' Value='#C9D0D9'/>
+    <Setter Property='BorderThickness' Value='1'/>
+    <Setter Property='Background'>
+      <Setter.Value>
+        <LinearGradientBrush StartPoint='0,0' EndPoint='0,1'>
+          <GradientStop Color='#FFFFFF' Offset='0'/>
+          <GradientStop Color='#E6EBF1' Offset='1'/>
+        </LinearGradientBrush>
+      </Setter.Value>
+    </Setter>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='B' CornerRadius='4' Background='{TemplateBinding Background}'
+                  BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'>
+            <Border.Effect>
+              <DropShadowEffect Color='#000000' Opacity='0.12' BlurRadius='3' ShadowDepth='1' Direction='270'/>
+            </Border.Effect>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='B' Property='Background' Value='#F3F6FA'/>
+            </Trigger>
+            <Trigger Property='IsPressed' Value='True'>
+              <Setter TargetName='B' Property='Background' Value='#DCE2EA'/>
+              <Setter TargetName='B' Property='Effect' Value='{x:Null}'/>
+            </Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter TargetName='B' Property='Opacity' Value='0.55'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>";
     }
 
     internal sealed class Job : INotifyPropertyChanged
@@ -206,6 +343,9 @@ namespace Mkv2Mp4
         public int Slot { get; set; }
         public int Untertitel { get; set; }
         public int WeitereVideo { get; set; }
+        public List<Spur> Spuren { get; set; }
+        public bool AuswahlBestaetigt { get; set; }
+        public int Kapitel { get; set; }
 
         public string GroesseText
         {
@@ -319,6 +459,23 @@ namespace Mkv2Mp4
         public static readonly Brush Text = new SolidColorBrush(Color.FromRgb(31, 41, 55));
         public static readonly Brush TextGrau = new SolidColorBrush(Color.FromRgb(75, 85, 99));
 
+        // Uebernimmt die Eigenschaften eines geparsten Fensters auf das eigene Fenster.
+        public static void UebernehmeFenster(Window ziel, Window quelle)
+        {
+            ziel.Content = quelle.Content;
+            ziel.Title = quelle.Title;
+            ziel.Width = quelle.Width;
+            ziel.Height = quelle.Height;
+            ziel.MinWidth = quelle.MinWidth;
+            ziel.MinHeight = quelle.MinHeight;
+            ziel.WindowStartupLocation = quelle.WindowStartupLocation;
+            ziel.FontFamily = quelle.FontFamily;
+            ziel.FontSize = quelle.FontSize;
+            ziel.Background = quelle.Background;
+            ziel.UseLayoutRounding = quelle.UseLayoutRounding;
+            ziel.SnapsToDevicePixels = quelle.SnapsToDevicePixels;
+        }
+
         public static string Groesse(long bytes)
         {
             string[] e = new string[] { "B", "KB", "MB", "GB", "TB" };
@@ -410,47 +567,9 @@ namespace Mkv2Mp4
         WindowStartupLocation='CenterScreen' FontFamily='Segoe UI' FontSize='12'
         Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
 <Window.Resources>
-  <Style x:Key='Btn' TargetType='Button'>
-    <Setter Property='Width' Value='120'/>
-    <Setter Property='Height' Value='28'/>
-    <Setter Property='Foreground' Value='#1F2937'/>
-    <Setter Property='BorderBrush' Value='#C9D0D9'/>
-    <Setter Property='BorderThickness' Value='1'/>
-    <Setter Property='Background'>
-      <Setter.Value>
-        <LinearGradientBrush StartPoint='0,0' EndPoint='0,1'>
-          <GradientStop Color='#FFFFFF' Offset='0'/>
-          <GradientStop Color='#E6EBF1' Offset='1'/>
-        </LinearGradientBrush>
-      </Setter.Value>
-    </Setter>
-    <Setter Property='Template'>
-      <Setter.Value>
-        <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' CornerRadius='4' Background='{TemplateBinding Background}'
-                  BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'>
-            <Border.Effect>
-              <DropShadowEffect Color='#000000' Opacity='0.12' BlurRadius='3' ShadowDepth='1' Direction='270'/>
-            </Border.Effect>
-            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'>
-              <Setter TargetName='B' Property='Background' Value='#F3F6FA'/>
-            </Trigger>
-            <Trigger Property='IsPressed' Value='True'>
-              <Setter TargetName='B' Property='Background' Value='#DCE2EA'/>
-              <Setter TargetName='B' Property='Effect' Value='{x:Null}'/>
-            </Trigger>
-            <Trigger Property='IsEnabled' Value='False'>
-              <Setter TargetName='B' Property='Opacity' Value='0.55'/>
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
+$BTNSTYLE$
 </Window.Resources>
+
   <Grid Margin='8'>
     <Grid.RowDefinitions>
       <RowDefinition Height='Auto'/>
@@ -508,7 +627,8 @@ namespace Mkv2Mp4
       <CheckBox x:Name='ChkUnter' Content='$UNTER$' IsChecked='True' VerticalAlignment='Center'/>
       <TextBlock Grid.Column='1' Text='$PARALLEL$' Margin='14,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24'></ComboBox>
-      <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnSpuren' Grid.Column='3' Content='$SPUREN$' Style='{StaticResource Btn}' Width='190' HorizontalAlignment='Right' Margin='0,0,6,0'/>
+      <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='0'/>
     </Grid>
 
     <Grid Grid.Row='4' Margin='0,8,0,2'>
@@ -619,7 +739,7 @@ namespace Mkv2Mp4
         private ListView _liste;
         private TextBlock _lblMkvKopf, _lblMp4Kopf, _lblZaehler, _lblGesamt, _lblFertig, _lblAktiv, _lblWartend, _lblFehler, _lblProzent;
         private ProgressBar _barGesamt;
-        private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu;
+        private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu, _btnSpuren;
         private TextBlock _stLinks, _stRechts;
 
         private volatile bool _abbrechen;
@@ -628,6 +748,7 @@ namespace Mkv2Mp4
         private string _startQuelle, _startZiel;
         private bool _autostart;
         private bool? _ueberschreiben;
+        private bool _alleSpuren;
 
         // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
         private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo;
@@ -660,6 +781,8 @@ namespace Mkv2Mp4
                 .Replace("$UNTER$", Texte.Unterordner)
                 .Replace("$PARALLEL$", Texte.Parallel)
                 .Replace("$NEU$", Texte.NeuEinlesen)
+                .Replace("$SPUREN$", Texte.SpurenWaehlen)
+                .Replace("$BTNSTYLE$", XamlStil.Btn)
                 .Replace("$MKVKOPF$", Texte.MkvKopf)
                 .Replace("$MP4KOPF$", Texte.Mp4Kopf)
                 .Replace("$NAME$", Texte.SpalteName)
@@ -679,12 +802,13 @@ namespace Mkv2Mp4
                 .Replace("$BEREIT$", Texte.Bereit);
         }
 
-        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben)
+        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben, bool alleSpuren)
         {
             _startQuelle = quelle;
             _startZiel = ziel;
             _autostart = autostart;
             _ueberschreiben = ueberschreiben;
+            _alleSpuren = alleSpuren;
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
@@ -692,18 +816,8 @@ namespace Mkv2Mp4
             Window w = (Window)XamlReader.Parse(XamlBauen());
 
             // Inhalte des geparsten Fensters übernehmen
-            Content = w.Content;
-            Title = w.Title;
-            Width = w.Width;
-            Height = w.Height;
-            MinWidth = w.MinWidth;
-            MinHeight = w.MinHeight;
-            WindowStartupLocation = w.WindowStartupLocation;
-            FontFamily = w.FontFamily;
-            FontSize = w.FontSize;
-            Background = w.Background;
-            UseLayoutRounding = w.UseLayoutRounding;
-            SnapsToDevicePixels = w.SnapsToDevicePixels;
+            Helfer.UebernehmeFenster(this, w);
+
 
             _txtQuelle = (TextBox)w.FindName("TxtQuelle");
             _txtZiel = (TextBox)w.FindName("TxtZiel");
@@ -728,6 +842,7 @@ namespace Mkv2Mp4
             _btnQuelle = (Button)w.FindName("BtnQuelle");
             _btnZiel = (Button)w.FindName("BtnZiel");
             _btnNeu = (Button)w.FindName("BtnNeu");
+            _btnSpuren = (Button)w.FindName("BtnSpuren");
             _stLinks = (TextBlock)w.FindName("StLinks");
             _stRechts = (TextBlock)w.FindName("StRechts");
 
@@ -739,6 +854,7 @@ namespace Mkv2Mp4
             _btnQuelle.Click += delegate { OrdnerWaehlen(_txtQuelle); };
             _btnZiel.Click += delegate { OrdnerWaehlen(_txtZiel); };
             _btnNeu.Click += delegate { Einlesen(true); };
+            _btnSpuren.Click += delegate { SpurenWaehlen(); };
             _btnStart.Click += delegate { Starten(); };
             _btnPause.Click += delegate { PauseUmschalten(); };
             _btnAbbruch.Click += delegate { Abbrechen(); };
@@ -873,6 +989,32 @@ namespace Mkv2Mp4
                 j.ZielName = Path.GetFileName(j.Ziel);
                 j.Groesse = fi.Length;
                 if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
+
+                int kapitel;
+                string analyseFehler;
+                List<Spur> spuren = Analysiere(f, out analyseFehler, out kapitel);
+                if (spuren == null)
+                {
+                    if (j.Status != JobStatus.Vorhanden)
+                    {
+                        j.Status = JobStatus.Fehler;
+                        j.Fehler = analyseFehler;
+                        j.Hinweis = analyseFehler;
+                    }
+                }
+                else
+                {
+                    j.Spuren = spuren;
+                    j.Kapitel = kapitel;
+                    bool alleKompatibel = true;
+                    foreach (Spur s in spuren)
+                    {
+                        if (!s.Kompatibel) alleKompatibel = false;
+                        if (s.Typ == "subtitle") j.Untertitel++;
+                        if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
+                    }
+                    j.AuswahlBestaetigt = alleKompatibel;
+                }
 
                 _jobs.Add(j);
                 _bytesGesamt += j.Groesse;
@@ -1035,9 +1177,21 @@ namespace Mkv2Mp4
             }
 
             _warteschlange.Clear();
+            // Vor dem Start: Dateien mit inkompatiblen Spuren seriell abfragen (nie parallel).
+            if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
+            foreach (Job j in _jobs)
+            {
+                if (j.Spuren == null || j.AuswahlBestaetigt) continue;
+                if (j.Status == JobStatus.Fertig || j.Status == JobStatus.Fehler) continue;
+                if (SpurauswahlDialog(j)) j.AuswahlBestaetigt = true;
+                else j.Status = JobStatus.Auswahl;
+            }
+
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fertig) continue;
+                if (j.Spuren == null) continue;
+                if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Vorhanden)
                 {
                     if (!ueberschreiben) continue;
@@ -1051,8 +1205,13 @@ namespace Mkv2Mp4
                 j.Prozent = 0;
                 j.Fehler = null;
                 j.Hinweis = null;
-                j.WeitereVideo = 0;
                 j.Untertitel = 0;
+                j.WeitereVideo = 0;
+                foreach (Spur s in j.Spuren)
+                {
+                    if (s.Typ == "subtitle") j.Untertitel++;
+                    if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
+                }
                 _warteschlange.Enqueue(j);
             }
             if (_warteschlange.Count == 0)
@@ -1107,12 +1266,6 @@ namespace Mkv2Mp4
         {
             try
             {
-                int untertitel, weitereVideo;
-                string grund = PruefeKompatibel(j.Quelle, out untertitel, out weitereVideo);
-                if (grund != null) throw new InvalidOperationException(grund);
-                j.Untertitel = untertitel;
-                j.WeitereVideo = weitereVideo;
-
                 double dauer;
                 if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
                 j.Dauer = dauer;
@@ -1125,14 +1278,14 @@ namespace Mkv2Mp4
                 if (code != 0 || !File.Exists(j.Ziel))
                     throw new InvalidOperationException(Texte.FfmpegCode(code));
 
-                // Remux ist fertig: Anzeige auf 100 %, waehrend die Pruefung noch laeuft.
-                j.Prozent = 100;
+                // Remux beendet; die Pruefung laeuft noch, daher bleibt der Fortschritt bei 99 %.
                 Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
 
-                string pruef = PruefePakete(j.Quelle, j.Ziel);
+                string pruef = PruefePakete(j);
                 if (pruef != null) throw new InvalidOperationException(pruef);
 
-                j.Hinweis = Texte.Verworfen(untertitel, weitereVideo);
+                j.Prozent = 100;
+                j.Hinweis = HinweisAuswahl(j);
                 j.Status = JobStatus.Fertig;
             }
             catch (Exception ex)
@@ -1153,7 +1306,11 @@ namespace Mkv2Mp4
                             SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
                         _anzahlFertig++;
                         if (j.Untertitel > 0) _anzahlMitUt++;
-                        if (j.WeitereVideo > 0) _anzahlMitVideo++;
+                        bool videoVerworfen = false;
+                        if (j.Spuren != null)
+                            foreach (Spur s in j.Spuren)
+                                if (s.Typ == "video" && !s.Ausgewaehlt) videoVerworfen = true;
+                        if (videoVerworfen) _anzahlMitVideo++;
                         _jobs.Remove(j);
                     }
                     StatistikAktualisieren();
@@ -1186,7 +1343,9 @@ namespace Mkv2Mp4
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
                 + " -i " + Helfer.Q(j.Quelle)
-                + " -map 0:v:0 -map 0:a -c copy -map_metadata 0" + movflags + " -y " + Helfer.Q(j.Ziel);
+                + Mapping(j)
+                + Dispositionen(j)
+                + " -c copy -map_metadata 0 -map_chapters 0" + movflags + " -y " + Helfer.Q(j.Ziel);
 
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
@@ -1240,57 +1399,215 @@ namespace Mkv2Mp4
             return Helfer.Run(_ffprobe, "-v error " + args, out stdout, out stderr) == 0;
         }
 
-        private string PruefeKompatibel(string datei, out int untertitel, out int weitereVideo)
+        // ------------------------------------------------------------ Spuren
+
+        private static string SpracheName(string code)
         {
-            untertitel = 0;
-            weitereVideo = 0;
+            switch ((code ?? "").ToLowerInvariant())
+            {
+                case "ger": case "deu": case "de": return "Deutsch";
+                case "eng": case "en": return "Englisch";
+                case "fre": case "fra": case "fr": return "Französisch";
+                case "spa": case "es": return "Spanisch";
+                case "ita": case "it": return "Italienisch";
+                case "rus": case "ru": return "Russisch";
+                case "pol": case "pl": return "Polnisch";
+                case "tur": case "tr": return "Türkisch";
+                case "": case "und": return "-";
+                default: return code;
+            }
+        }
+
+        // MP4-Kompatibilitaet einer Spur (nur Stream Copy, keine Neukodierung).
+        private static bool IstKompatibel(string typ, string codec, bool attachedPic, out string grund)
+        {
+            grund = null;
+            if (typ == "video")
+            {
+                if (attachedPic)
+                {
+                    grund = "Titelbild (Cover) kann MP4 nicht als Cover aufnehmen";
+                    return false;
+                }
+                string[] ok = new string[] { "h264", "hevc", "mpeg4", "av1", "vp9" };
+                if (Array.IndexOf(ok, codec) >= 0) return true;
+                grund = "Videocodec '" + codec + "' passt nicht in MP4";
+                return false;
+            }
+            if (typ == "audio")
+            {
+                string[] ok = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac" };
+                if (Array.IndexOf(ok, codec) >= 0) return true;
+                grund = "Tonspur-Codec '" + codec + "' passt nicht in MP4 (nur Stream Copy)";
+                return false;
+            }
+            if (typ == "subtitle")
+            {
+                string[] ok = new string[] { "mov_text", "tx3g" };
+                if (Array.IndexOf(ok, codec) >= 0) return true;
+                grund = "Untertitel-Codec '" + codec + "' passt nicht in MP4 (nur mov_text/tx3g)";
+                return false;
+            }
+            if (typ == "attachment")
+            {
+                grund = "Anhang (z. B. Schriftart) kann MP4 nicht aufnehmen";
+                return false;
+            }
+            grund = "Datenstrom ('" + typ + "') kann MP4 nicht aufnehmen";
+            return false;
+        }
+
+        // Liest alle Spuren einer Datei und bewertet sie fuer MP4 (zeilenweises ffprobe-Format).
+        private List<Spur> Analysiere(string datei, out string fehler, out int kapitel)
+        {
+            fehler = null;
+            kapitel = 0;
             string stdout;
-            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(datei), out stdout))
-                return Texte.ProbeFehlt;
+            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout))
+            {
+                fehler = Texte.ProbeFehlt;
+                return null;
+            }
 
-            string[] videoOk = new string[] { "h264", "hevc", "mpeg4", "av1", "vp9" };
-            string[] audioOk = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac" };
-            string[] typen = new string[] { "video", "audio", "subtitle", "data", "attachment" };
-
-            bool hatVideo = false;
+            List<Spur> spuren = new List<Spur>();
+            Dictionary<string, int> zaehler = new Dictionary<string, int>();
             foreach (string roh in stdout.Split('\n'))
             {
-                string line = roh.Trim();
-                if (line.Length == 0) continue;
-                string[] t = line.Split(',');
-                if (t.Length < 2) continue;
+                string zeile = roh.Trim();
+                if (zeile.Length == 0) continue;
 
-                string a = t[0].Trim();
-                string b = t[1].Trim();
-                string typ, codec;
-                if (Array.IndexOf(typen, a) >= 0) { typ = a; codec = b; }
-                else { typ = b; codec = a; }
+                Dictionary<string, string> felder = new Dictionary<string, string>();
+                foreach (string teil in zeile.Split('|'))
+                {
+                    int eq = teil.IndexOf('=');
+                    if (eq <= 0) continue;
+                    felder[teil.Substring(0, eq)] = teil.Substring(eq + 1);
+                }
 
-                if (typ == "video")
-                {
-                    if (!hatVideo)
-                    {
-                        hatVideo = true;
-                        if (Array.IndexOf(videoOk, codec) < 0)
-                            return Texte.VideoPasstNicht(codec);
-                    }
-                    else
-                    {
-                        weitereVideo++;
-                    }
-                }
-                else if (typ == "audio")
-                {
-                    if (Array.IndexOf(audioOk, codec) < 0)
-                        return Texte.TonPasstNicht(codec);
-                }
-                else if (typ == "subtitle")
-                {
-                    untertitel++;
-                }
+                string typ = Feld(felder, "codec_type") ?? "data";
+                string codec = Feld(felder, "codec_name") ?? "-";
+                int nr;
+                zaehler.TryGetValue(typ, out nr);
+                zaehler[typ] = nr + 1;
+
+                bool attached = Feld(felder, "disposition:attached_pic") == "1";
+                bool standard = Feld(felder, "disposition:default") == "1";
+                string grund;
+                Spur s = new Spur();
+                s.Typ = typ;
+                s.TypNr = nr;
+                s.Codec = codec;
+                s.Sprache = SpracheName(Feld(felder, "tag:language"));
+                s.Titel = Feld(felder, "tag:title");
+                s.Standard = standard;
+                s.Kompatibel = IstKompatibel(typ, codec, attached, out grund);
+                s.Grund = grund;
+                s.Ausgewaehlt = s.Kompatibel;
+                s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
+                s.Details = Details(typ, felder);
+                spuren.Add(s);
             }
-            if (!hatVideo) return Texte.KeinVideo;
-            return null;
+
+            string kapitelText;
+            if (Probe("-show_entries chapter=id -of csv=p=0 " + Helfer.Q(datei), out kapitelText))
+                foreach (string zeile in kapitelText.Split('\n'))
+                    if (zeile.Trim().Length > 0) kapitel++;
+
+            bool hatVideo = false;
+            foreach (Spur s in spuren) if (s.Typ == "video" && s.Kompatibel) { hatVideo = true; break; }
+            if (!hatVideo)
+            {
+                fehler = Texte.KeinVideo;
+                return null;
+            }
+            return spuren;
+        }
+
+        private static string Feld(Dictionary<string, string> d, string name)
+        {
+            string v;
+            return d.TryGetValue(name, out v) ? v : null;
+        }
+        private static string Details(string typ, Dictionary<string, string> f)
+        {
+            if (typ == "video")
+            {
+                string w = Feld(f, "width"), h = Feld(f, "height"), r = Feld(f, "r_frame_rate");
+                string s = "";
+                if (!string.IsNullOrEmpty(w) && w != "0" && !string.IsNullOrEmpty(h) && h != "0")
+                    s = w + "×" + h;
+                double fps = 0;
+                if (!string.IsNullOrEmpty(r))
+                {
+                    string[] t = r.Split('/');
+                    double a, b;
+                    if (t.Length == 2
+                        && double.TryParse(t[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a)
+                        && double.TryParse(t[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b)
+                        && b > 0)
+                        fps = a / b;
+                }
+                if (fps > 0) s += (s.Length > 0 ? ", " : "") + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps";
+                return s;
+            }
+            if (typ == "audio")
+            {
+                List<string> teile = new List<string>();
+                string lay = Feld(f, "channel_layout"), ch = Feld(f, "channels"), br = Feld(f, "bit_rate");
+                if (!string.IsNullOrEmpty(lay)) teile.Add(lay);
+                else if (!string.IsNullOrEmpty(ch)) teile.Add(ch + " Kanäle");
+                long bits;
+                if (!string.IsNullOrEmpty(br) && long.TryParse(br, out bits) && bits > 0)
+                    teile.Add((bits / 1000) + " kbit/s");
+                return string.Join(", ", teile.ToArray());
+            }
+            return "";
+        }
+
+        private static string Bezeichnung(string typ, int nr, string titel)
+        {
+            string basis;
+            if (typ == "video") basis = "Video";
+            else if (typ == "audio") basis = "Audio";
+            else if (typ == "subtitle") basis = "Untertitel";
+            else if (typ == "attachment") basis = "Anhang";
+            else basis = "Daten";
+            string s = basis + " " + (nr + 1);
+            if (!string.IsNullOrEmpty(titel)) s += " (" + titel + ")";
+            return s;
+        }
+
+        // Mapping fuer ffmpeg: nur die ausgewaehlten Spuren (Kurzform v/a/s).
+        private static string Mapping(Job j)
+        {
+            StringBuilder b = new StringBuilder();
+            foreach (Spur s in j.Spuren)
+                if (s.Ausgewaehlt) b.Append(" -map 0:" + TypKurz(s.Typ) + ":" + s.TypNr);
+            return b.ToString();
+        }
+
+        private static string TypKurz(string typ)
+        {
+            if (typ == "video") return "v";
+            if (typ == "audio") return "a";
+            if (typ == "subtitle") return "s";
+            return typ;
+        }
+
+        // Standardspur-Kennzeichnung der Quelle auf die Ausgabespuren uebertragen.
+        private static string Dispositionen(Job j)
+        {
+            StringBuilder b = new StringBuilder();
+            Dictionary<string, int> nr = new Dictionary<string, int>();
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt) continue;
+                int i;
+                nr.TryGetValue(s.Typ, out i);
+                nr[s.Typ] = i + 1;
+                b.Append(" -disposition:" + TypKurz(s.Typ) + ":" + i + " " + (s.Standard ? "default" : "0"));
+            }
+            return b.ToString();
         }
 
         private bool DauerErmitteln(string datei, out double dauer)
@@ -1305,31 +1622,105 @@ namespace Mkv2Mp4
             return dauer > 0;
         }
 
-        private string PruefePakete(string quelle, string ziel)
+        // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Videopakete je Videospur.
+        private string PruefePakete(Job j)
         {
-            long p1, p2; double d1, d2;
-            if (!Pakete(quelle, out p1, out d1)) return Texte.QuellePruefung;
-            if (!Pakete(ziel, out p2, out d2)) return Texte.ZielPruefung;
-            if (p1 != p2) return Texte.PaketeWeichen(p1, p2);
+            double d1, d2;
+            if (!DauerErmitteln(j.Quelle, out d1)) return Texte.QuellePruefung;
+            if (!DauerErmitteln(j.Ziel, out d2)) return Texte.ZielPruefung;
             if (Math.Abs(d1 - d2) > 0.5) return Texte.DauerWeicht(d1, d2);
+
+            string stdout;
+            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Quelle), out stdout))
+                return Texte.QuellePruefung;
+            string stdoutZiel;
+            if (!Probe("-show_entries stream=codec_type,codec_name -of csv=p=0 " + Helfer.Q(j.Ziel), out stdoutZiel))
+                return Texte.ZielPruefung;
+
+            List<string> erwartet = new List<string>();
+            foreach (Spur s in j.Spuren) if (s.Ausgewaehlt) erwartet.Add(s.Codec);
+            List<string> vorhanden = new List<string>();
+            foreach (string zeile in stdoutZiel.Split('\n'))
+            {
+                string z = zeile.Trim();
+                if (z.Length == 0) continue;
+                string[] t = z.Split(',');
+                if (t.Length < 2) continue;
+                string typ = t[1].Trim();     // ffprobe: Codec zuerst, Typ danach
+                if (typ != "video" && typ != "audio" && typ != "subtitle") continue;
+                vorhanden.Add(t[0].Trim());
+            }
+            if (erwartet.Count != vorhanden.Count)
+                return Texte.SpurzahlWeicht(erwartet.Count, vorhanden.Count);
+            for (int i = 0; i < erwartet.Count; i++)
+                if (erwartet[i] != vorhanden[i]) return Texte.SpurWeicht(erwartet[i], vorhanden[i]);
+
+            int videoNr = 0;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt || s.Typ != "video") continue;
+                long p1, p2;
+                if (!Pakete(j.Quelle, s.TypNr, out p1)) return Texte.QuellePruefung;
+                if (!Pakete(j.Ziel, videoNr, out p2)) return Texte.ZielPruefung;
+                if (p1 != p2) return Texte.PaketeWeichen(p1, p2);
+                videoNr++;
+            }
             return null;
         }
 
-        private bool Pakete(string datei, out long pakete, out double dauer)
+        private bool Pakete(string datei, int videoIndex, out long pakete)
         {
-            pakete = 0; dauer = 0;
+            pakete = 0;
             string stdout;
-            if (!Probe("-select_streams v:0 -count_packets -show_entries stream=nb_read_packets -show_entries format=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+            if (!Probe("-select_streams v:" + videoIndex + " -count_packets -show_entries stream=nb_read_packets -of default=nw=1 " + Helfer.Q(datei), out stdout))
                 return false;
-            Dictionary<string, string> werte = Helfer.Werte(stdout);
             string v;
-            if (werte.TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);
-            if (werte.TryGetValue("duration", out v))
-                double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
+            if (Helfer.Werte(stdout).TryGetValue("nb_read_packets", out v)) long.TryParse(v, out pakete);
             return pakete > 0;
         }
 
+        // Hinweis fuer die Statuszeile: verworfene Spuren gegenueber der Datei.
+        private static string HinweisAuswahl(Job j)
+        {
+            int ut = 0, video = 0;
+            foreach (Spur s in j.Spuren)
+            {
+                if (s.Ausgewaehlt) continue;
+                if (s.Typ == "subtitle") ut++;
+                else if (s.Typ == "video") video++;
+            }
+            return Texte.Verworfen(ut, video);
+        }
         // ------------------------------------------------------------ Steuerung
+
+        // Oeffnet den Spurauswahldialog fuer die markierte Datei (auch wenn alles kompatibel ist).
+        private void SpurenWaehlen()
+        {
+            Job j = _liste.SelectedItem as Job;
+            if (j == null)
+            {
+                SetzeStatus(Texte.KeineDateiGewaehlt, Helfer.Rot);
+                return;
+            }
+            if (j.Spuren == null)
+            {
+                SetzeStatus(Texte.AuswahlNichtBestaetigt, Helfer.Rot);
+                return;
+            }
+            if (SpurauswahlDialog(j))
+            {
+                j.AuswahlBestaetigt = true;
+                StatistikAktualisieren();
+            }
+        }
+
+        // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).
+        private bool SpurauswahlDialog(Job j)
+        {
+            SpurDialog dialog = new SpurDialog(j.Name, j.Spuren, j.Kapitel);
+            dialog.Owner = this;
+            return dialog.ShowDialog() == true && dialog.Bestaetigt;
+        }
 
         private void PauseUmschalten()
         {
@@ -1409,6 +1800,149 @@ namespace Mkv2Mp4
         }
     }
 
+    // Auswahldialog fuer die Spuren einer Datei (nur Stream Copy, keine Neukodierung).
+    internal sealed class SpurDialog : Window
+    {
+        private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='$TITEL$' Width='880' Height='520' MinWidth='720' MinHeight='420'
+        WindowStartupLocation='CenterOwner' FontFamily='Segoe UI' FontSize='12'
+        Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
+  <Window.Resources>
+    $BTNSTYLE$
+  </Window.Resources>
+  <Grid Margin='10'>
+    <Grid.RowDefinitions>
+      <RowDefinition Height='Auto'/>
+      <RowDefinition Height='*'/>
+      <RowDefinition Height='Auto'/>
+      <RowDefinition Height='Auto'/>
+      <RowDefinition Height='Auto'/>
+    </Grid.RowDefinitions>
+    <TextBlock x:Name='LblDatei' Grid.Row='0' FontWeight='Bold' Foreground='#1F2937' Margin='0,0,0,6'/>
+    <ListView x:Name='Liste' Grid.Row='1' BorderBrush='#D8DDE4' BorderThickness='1' Background='White'
+              ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header='$AUSWAHL$' Width='60'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <CheckBox IsChecked='{Binding Ausgewaehlt, Mode=TwoWay}' IsEnabled='{Binding Kompatibel}' HorizontalAlignment='Center'/>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$SPUR$' Width='200'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding Bezeichnung}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$SPRACHE$' Width='100'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding Sprache}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$CODEC$' Width='120'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding Codec}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$DETAILS$' Width='170'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding Details}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$KOMPAT$' Width='300'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding KompatibilitaetText}' Foreground='{Binding ZeilenFarbe}' TextWrapping='Wrap'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+        </GridView>
+      </ListView.View>
+    </ListView>
+    <TextBlock x:Name='LblInfo' Grid.Row='2' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#4B5563'/>
+    <TextBlock x:Name='LblHinweis' Grid.Row='3' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#B91C1C' MaxHeight='95'/>
+    <StackPanel Grid.Row='4' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,8,0,0'>
+      <Button x:Name='BtnAlle' Content='$ALLE$' Style='{StaticResource Btn}' Width='200' Height='28' Margin='0,0,6,0'/>
+      <Button x:Name='BtnOk' Content='$OK$' Style='{StaticResource Btn}' Width='260' Height='28' Margin='0,0,6,0'/>
+      <Button x:Name='BtnAbbr' Content='$ABBR$' Style='{StaticResource Btn}' Width='110' Height='28'/>
+    </StackPanel>
+  </Grid>
+</Window>";
+
+        private readonly List<Spur> _spuren;
+
+        public bool Bestaetigt { get; private set; }
+
+        public SpurDialog(string datei, List<Spur> spuren, int kapitel)
+        {
+            _spuren = spuren;
+
+            string xaml = Xaml
+                .Replace("$TITEL$", Texte.SpurenTitel)
+                .Replace("$AUSWAHL$", Texte.SpalteAuswahl)
+                .Replace("$SPUR$", Texte.SpalteSpur)
+                .Replace("$SPRACHE$", Texte.SpalteSprache)
+                .Replace("$CODEC$", Texte.SpalteCodec)
+                .Replace("$DETAILS$", Texte.SpalteDetails)
+                .Replace("$KOMPAT$", Texte.SpalteKompatibel)
+                .Replace("$ALLE$", Texte.AlleKompatiblen)
+                .Replace("$OK$", Texte.Fortfahren)
+                .Replace("$ABBR$", Texte.Abbrechen)
+                .Replace("$BTNSTYLE$", XamlStil.Btn);
+
+            Window w = (Window)XamlReader.Parse(xaml);
+            Helfer.UebernehmeFenster(this, w);
+
+
+            ((TextBlock)w.FindName("LblDatei")).Text = datei;
+            ListView liste = (ListView)w.FindName("Liste");
+            liste.ItemsSource = _spuren;
+
+            StringBuilder hinweis = new StringBuilder();
+            foreach (Spur s in spuren)
+                if (!s.Kompatibel) hinweis.AppendLine(s.Bezeichnung + ": " + s.Grund);
+            if (kapitel > 0) hinweis.AppendLine(Texte.KapitelHinweis(kapitel));
+            ((TextBlock)w.FindName("LblHinweis")).Text = hinweis.ToString();
+
+            int videos = 0;
+            foreach (Spur s in spuren) if (s.Typ == "video") videos++;
+            ((TextBlock)w.FindName("LblInfo")).Text = videos > 1 ? Texte.SpurenGeltenFuerDatei : "";
+
+            ((Button)w.FindName("BtnAlle")).Click += delegate
+            {
+                foreach (Spur s in _spuren) if (s.Kompatibel) s.Ausgewaehlt = true;
+            };
+            ((Button)w.FindName("BtnOk")).Click += delegate { Fortfahren(); };
+            ((Button)w.FindName("BtnAbbr")).Click += delegate { Bestaetigt = false; Close(); };
+        }
+
+        private void Fortfahren()
+        {
+            bool hatVideo = false;
+            List<string> entfaellt = new List<string>();
+            foreach (Spur s in _spuren)
+            {
+                if (s.Typ == "video" && s.Ausgewaehlt) hatVideo = true;
+                if (!s.Ausgewaehlt)
+                    entfaellt.Add(s.Bezeichnung + " (" + (s.Kompatibel ? Texte.Abgewaehlt : s.Grund) + ")");
+            }
+            if (!hatVideo)
+            {
+                MessageBox.Show(Texte.MindestensEinVideo, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (entfaellt.Count > 0)
+            {
+                MessageBoxResult antwort = MessageBox.Show(
+                    Texte.EntfaelltFrage(string.Join("\n", entfaellt.ToArray())), Title,
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (antwort != MessageBoxResult.Yes) return;
+            }
+            Bestaetigt = true;
+            Close();
+        }
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -1417,6 +1951,7 @@ namespace Mkv2Mp4
             string quelle = null, ziel = null;
             bool autostart = false;
             bool? ueberschreiben = null;
+            bool alleSpuren = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "-autostart", StringComparison.OrdinalIgnoreCase)) autostart = true;
@@ -1424,6 +1959,7 @@ namespace Mkv2Mp4
                 else if (string.Equals(args[i], "-ziel", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ziel = args[++i];
                 else if (string.Equals(args[i], "-ueberschreiben", StringComparison.OrdinalIgnoreCase)) ueberschreiben = true;
                 else if (string.Equals(args[i], "-behalten", StringComparison.OrdinalIgnoreCase)) ueberschreiben = false;
+                else if (string.Equals(args[i], "-alle", StringComparison.OrdinalIgnoreCase)) alleSpuren = true;
                 else if (string.Equals(args[i], "-sprache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) Texte.Setze(args[++i]);
             }
 
@@ -1433,7 +1969,7 @@ namespace Mkv2Mp4
                 System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
                 Application app = new Application();
-                app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben));
+                app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben, alleSpuren));
             }
             catch (Exception ex)
             {
