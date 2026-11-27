@@ -849,6 +849,17 @@ namespace Mkv2Mp4
 
         // ------------------------------------------------------------ Lauf
 
+        private enum LaufZustand { Bereit, Laeuft, Pausiert }
+
+        // Knopfzustand der Steuerleiste an genau einer Stelle setzen.
+        private void Knoepfe(LaufZustand zustand)
+        {
+            _btnStart.IsEnabled = zustand == LaufZustand.Bereit;
+            _btnPause.IsEnabled = zustand != LaufZustand.Bereit;
+            _btnAbbruch.IsEnabled = zustand != LaufZustand.Bereit;
+            _btnPause.Content = zustand == LaufZustand.Pausiert ? Texte.Fortsetzen : Texte.Pause;
+        }
+
         private void Starten()
         {
             if (_laeuft || _jobs.Count == 0) return;
@@ -888,10 +899,7 @@ namespace Mkv2Mp4
             _laeuft = true;
             _abbrechen = false;
             _pausiert = false;
-            _btnStart.IsEnabled = false;
-            _btnPause.IsEnabled = true;
-            _btnAbbruch.IsEnabled = true;
-            _btnPause.Content = Texte.Pause;
+            Knoepfe(LaufZustand.Laeuft);
             _stRechts.Text = Texte.Laeuft;
             _stRechts.Foreground = Helfer.TextGrau;
 
@@ -1135,7 +1143,7 @@ namespace Mkv2Mp4
         {
             if (!_laeuft) return;
             _pausiert = !_pausiert;
-            _btnPause.Content = _pausiert ? Texte.Fortsetzen : Texte.Pause;
+            Knoepfe(_pausiert ? LaufZustand.Pausiert : LaufZustand.Laeuft);
             _stRechts.Text = _pausiert ? Texte.Pausiert : Texte.Laeuft;
             if (!_pausiert)
             {
@@ -1167,9 +1175,7 @@ namespace Mkv2Mp4
             }
             _warteschlange.Clear();
             _laeuft = false;
-            _btnStart.IsEnabled = true;
-            _btnPause.IsEnabled = false;
-            _btnAbbruch.IsEnabled = false;
+            Knoepfe(LaufZustand.Bereit);
             _stRechts.Text = Texte.AbgebrochenKurz;
             _stRechts.Foreground = Helfer.Rot;
             StatistikAktualisieren();
@@ -1178,10 +1184,7 @@ namespace Mkv2Mp4
         private void Abschluss()
         {
             _laeuft = false;
-            _btnStart.IsEnabled = true;
-            _btnPause.IsEnabled = false;
-            _btnAbbruch.IsEnabled = false;
-            _btnPause.Content = Texte.Pause;
+            Knoepfe(LaufZustand.Bereit);
 
             int fehler = 0, fertig = 0, ut = 0, vid = 0;
             string fehlerName = null, fehlerGrund = null;
