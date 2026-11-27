@@ -732,6 +732,13 @@ namespace Mkv2Mp4
             }
         }
 
+        // Linke Statuszeile: Text und Farbe an genau einer Stelle setzen.
+        private void SetzeStatus(string text, Brush farbe)
+        {
+            _stLinks.Text = text;
+            _stLinks.Foreground = farbe;
+        }
+
         // ------------------------------------------------------------ Einlesen
 
         private void Einlesen(bool mitMeldung)
@@ -741,8 +748,7 @@ namespace Mkv2Mp4
             string quelle = _txtQuelle.Text.Trim();
             if (quelle.Length == 0 || !Directory.Exists(quelle))
             {
-                _stLinks.Text = Texte.QuellordnerFehlt;
-                _stLinks.Foreground = Helfer.Rot;
+                SetzeStatus(Texte.QuellordnerFehlt, Helfer.Rot);
                 return;
             }
 
@@ -758,8 +764,7 @@ namespace Mkv2Mp4
             try { dateien.AddRange(Directory.GetFiles(quelle, "*.mkv", opt)); }
             catch (Exception ex)
             {
-                _stLinks.Text = Texte.EinleseFehler(ex.Message);
-                _stLinks.Foreground = Helfer.Rot;
+                SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                 return;
             }
             dateien.Sort(StringComparer.OrdinalIgnoreCase);
@@ -787,8 +792,8 @@ namespace Mkv2Mp4
 
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _jobs.Count);
             StatistikAktualisieren();
-            _stLinks.Text = _jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count);
-            _stLinks.Foreground = _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau;
+            SetzeStatus(_jobs.Count == 0 ? Texte.KeineMkv : Texte.Eingelesen(_jobs.Count),
+                _jobs.Count == 0 ? Helfer.Grau : Helfer.TextGrau);
             if (mitMeldung) StatusPruefen();
         }
 
@@ -849,16 +854,14 @@ namespace Mkv2Mp4
             if (_laeuft || _jobs.Count == 0) return;
             if (_ffmpeg == null || _ffprobe == null)
             {
-                _stLinks.Text = Texte.FfmpegFehlt;
-                _stLinks.Foreground = Helfer.Rot;
+                SetzeStatus(Texte.FfmpegFehlt, Helfer.Rot);
                 return;
             }
 
             try { Directory.CreateDirectory(_txtZiel.Text.Trim()); }
             catch (Exception ex)
             {
-                _stLinks.Text = Texte.ZielFehlt(ex.Message);
-                _stLinks.Foreground = Helfer.Rot;
+                SetzeStatus(Texte.ZielFehlt(ex.Message), Helfer.Rot);
                 return;
             }
 
@@ -878,8 +881,7 @@ namespace Mkv2Mp4
             }
             if (_warteschlange.Count == 0)
             {
-                _stLinks.Text = Texte.NichtsZuTun;
-                _stLinks.Foreground = Helfer.Grau;
+                SetzeStatus(Texte.NichtsZuTun, Helfer.Grau);
                 return;
             }
 
@@ -967,10 +969,7 @@ namespace Mkv2Mp4
                     j.Slot = 0;
                     j.StatusAuffrischen();
                     if (j.Status == JobStatus.Fertig && j.Hinweis != null && j.Hinweis.Length > 0)
-                    {
-                        _stLinks.Text = j.Name + ": " + j.Hinweis;
-                        _stLinks.Foreground = Helfer.TextGrau;
-                    }
+                        SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
                     StatistikAktualisieren();
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }));
@@ -1202,10 +1201,10 @@ namespace Mkv2Mp4
             }
             _stRechts.Text = Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            _stLinks.Text = Texte.AbschlussLinks(fertig, _jobs.Count, ut, vid);
+            string text = Texte.AbschlussLinks(fertig, _jobs.Count, ut, vid);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
-                _stLinks.Text += Texte.FehlerDetail(fehlerName, fehlerGrund);
-            _stLinks.Foreground = fehler > 0 ? Helfer.Rot : Helfer.TextGrau;
+                text += Texte.FehlerDetail(fehlerName, fehlerGrund);
+            SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
             StatistikAktualisieren();
         }
 
@@ -1213,8 +1212,7 @@ namespace Mkv2Mp4
         {
             string ziel = _txtZiel.Text.Trim();
             bool da = ziel.Length > 0 && Directory.Exists(ziel);
-            _stLinks.Text = da ? Texte.Verbunden(ziel) : Texte.ZielFehlt(ziel);
-            _stLinks.Foreground = da ? Helfer.TextGrau : Helfer.Rot;
+            SetzeStatus(da ? Texte.Verbunden(ziel) : Texte.ZielFehlt(ziel), da ? Helfer.TextGrau : Helfer.Rot);
             _stRechts.Text = _laeuft ? Texte.Laeuft : Texte.Bereit;
         }
 
