@@ -236,7 +236,7 @@ namespace Mkv2Mp4
 
         public string ProzentText
         {
-            get { return _prozent + " %"; }
+            get { return Helfer.Prozent(_prozent); }
         }
 
         public string StatusText
@@ -311,6 +311,19 @@ namespace Mkv2Mp4
         public static string Q(string s)
         {
             return "\"" + s.Replace("\"", "\\\"") + "\"";
+        }
+
+        // Begrenzt einen Wert auf 0..max.
+        public static int Klemme(int wert, int max)
+        {
+            if (wert < 0) return 0;
+            if (wert > max) return max;
+            return wert;
+        }
+
+        public static string Prozent(int wert)
+        {
+            return wert + " %";
         }
 
         // Zerlegt ffprobe-Ausgaben der Form "schluessel=wert" (ein Paar je Zeile).
@@ -861,10 +874,9 @@ namespace Mkv2Mp4
             _lblFehler.Visibility = z.Fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             int p = _jobs.Count == 0 ? 0 : (int)Math.Round((double)z.ProzentSumme / _jobs.Count);
-            if (p < 0) p = 0;
-            if (p > 100) p = 100;
+            p = Helfer.Klemme(p, 100);
             _barGesamt.Value = p;
-            _lblProzent.Text = p + " %";
+            _lblProzent.Text = Helfer.Prozent(p);
         }
 
         private int ParallelAnzahl()
@@ -1047,8 +1059,7 @@ namespace Mkv2Mp4
                         {
                             int pz = 0;
                             if (j.Dauer > 0.1) pz = (int)Math.Round(us / (j.Dauer * 1000000.0) * 100.0);
-                            if (pz > 99) pz = 99;
-                            if (pz < 0) pz = 0;
+                            pz = Helfer.Klemme(pz, 99);
                             if (pz != j.Prozent)
                             {
                                 Job zeile = j;
