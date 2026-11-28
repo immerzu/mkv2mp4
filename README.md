@@ -24,8 +24,9 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach und können auch
   **während eines Laufs** über „Durchsuchen" oder Drag & Drop ergänzt werden.
-- Neben dem Gesamtfortschritt stehen „Restzeit: ca. mm:ss" und „Geschwindigkeit: xx MB/s" (aus den
-  tatsächlich bearbeiteten Dateibytes, geglättet; bei zu wenig Messdaten „wird ermittelt …").
+- Neben dem Gesamtfortschritt stehen „Restzeit: ca. mm:ss" und „Geschwindigkeit: xx MB/s" – die
+  Rate wird aus den von ffmpeg/ffprobe tatsächlich geschriebenen und gelesenen Bytes gemessen und
+  geglättet; bei zu wenig Messdaten „wird ermittelt …", bei Pause „pausiert".
 - Rechtsklick auf eine Zeile: „Dateiinformationen" (MKV oder vorhandene MP4) und „Im Explorer
   anzeigen" (Datei markiert, auch auf Netzlaufwerken/UNC); Doppelklick öffnet die Informationen.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
@@ -156,8 +157,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   folder. Links (junctions/symlinks) are not followed.
 - 1 to 3 parallel conversions; further files start automatically and can be added **during a run**
   via "Browse" or drag and drop.
-- Next to the overall progress: "Remaining: approx. mm:ss" and "Speed: xx MB/s" (from the bytes
-  actually processed, smoothed; "estimating …" until enough data).
+- Next to the overall progress: "Remaining: approx. mm:ss" and "Speed: xx MB/s" – measured from
+  the bytes ffmpeg/ffprobe actually wrote and read, smoothed; "estimating …" until enough data,
+  "paused" while paused.
 - Right-click a row: "File information" (MKV or existing MP4) and "Show in Explorer" (file selected,
   also on network/UNC); double-click opens the information.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.

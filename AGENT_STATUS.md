@@ -428,6 +428,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `C9962D33F332000D4643541CCA48E445A174C07AB5ADA30C7BB6CE25765942D1`); lokaler Commit,
   nicht gepusht.
 
+### v3.30 — QS der sechs Erweiterungen: gemessener Durchsatz, Restzeit, Menü (FIX-022)
+
+- **Geschwindigkeit korrigiert:** nicht mehr aus Fortschritt × Dateigröße geschätzt, sondern aus
+  den tatsächlich geschriebenen Bytes (ffmpeg `total_size`) und gelesenen Bytes (ffprobe `pos`)
+  via `Interlocked`; Rate EWMA 0,85/0,15, Anzeige nur bei echten Messwerten.
+- **Restzeit:** Arbeitsumfang je Datei = 4 × Größe (Remux lesen+schreiben, Quellscan, Zielscan),
+  Fortschritt bildet die Phasen ab; Restzeit zusätzlich geglättet (0,7/0,3), „pausiert" bei Pause,
+  leer nach Abbruch/Abschluss.
+- **Kontextmenü:** Handler auf `PreviewMouseDown` (Rechtsklick) umgestellt, Menü per Dispatcher
+  geöffnet; Doppelklick öffnet die Infos. Automatisierter Rechtsklick öffnet das Menü in dieser
+  Umgebung weiterhin nicht (Fokus-/Maus-Simulation) – praktische Prüfung offen.
+- **QS-Belege:** 4 Dateien während des Laufs (4/4), Duplikat während Pause abgelehnt, Fortsetzung
+  2/3, Abbruch 0/0 mit erhaltener fertiger MP4; nachträglich hinzugefügte Datei mit vorhandener
+  MP4 bleibt „Vorhanden", Datei unverändert; Negativtest „Dauer weicht ab: 2,021 → 6", MP4
+  gelöscht; SMB 1,99 GB: 9–12 MB/s, Restzeit 11–13 min bei 9 %, Anzeige „wird ermittelt …" bis 3 %.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.30.0.0, `1Ausgabe\mkv2mp4_v3.30.exe` (696.320 B, SHA-256
+  `F931B7AD9273CF669B25438B7F64552807B0B984C2E0B97E2C279C039E8E6F21`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

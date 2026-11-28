@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -220,6 +221,7 @@ namespace Mkv2Mp4
             return De ? "Restzeit: ca. " + zeit : "Remaining: approx. " + zeit;
         }
         public static string RestzeitErmitteln { get { return W("Restzeit: wird ermittelt …", "Remaining: estimating …"); } }
+        public static string RestzeitPausiert { get { return W("Restzeit: pausiert", "Remaining: paused"); } }
         public static string Tempo(double bytesProSek)
         {
             return De ? "Geschwindigkeit: " + Helfer.Groesse((long)bytesProSek) + "/s"
@@ -958,8 +960,9 @@ $BTNSTYLE$
         private TextBlock _lblRest, _lblTempo;
         private long _fertigBytes;
         private double _rateBytesProSek;
+        private long _messBytes;          // tatsaechlich geschriebene/gelesene Bytes seit dem letzten Messpunkt
+        private double _restSek;
         private DateTime _letzteMessung = DateTime.MinValue;
-        private long _letzteBytes;
         private MenuItem _miInfoMkv, _miInfoMp4, _miExpMkv, _miExpMp4;
         private Canvas _tickerFlaeche;
         private TranslateTransform _tickerTransform;
@@ -1100,7 +1103,7 @@ $BTNSTYLE$
             menue.Items.Add(_miExpMp4);
             _liste.ContextMenu = menue;
             _liste.ContextMenuOpening += ListeKontextmenue;
-            _liste.PreviewMouseRightButtonUp += ListeRechtsklick;
+            _liste.PreviewMouseDown += ListeRechtsklick;
             _liste.MouseDoubleClick += delegate { Job j = _liste.SelectedItem as Job; if (j != null) DateiInfoZeigen(j, false); };
 
             _btnQuelle.Click += delegate { DateienWaehlen(); };
@@ -1760,7 +1763,8 @@ $BTNSTYLE$
         }
 
         // Restzeit und Verarbeitungsgeschwindigkeit aus den tatsaechlich bearbeiteten
-        // Dateibytes und den Messintervallen; stark geglaettet, keine Scheingenauigkeit.
+        // Restzeit und Geschwindigkeit aus den tatsaechlich von ffmpeg/ffprobe geschriebenen und
+        // gelesenen Bytes (nicht aus Fortschrittsschaetzungen). Geglaettet, keine Scheingenauigkeit.
         private void RestzeitAktualisieren(int prozent)
         {
             if (_lblRest == null) return;
@@ -1770,31 +1774,27 @@ $BTNSTYLE$
                 _lblTempo.Text = "";
                 _rateBytesProSek = 0;
                 _letzteMessung = DateTime.MinValue;
+                Interlocked.Exchange(ref _messBytes, 0);
                 return;
             }
 
-            long bytes = _fertigBytes;
-            foreach (Job j in _jobs) bytes += (long)(j.Groesse * (j.Prozent / 100.0));
             DateTime jetzt = DateTime.UtcNow;
-
-            if (_letzteMessung != DateTime.MinValue)
+            if (_letzteMessung == DateTime.MinValue) _letzteMessung = jetzt;
+            double dt = (jetzt - _letzteMessung).TotalSeconds;
+            if (dt >= 0.5)
             {
-                double dt = (jetzt - _letzteMessung).TotalSeconds;
-                if (dt >= 0.5)
-                {
-                    double momentan = (bytes - _letzteBytes) / dt;
-                    if (momentan < 0) momentan = 0;
-                    _rateBytesProSek = _rateBytesProSek <= 0 ? momentan : 0.75 * _rateBytesProSek + 0.25 * momentan;
-                    _letzteBytes = bytes;
-                    _letzteMessung = jetzt;
-                }
-            }
-            else
-            {
-                _letzteBytes = bytes;
+                long gemessen = Interlocked.Exchange(ref _messBytes, 0);
+                double momentan = gemessen / dt;
+                _rateBytesProSek = _rateBytesProSek <= 0 ? momentan : 0.85 * _rateBytesProSek + 0.15 * momentan;
                 _letzteMessung = jetzt;
             }
 
+            if (_pausiert)
+            {
+                _lblRest.Text = Texte.RestzeitPausiert;
+                _lblTempo.Text = "";
+                return;
+            }
             if (_rateBytesProSek < 1 || prozent < 3)
             {
                 _lblRest.Text = Texte.RestzeitErmitteln;
@@ -1802,9 +1802,17 @@ $BTNSTYLE$
                 return;
             }
 
-            long offen = _bytesGesamt - bytes;
-            if (offen < 0) offen = 0;
-            int sekunden = (int)Math.Round(offen / _rateBytesProSek);
+            // Arbeitsumfang je Datei: Remux (lesen + schreiben) + Quellpruefung + Zielpruefung
+            // = viermal die Dateigroesse; der Fortschritt bildet diese Phasen bereits ab.
+            double offen = 0;
+            foreach (Job j in _jobs)
+            {
+                if (j.Status == JobStatus.Vorhanden) continue;
+                offen += j.Groesse * 4.0 * (1.0 - j.Prozent / 100.0);
+            }
+            double rest = offen / _rateBytesProSek;
+            _restSek = _restSek <= 0 ? rest : 0.7 * _restSek + 0.3 * rest;
+            int sekunden = (int)Math.Round(_restSek);
             _lblRest.Text = Texte.Restzeit(sekunden);
             _lblTempo.Text = Texte.Tempo(_rateBytesProSek);
         }
@@ -1923,6 +1931,7 @@ $BTNSTYLE$
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
             _fertigBytes = 0;
             _rateBytesProSek = 0;
+            _restSek = 0;
             _letzteMessung = DateTime.MinValue;
             Protokoll.Schreibe(ProtokollStufe.Info, "Lauf gestartet: " + _warteschlange.Count
                 + " Datei(en), " + ParallelAnzahl() + " parallel"
@@ -2276,6 +2285,7 @@ $BTNSTYLE$
             Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
             string line;
             double anteilZeit = 0, anteilGroesse = 0;
+            long letzterTotalSize = 0;
             while ((line = p.StandardOutput.ReadLine()) != null)
             {
                 if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
@@ -2289,6 +2299,13 @@ $BTNSTYLE$
                 }
                 else if (line.StartsWith("total_size="))
                 {
+                    // Tatsaechlich geschriebene Bytes (ffmpeg -progress) fuer die Durchsatzmessung.
+                    long geschrieben = (long)wert;
+                    if (geschrieben > letzterTotalSize)
+                    {
+                        Interlocked.Add(ref _messBytes, geschrieben - letzterTotalSize);
+                        letzterTotalSize = geschrieben;
+                    }
                     if (quellGroesse > 0) anteilGroesse = wert / quellGroesse;
                 }
                 else continue;
@@ -2734,7 +2751,11 @@ $BTNSTYLE$
                     long n;
                     pakete.TryGetValue(idx, out n);
                     pakete[idx] = n + 1;
-                    if (pos > maxPos) maxPos = pos;
+                    if (pos > maxPos)
+                    {
+                        Interlocked.Add(ref _messBytes, pos - maxPos);
+                        maxPos = pos;
+                    }
 
                     DateTime jetzt = DateTime.UtcNow;
                     if ((jetzt - letzteMeldung).TotalMilliseconds >= 250)
@@ -2880,6 +2901,7 @@ $BTNSTYLE$
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
             _fertigBytes = 0;
             _rateBytesProSek = 0;
+            _restSek = 0;
             _letzteMessung = DateTime.MinValue;
             _stRechts.Text = Texte.AbbruchLaeuft;
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
@@ -2975,6 +2997,7 @@ $BTNSTYLE$
         // Rechtsklick: Zeile waehlen und das Menue selbst oeffnen.
         private void ListeRechtsklick(object sender, MouseButtonEventArgs e)
         {
+            if (e.ChangedButton != MouseButton.Right) return;
             Job j = _liste.SelectedItem as Job;
             if (j == null)
             {
@@ -2987,7 +3010,9 @@ $BTNSTYLE$
             if (_liste.ContextMenu == null) _liste.ContextMenu = new ContextMenu();
             ContextMenu m = _liste.ContextMenu;
             m.PlacementTarget = _liste;
-            m.IsOpen = true;
+            // Nach dem Mausereignis oeffnen, sonst schliesst WPF das Menue sofort wieder.
+            Dispatcher.BeginInvoke(new Action(delegate { m.IsOpen = true; }),
+                System.Windows.Threading.DispatcherPriority.Input);
             e.Handled = true;
         }
         private void ListeKontextmenue(object sender, ContextMenuEventArgs e)
