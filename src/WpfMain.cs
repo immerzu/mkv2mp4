@@ -1309,21 +1309,30 @@ $BTNSTYLE$
             }
 
             StringBuilder s = new StringBuilder();
-            int inkompatibel = 0, abgewaehlt = 0;
+            int wirklichInkompatibel = 0, abgewaehlt = 0;
+            List<string> datenspuren = new List<string>();
             foreach (Spur sp in j.Spuren)
             {
                 if (s.Length > 0) s.Append("; ");
                 s.Append(sp.Bezeichnung).Append(' ').Append(sp.Codec);
                 if (sp.Sprache != "-") s.Append('/').Append(sp.Sprache);
-                if (!sp.Kompatibel) { s.Append(" [inkompatibel]"); inkompatibel++; }
+                // Datenspuren (timed_id3, bin_data, SCTE-35 ...) tragen keinen Wiedergabeinhalt:
+                // das ist ein Hinweis, keine Warnung.
+                if (!sp.Kompatibel && sp.Ignorierbar) { s.Append(" [Datenspur]"); datenspuren.Add(sp.Codec); }
+                else if (!sp.Kompatibel) { s.Append(" [inkompatibel]"); wirklichInkompatibel++; }
                 else if (!sp.Ausgewaehlt) { s.Append(" [abgewaehlt]"); abgewaehlt++; }
             }
             Protokoll.Schreibe(ProtokollStufe.Info, "Spuren: " + j.Name + ": " + s);
-            if (inkompatibel > 0 || abgewaehlt > 0)
-                Protokoll.Schreibe(ProtokollStufe.Warnung, "Nicht uebernommen: " + j.Name + ": "
-                    + (inkompatibel > 0 ? inkompatibel + " inkompatible" : "")
-                    + (inkompatibel > 0 && abgewaehlt > 0 ? ", " : "")
-                    + (abgewaehlt > 0 ? abgewaehlt + " abgewaehlte" : "") + " Spur(en)");
+            if (datenspuren.Count > 0)
+                Protokoll.Schreibe(ProtokollStufe.Info, "Hinweis: " + j.Name + ": " + datenspuren.Count
+                    + " Datenspur(en) (" + string.Join(", ", datenspuren.ToArray())
+                    + ") entfallen - ohne Wiedergabeinhalt, Bild und Ton bleiben unveraendert.");
+            if (wirklichInkompatibel > 0 || abgewaehlt > 0)
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Spurauswahl: " + j.Name + ": "
+                    + (wirklichInkompatibel > 0 ? wirklichInkompatibel + " Spur(en) nicht MP4-faehig" : "")
+                    + (wirklichInkompatibel > 0 && abgewaehlt > 0 ? ", " : "")
+                    + (abgewaehlt > 0 ? abgewaehlt + " abgewaehlt" : "")
+                    + " - bitte Spurauswahl pruefen.");
         }
 
         private static string Relativ(string basis, string pfad)

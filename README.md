@@ -1,4 +1,4 @@
-# mkv2mp4
+﻿# mkv2mp4
 
 Packt MKV-Dateien verlustfrei in MP4 um (Remux, **keine** Neukodierung) — gedacht gegen
 Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-encoding).
@@ -29,7 +29,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   Nach Abschluss eines Laufs wird das Protokoll automatisch als `mkv2mp4_<Datum>_<Zeit>.log`
   **neben die EXE** geschrieben (Abschlusszeit); höchstens 20 Dateien, je 5 MB mit
   Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im Fenster und weist
-  darauf hin. Keine Telemetrie, keine Daten außerhalb des Programmordners.
+  darauf hin. Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
+  Warnung. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
 - Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
@@ -146,6 +147,7 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   "Save …", "Close". New entries appear live. When a run finishes, the log is written automatically
   as `mkv2mp4_<date>_<time>.log` **next to the EXE** (finish time); at most 20 files, 5 MB each with
   a continuation file. If the folder is not writable, the log stays in the window and says so.
+  Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.

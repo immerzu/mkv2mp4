@@ -325,6 +325,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `91263DD4D7046C35FB9F212035B6B3C3AC98AC0B3C121F16193246E4724FB57B`); lokaler Commit,
   nicht gepusht.
 
+### v3.25 — Protokoll: Datenspuren sind ein Hinweis, keine Warnung
+
+- Ursache: „Nicht uebernommen" (Warnung) erschien auch für Datenspuren wie `timed_id3`, die keinen
+  Wiedergabeinhalt tragen — wirkte wie ein Fehler.
+- Spurzeile markiert solche Spuren jetzt als `[Datenspur]`; die Folgezeile ist eine **Info**:
+  „Hinweis: … N Datenspur(en) (timed_id3) entfallen - ohne Wiedergabeinhalt, Bild und Ton bleiben
+  unveraendert."
+- Nur echte Inkompatibilität/Abwahl bleibt Warnung: „Spurauswahl: … N Spur(en) nicht MP4-faehig
+  - bitte Spurauswahl pruefen."
+- Belege: Originaldatei `S02E10` (timed_id3) → Info-Hinweis, keine Warnung; `inkompat.mkv` (mp2)
+  → Warnung „Spurauswahl"; Release-EXE 3.25 geprüft.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.25.0.0, `1Ausgabe\mkv2mp4_v3.25.exe` (673.792 B, SHA-256
+  `7E9F2ADD9A21E32AF76CB55B7C4D6AD381FDBEB33AD4804C1DA67233DC3DA294`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
