@@ -399,6 +399,35 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `C8DE84A94339C0B13723961197DD3057F5DD889E45F7FB6811C973A846C8E2CE`); lokaler Commit,
   nicht gepusht.
 
+### v3.29 — Dateien während des Laufs, Restzeit/Tempo, Kontextmenü, Untertitel separat (FEATURE-021)
+
+- **Paket 1:** `DateienHinzufuegen` nimmt auch während eines Laufs Dateien/Ordner an (Duplikatprüfung
+  gegen `_alleJobs`, also auch fertige/ausgeblendete), hängt sie in die Warteschlange, erhöht
+  `_anzahlGesamt`; Pause hält sie zurück, Abbruch setzt sie mit zurück. `OnDrop`/`Dateidialog` ohne
+  Lauf-Sperre.
+- **Paket 2/6:** `RestzeitAktualisieren` (1764) berechnet Bytes aus Dateigröße × Fortschritt
+  (inkl. Prüfphase), glättet die Rate (EWMA 0,75/0,25, Messfenster ≥ 0,5 s) und zeigt „Restzeit:
+  ca. mm:ss" sowie „Geschwindigkeit: xx MB/s"; unter 3 % bzw. ohne Messung „wird ermittelt …".
+- **Paket 3/4:** Kontextmenü (`ListeKontextmenue` 2993, `ListeRechtsklick` 2976) mit
+  „Dateiinformationen (MKV/MP4)" und „Im Explorer anzeigen (MKV/MP4)"; `DateiInfoZeigen` (3045)
+  nutzt vorhandene Spurendaten, `ImExplorer` (3026) ruft `explorer.exe /select,` (auch UNC);
+  `DateiInfoFenster` (3678). Doppelklick öffnet zusätzlich die Infos.
+- **Paket 5:** Spalte „UT separat" im Spurdialog (`Spur.Extrahieren`, nur Untertitel), Extraktion per
+  `-map 0:s:N -c copy -f srt|ass|sup|vtt` nach `<Basis>.<sprache>.<ext>` neben der MKV, Kollision →
+  `.2`, vorhandene Dateien werden nie überschrieben; `dvd_subtitle` wird als nicht verlustfrei
+  extrahierbar gemeldet. Ergebnis im Hinweis (`UtErgebnis`), Protokoll je Datei.
+- **Tests:** 4 Dateien (3 × 1,99 GB + 1 klein) während des Laufs ergänzt → 4/4, Wartend 1;
+  Restzeit „ca. 00:07"/„485,4 MB/s" bei 39 %, Abbruch → 0/0, keine MP4, keine Rest-Anzeige;
+  Rekursion 3 Dateien in 4 Ebenen/Unterordnern; UT-Extraktion: `film.deu.srt` (subrip),
+  `film.eng.srt`, `film.deu.ass` (ass), zweiter Lauf → `.2`-Dateien, Inhalt korrekt; Info-Fenster
+  mit Größe/Laufzeit/Zeiten/Video/Audio; Explorer-Aufruf geprüft.
+- **README/AGENTS korrigiert:** DTS ist erlaubt (TrueHD nicht), alle kompatiblen Videospuren werden
+  übernommen, Untertitel optional separat; neue Funktionen dokumentiert.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.29.0.0, `1Ausgabe\mkv2mp4_v3.29.exe` (695.808 B, SHA-256
+  `C9962D33F332000D4643541CCA48E445A174C07AB5ADA30C7BB6CE25765942D1`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

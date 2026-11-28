@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -32,11 +33,29 @@ namespace Mkv2Mp4
         public string Codec { get; set; }
         public string Details { get; set; }      // Auflösung/FPS bzw. Kanäle/Bitrate
         public string Sprache { get; set; }      // z. B. "Deutsch"; "-" wenn unbekannt
+        public string SpracheCode { get; set; }  // tag:language (deu, eng ...)
         public string Titel { get; set; }
         public bool Standard { get; set; }
         public bool Kompatibel { get; set; }
         public bool Ignorierbar { get; set; }   // technischer Zusatzstrom (z. B. timed_id3), blockiert nicht
         public string Grund { get; set; }        // bei inkompatibel: konkreter Grund
+        private bool _extrahieren;
+
+        // Untertitel optional als eigene Datei speichern (nur Untertitelspuren).
+        public bool Extrahieren
+        {
+            get { return _extrahieren; }
+            set
+            {
+                if (_extrahieren == value) return;
+                _extrahieren = value;
+                PropertyChangedEventHandler h = PropertyChanged;
+                if (h != null) h(this, new PropertyChangedEventArgs("Extrahieren"));
+            }
+        }
+
+        public bool KannExtrahieren { get { return Typ == "subtitle" && !string.Equals(Codec, "dvd_subtitle", StringComparison.OrdinalIgnoreCase); } }
+        public Visibility ExtrahierenSichtbar { get { return Typ == "subtitle" ? Visibility.Visible : Visibility.Hidden; } }
 
         public bool Ausgewaehlt
         {
@@ -182,6 +201,31 @@ namespace Mkv2Mp4
         public static string Schliessen { get { return W("Schließen", "Close"); } }
         public static string SpeicherDialog { get { return W("Protokoll speichern", "Save log"); } }
         public static string ZielNebenMkv { get { return W("MP4 wird neben der MKV gespeichert", "MP4 is saved next to the MKV"); } }
+        public static string InfoMkv { get { return W("Dateiinformationen (MKV)", "File information (MKV)"); } }
+        public static string InfoMp4 { get { return W("Dateiinformationen (MP4)", "File information (MP4)"); } }
+        public static string ExpMkv { get { return W("Im Explorer anzeigen (MKV)", "Show in Explorer (MKV)"); } }
+        public static string ExpMp4 { get { return W("Im Explorer anzeigen (MP4)", "Show in Explorer (MP4)"); } }
+        public static string DateiFehlt(string pfad)
+        {
+            return De ? "Datei nicht gefunden:\n" + pfad : "File not found:\n" + pfad;
+        }
+        public static string InfoTitel { get { return W("Dateiinformationen", "File information"); } }
+        public static string InfoKapitel(int n) { return De ? "Kapitel: " + n : "Chapters: " + n; }
+        public static string InfoKeineSpur { get { return W("keine Spurdaten", "no track data"); } }
+        public static string Restzeit(int sekunden)
+        {
+            string zeit = sekunden >= 3600
+                ? (sekunden / 3600) + ":" + ((sekunden / 60) % 60).ToString("00") + ":" + (sekunden % 60).ToString("00")
+                : (sekunden / 60).ToString("00") + ":" + (sekunden % 60).ToString("00");
+            return De ? "Restzeit: ca. " + zeit : "Remaining: approx. " + zeit;
+        }
+        public static string RestzeitErmitteln { get { return W("Restzeit: wird ermittelt …", "Remaining: estimating …"); } }
+        public static string Tempo(double bytesProSek)
+        {
+            return De ? "Geschwindigkeit: " + Helfer.Groesse((long)bytesProSek) + "/s"
+                      : "Speed: " + Helfer.Groesse((long)bytesProSek) + "/s";
+        }
+        public static string TempoErmitteln { get { return ""; } }
         public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs neben der EXE gespeichert.", "Saved next to the EXE when a run finishes."); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
@@ -189,6 +233,14 @@ namespace Mkv2Mp4
         public static string SpalteCodec { get { return W("Codec", "Codec"); } }
         public static string SpalteDetails { get { return W("Details", "Details"); } }
         public static string SpalteKompatibel { get { return W("Kompatibilität", "Compatibility"); } }
+        public static string SpalteUt { get { return W("UT separat", "Sub separate"); } }
+        public static string UtTip { get { return W("Untertitel als eigene Datei neben der MKV speichern", "Save subtitle as separate file next to the MKV"); } }
+        public static string UtErgebnis(int ok, int fehler)
+        {
+            string s = De ? ok + " Untertiteldatei(en) gespeichert" : ok + " subtitle file(s) saved";
+            if (fehler > 0) s += De ? ", " + fehler + " fehlgeschlagen" : ", " + fehler + " failed";
+            return s;
+        }
         public static string AlleKompatiblen { get { return W("Alle kompatiblen auswählen", "Select all compatible"); } }
         public static string Fortfahren { get { return W("Mit ausgewählten Spuren fortfahren", "Continue with selected tracks"); } }
         public static string Abbrechen { get { return W("Abbrechen", "Cancel"); } }
@@ -396,6 +448,7 @@ namespace Mkv2Mp4
         public List<Spur> Spuren { get; set; }
         public bool AuswahlBestaetigt { get; set; }
         public int Kapitel { get; set; }
+        public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
 
         public string GroesseText
         {
@@ -852,14 +905,18 @@ $BTNSTYLE$
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
+        <ColumnDefinition Width='Auto'/>
+        <ColumnDefinition Width='Auto'/>
       </Grid.ColumnDefinitions>
       <TextBlock Text='$GESAMT$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ProgressBar x:Name='BarGesamt' Grid.Column='1' Height='12' VerticalAlignment='Center'
                    Foreground='#3B82F6' Background='#E5E7EB' BorderThickness='0'/>
       <TextBlock x:Name='LblProzent' Grid.Column='2' Text='$P0$' TextAlignment='Right' VerticalAlignment='Center' Foreground='#4B5563'/>
-      <Button x:Name='BtnStart' Grid.Column='3' Content='$START$' Style='{StaticResource Btn}' Margin='8,0,0,0'/>
-      <Button x:Name='BtnPause' Grid.Column='4' Content='$PAUSE$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
-      <Button x:Name='BtnAbbruch' Grid.Column='5' Content='$ABBRUCH$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
+      <TextBlock x:Name='LblRest' Grid.Column='3' Text='' Margin='12,0,0,0' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <TextBlock x:Name='LblTempo' Grid.Column='4' Text='' Margin='12,0,0,0' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <Button x:Name='BtnStart' Grid.Column='5' Content='$START$' Style='{StaticResource Btn}' Margin='8,0,0,0'/>
+      <Button x:Name='BtnPause' Grid.Column='6' Content='$PAUSE$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
+      <Button x:Name='BtnAbbruch' Grid.Column='7' Content='$ABBRUCH$' Style='{StaticResource Btn}' Margin='4,0,0,0' IsEnabled='False'/>
     </Grid>
 
     <Border Grid.Row='8' Margin='0,6,0,0' Background='#EEF1F5' BorderBrush='#D8DDE4' BorderThickness='0,1,0,0' Padding='6,3'>
@@ -898,6 +955,12 @@ $BTNSTYLE$
         private ProgressBar _barGesamt;
         private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu, _btnSpuren;
         private TextBlock _stLinks, _stRechts;
+        private TextBlock _lblRest, _lblTempo;
+        private long _fertigBytes;
+        private double _rateBytesProSek;
+        private DateTime _letzteMessung = DateTime.MinValue;
+        private long _letzteBytes;
+        private MenuItem _miInfoMkv, _miInfoMp4, _miExpMkv, _miExpMp4;
         private Canvas _tickerFlaeche;
         private TranslateTransform _tickerTransform;
         private readonly Queue<TickerZeile> _tickerQueue = new Queue<TickerZeile>();
@@ -928,6 +991,10 @@ $BTNSTYLE$
                 .Replace("$TITEL$", Texte.Titel)
                 .Replace("$APPTITEL$", Texte.Titel)
                 .Replace("$PROTOKOLL$", Texte.Protokoll)
+                .Replace("$INFOMKV$", Texte.InfoMkv)
+                .Replace("$INFOHINT$", Texte.InfoMp4)
+                .Replace("$EXP$", Texte.ExpMkv)
+                .Replace("$EXPHINT$", Texte.ExpMp4)
                 .Replace("$QUELLE$", Texte.Quelle)
                 .Replace("$ZIEL$", Texte.Ziel)
                 .Replace("$DURCH$", Texte.Durchsuchen)
@@ -987,6 +1054,8 @@ $BTNSTYLE$
             _lblFehler = (TextBlock)w.FindName("LblFehler");
             _barGesamt = (ProgressBar)w.FindName("BarGesamt");
             _lblProzent = (TextBlock)w.FindName("LblProzent");
+            _lblRest = (TextBlock)w.FindName("LblRest");
+            _lblTempo = (TextBlock)w.FindName("LblTempo");
             _btnStart = (Button)w.FindName("BtnStart");
             _btnPause = (Button)w.FindName("BtnPause");
             _btnAbbruch = (Button)w.FindName("BtnAbbruch");
@@ -1010,6 +1079,29 @@ $BTNSTYLE$
             }
 
             _liste.ItemsSource = _jobs;
+            // Kontextmenue der Liste: MKV/MP4 je nach Vorhandensein.
+            _miInfoMkv = new MenuItem();
+            _miInfoMkv.Header = Texte.InfoMkv;
+            _miInfoMkv.Click += delegate { Job j = _liste.SelectedItem as Job; if (j != null) DateiInfoZeigen(j, false); };
+            _miInfoMp4 = new MenuItem();
+            _miInfoMp4.Header = Texte.InfoMp4;
+            _miInfoMp4.Click += delegate { Job j = _liste.SelectedItem as Job; if (j != null) DateiInfoZeigen(j, true); };
+            _miExpMkv = new MenuItem();
+            _miExpMkv.Header = Texte.ExpMkv;
+            _miExpMkv.Click += delegate { Job j = _liste.SelectedItem as Job; if (j != null) ImExplorer(j.Quelle); };
+            _miExpMp4 = new MenuItem();
+            _miExpMp4.Header = Texte.ExpMp4;
+            _miExpMp4.Click += delegate { Job j = _liste.SelectedItem as Job; if (j != null) ImExplorer(j.Ziel); };
+            ContextMenu menue = new ContextMenu();
+            menue.Items.Add(_miInfoMkv);
+            menue.Items.Add(_miInfoMp4);
+            menue.Items.Add(new Separator());
+            menue.Items.Add(_miExpMkv);
+            menue.Items.Add(_miExpMp4);
+            _liste.ContextMenu = menue;
+            _liste.ContextMenuOpening += ListeKontextmenue;
+            _liste.PreviewMouseRightButtonUp += ListeRechtsklick;
+            _liste.MouseDoubleClick += delegate { Job j = _liste.SelectedItem as Job; if (j != null) DateiInfoZeigen(j, false); };
 
             _btnQuelle.Click += delegate { DateienWaehlen(); };
             _btnNeu.Click += delegate { Einlesen(true); };
@@ -1050,6 +1142,10 @@ $BTNSTYLE$
                 }
                 if (_startDateien != null && _startDateien.Length > 0)
                     DateienHinzufuegen(_startDateien);
+#if DEBUG_INFO
+                // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
+                if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
+#endif
             };
         }
 
@@ -1167,9 +1263,9 @@ $BTNSTYLE$
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (pfade == null || pfade.Length == 0) return;
-            if (_laeuft) return;
 
             // Jede gedroppte Datei behaelt ihren eigenen Ordner; Ordner werden vollstaendig gelesen.
+            // Waehrend eines Laufs landen neue Dateien in der Warteschlange.
             List<string> dateien = new List<string>();
             List<string> ordner = new List<string>();
             foreach (string p in pfade)
@@ -1249,9 +1345,10 @@ $BTNSTYLE$
         }
 
         // Ergaenzt die Liste um ausgewaehlte Dateien (keine Duplikate, bestehende bleiben).
+        // Waehrend eines Laufs werden neue Dateien direkt in die Warteschlange gehaengt.
         private void DateienHinzufuegen(string[] dateien)
         {
-            if (_laeuft || dateien == null || dateien.Length == 0) return;
+            if (dateien == null || dateien.Length == 0) return;
 
             // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist.
             if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()))
@@ -1264,8 +1361,9 @@ $BTNSTYLE$
             foreach (string f in dateien)
             {
                 if (!string.Equals(Path.GetExtension(f), ".mkv", StringComparison.OrdinalIgnoreCase)) continue;
+                // Auch bereits fertige/ausgeblendete Dateien zaehlen als Duplikat.
                 bool schonDa = false;
-                foreach (Job vorhanden in _jobs)
+                foreach (Job vorhanden in _alleJobs)
                     if (string.Equals(vorhanden.Quelle, f, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
                 if (schonDa) continue;
 
@@ -1276,20 +1374,33 @@ $BTNSTYLE$
                 _bytesGesamt += j.Groesse;
                 ProtokollDatei(j);
                 neu++;
+
+                if (_laeuft)
+                {
+                    // Laufender Auftrag bleibt unberuehrt: neue Datei wartet in der Schlange.
+                    _anzahlGesamt++;
+                    if (j.Status == JobStatus.Vorhanden) continue;
+                    j.Status = JobStatus.Wartet;
+                    j.Prozent = 0;
+                    j.Fehler = null;
+                    j.Hinweis = null;
+                    _warteschlange.Enqueue(j);
+                }
             }
-            _anzahlGesamt = _jobs.Count;
+            if (!_laeuft) _anzahlGesamt = _jobs.Count;
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
             SetzeStatus(neu > 0 ? Texte.Hinzugefuegt(neu) : Texte.NichtsHinzugefuegt,
                 neu > 0 ? Helfer.TextGrau : Helfer.Grau);
             if (neu > 0)
-                Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " in der Liste)");
+                Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
+            if (_laeuft && !_pausiert) StarteNaechsten();
         }
 
         // Windows-Dateiauswahl (Explorer-Stil, Mehrfachauswahl, MKV-Filter).
         private void DateienWaehlen()
         {
-            if (_laeuft) return;
+            // Waehrend eines Laufs werden neue Dateien nur ergaenzt, nicht neu eingelesen.
             Microsoft.Win32.OpenFileDialog d = new Microsoft.Win32.OpenFileDialog();
             d.Title = Texte.DateienWaehlen;
             d.Filter = Texte.MkvFilter;
@@ -1645,6 +1756,57 @@ $BTNSTYLE$
             p = Helfer.Klemme(p, 100);
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
+            RestzeitAktualisieren(p);
+        }
+
+        // Restzeit und Verarbeitungsgeschwindigkeit aus den tatsaechlich bearbeiteten
+        // Dateibytes und den Messintervallen; stark geglaettet, keine Scheingenauigkeit.
+        private void RestzeitAktualisieren(int prozent)
+        {
+            if (_lblRest == null) return;
+            if (!_laeuft)
+            {
+                _lblRest.Text = "";
+                _lblTempo.Text = "";
+                _rateBytesProSek = 0;
+                _letzteMessung = DateTime.MinValue;
+                return;
+            }
+
+            long bytes = _fertigBytes;
+            foreach (Job j in _jobs) bytes += (long)(j.Groesse * (j.Prozent / 100.0));
+            DateTime jetzt = DateTime.UtcNow;
+
+            if (_letzteMessung != DateTime.MinValue)
+            {
+                double dt = (jetzt - _letzteMessung).TotalSeconds;
+                if (dt >= 0.5)
+                {
+                    double momentan = (bytes - _letzteBytes) / dt;
+                    if (momentan < 0) momentan = 0;
+                    _rateBytesProSek = _rateBytesProSek <= 0 ? momentan : 0.75 * _rateBytesProSek + 0.25 * momentan;
+                    _letzteBytes = bytes;
+                    _letzteMessung = jetzt;
+                }
+            }
+            else
+            {
+                _letzteBytes = bytes;
+                _letzteMessung = jetzt;
+            }
+
+            if (_rateBytesProSek < 1 || prozent < 3)
+            {
+                _lblRest.Text = Texte.RestzeitErmitteln;
+                _lblTempo.Text = Texte.TempoErmitteln;
+                return;
+            }
+
+            long offen = _bytesGesamt - bytes;
+            if (offen < 0) offen = 0;
+            int sekunden = (int)Math.Round(offen / _rateBytesProSek);
+            _lblRest.Text = Texte.Restzeit(sekunden);
+            _lblTempo.Text = Texte.Tempo(_rateBytesProSek);
         }
 
         private int ParallelAnzahl()
@@ -1759,6 +1921,9 @@ $BTNSTYLE$
             _pausiert = false;
             _laufStart = DateTime.Now;
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
+            _fertigBytes = 0;
+            _rateBytesProSek = 0;
+            _letzteMessung = DateTime.MinValue;
             Protokoll.Schreibe(ProtokollStufe.Info, "Lauf gestartet: " + _warteschlange.Count
                 + " Datei(en), " + ParallelAnzahl() + " parallel"
                 + (offen > 0 ? ", " + offen + " warten auf Spurauswahl" : ""));
@@ -1851,9 +2016,10 @@ $BTNSTYLE$
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
                 j.Unbestimmt = false;
                 j.Prozent = 100;
-                j.Hinweis = HinweisAuswahl(j);
                 j.Status = JobStatus.Fertig;
                 UebernehmeZeitstempel(j);
+                UntertitelExtrahieren(j, lauf);
+                j.Hinweis = HinweisAuswahl(j);
                 Protokoll.Schreibe(ProtokollStufe.Erfolg, "Fertig: " + j.Name
                     + " (Umwandlung " + Sekunden(remuxMs) + ", Pruefung " + Sekunden(pruefMs) + ")"
                     + (string.IsNullOrEmpty(j.Hinweis) ? "" : " - " + j.Hinweis));
@@ -1883,6 +2049,7 @@ $BTNSTYLE$
                         if (j.Hinweis != null && j.Hinweis.Length > 0)
                             SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
                         _anzahlFertig++;
+                        _fertigBytes += j.Groesse;
                         if (j.Untertitel > 0) _anzahlMitUt++;
                         bool videoVerworfen = false;
                         if (j.Spuren != null)
@@ -1894,6 +2061,119 @@ $BTNSTYLE$
                     StatistikAktualisieren();
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }));
+            }
+        }
+
+        // ------------------------------------------------------------ Untertitel separat
+
+        // Ausgabeformat je Codec (nur verlustfreie Stream Copy).
+        private static string UntertitelFormat(string codec)
+        {
+            switch ((codec ?? "").ToLowerInvariant())
+            {
+                case "subrip": return "srt";
+                case "ass": case "ssa": return "ass";
+                case "hdmv_pgs_subtitle": return "sup";
+                case "webvtt": return "vtt";
+                case "mov_text": return "srt";
+                default: return null;   // z. B. dvd_subtitle: nicht als Einzeldatei verlustfrei
+            }
+        }
+
+        // Eindeutiger Name neben der MKV: <Basis>.<sprache>.<ext>, bei Kollision .2.
+        private static string UntertitelZiel(Job j, Spur s, string format, HashSet<string> belegt)
+        {
+            string ordner = Path.GetDirectoryName(j.Ziel);
+            string basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(j.Ziel));
+            string sprache = string.IsNullOrEmpty(s.SpracheCode) || s.SpracheCode == "und"
+                ? "und" : s.SpracheCode.ToLowerInvariant();
+            string kandidat = basis + "." + sprache + "." + format;
+            int n = 2;
+            while (belegt.Contains(kandidat) || File.Exists(kandidat))
+            {
+                kandidat = basis + "." + sprache + "." + n + "." + format;
+                n++;
+            }
+            belegt.Add(kandidat);
+            return kandidat;
+        }
+
+        // Markierte Untertitelspuren verlustfrei neben die MKV schreiben; bestehende Dateien
+        // werden nie ueberschrieben (nur fortlaufend nummeriert).
+        private void UntertitelExtrahieren(Job j, int lauf)
+        {
+            if (j.Spuren == null) return;
+            HashSet<string> belegt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int ok = 0, fehler = 0;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Extrahieren) continue;
+                if (_abbrechen || lauf != _laufId) return;
+                string format = UntertitelFormat(s.Codec);
+                if (format == null)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Untertitel nicht extractbar: " + j.Name + " "
+                        + s.Bezeichnung + " (" + s.Codec + ") - nicht verlustfrei als Einzeldatei");
+                    fehler++;
+                    continue;
+                }
+                string ziel = UntertitelZiel(j, s, format, belegt);
+                if (ExtrahiereUntertitel(j, s, format, ziel, lauf))
+                {
+                    ok++;
+                    Protokoll.Schreibe(ProtokollStufe.Erfolg, "Untertitel gespeichert: " + Path.GetFileName(ziel)
+                        + " (" + s.Codec + ")");
+                }
+                else if (!_abbrechen && lauf == _laufId)
+                {
+                    fehler++;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Untertitel fehlgeschlagen: " + j.Name + " "
+                        + s.Bezeichnung + " (" + s.Codec + ")");
+                }
+            }
+            if (ok > 0 || fehler > 0) j.UtHinweis = Texte.UtErgebnis(ok, fehler);
+        }
+
+        private bool ExtrahiereUntertitel(Job j, Spur s, string format, string ziel, int lauf)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg,
+                "-nostdin -hide_banner -loglevel error -i " + Helfer.Q(j.Quelle)
+                + " -map 0:s:" + s.TypNr + " -c copy -f " + format + " -y " + Helfer.Q(ziel));
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            Process p = null;
+            try
+            {
+                p = Process.Start(psi);
+                lock (_prozessLock) { _prozesse.Add(p); }
+                p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                if (_abbrechen || lauf != _laufId)
+                {
+                    try { if (!File.Exists(ziel)) return false; File.Delete(ziel); } catch { }
+                    return false;
+                }
+                if (p.ExitCode != 0 || !File.Exists(ziel) || new FileInfo(ziel).Length == 0)
+                {
+                    try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
+                    return false;
+                }
+                return true;
+            }
+            catch
+            {
+                try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
+                return false;
+            }
+            finally
+            {
+                if (p != null)
+                {
+                    lock (_prozessLock) { _prozesse.Remove(p); }
+                    p.Dispose();
+                }
             }
         }
 
@@ -2125,7 +2405,8 @@ $BTNSTYLE$
                 s.Typ = typ;
                 s.TypNr = nr;
                 s.Codec = codec;
-                s.Sprache = SpracheName(Feld(felder, "tag:language"));
+                s.SpracheCode = Feld(felder, "tag:language");
+                s.Sprache = SpracheName(s.SpracheCode);
                 s.Titel = Feld(felder, "tag:title");
                 s.Standard = standard;
                 bool ignorierbar;
@@ -2178,6 +2459,9 @@ $BTNSTYLE$
                         fps = a / b;
                 }
                 if (fps > 0) s += (s.Length > 0 ? ", " : "") + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps";
+                long vbits;
+                if (long.TryParse(Feld(f, "bit_rate"), out vbits) && vbits > 0)
+                    s += (s.Length > 0 ? ", " : "") + (vbits / 1000) + " kbit/s";
                 return s;
             }
             if (typ == "audio")
@@ -2492,11 +2776,17 @@ $BTNSTYLE$
             foreach (Spur s in j.Spuren)
             {
                 if (s.Ausgewaehlt) continue;
-                if (s.Typ == "subtitle") ut++;
+                if (s.Typ == "subtitle")
+                {
+                    if (s.Extrahieren) continue;   // wird als eigene Datei gespeichert
+                    ut++;
+                }
                 else if (s.Typ == "video") video++;
                 else if (s.Ignorierbar) daten++;
             }
-            return Texte.Verworfen(ut, video, daten);
+            string text = Texte.Verworfen(ut, video, daten);
+            if (!string.IsNullOrEmpty(j.UtHinweis)) text = (text.Length > 0 ? text + " " : "") + j.UtHinweis;
+            return text;
         }
         // ------------------------------------------------------------ Steuerung
 
@@ -2588,6 +2878,9 @@ $BTNSTYLE$
             _abbrechen = true;
             _laufId++;                      // alle Meldungen des alten Laufs entwerten
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
+            _fertigBytes = 0;
+            _rateBytesProSek = 0;
+            _letzteMessung = DateTime.MinValue;
             _stRechts.Text = Texte.AbbruchLaeuft;
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
                 + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");
@@ -2678,6 +2971,134 @@ $BTNSTYLE$
             _laufStart = DateTime.MinValue;
         }
 
+        // Kontextmenue der Liste: nur die passenden Eintraege fuer MKV und vorhandene MP4.
+        // Rechtsklick: Zeile waehlen und das Menue selbst oeffnen.
+        private void ListeRechtsklick(object sender, MouseButtonEventArgs e)
+        {
+            Job j = _liste.SelectedItem as Job;
+            if (j == null)
+            {
+                DependencyObject d = _liste.InputHitTest(e.GetPosition(_liste)) as DependencyObject;
+                while (d != null && !(d is ListViewItem)) d = VisualTreeHelper.GetParent(d);
+                if (d != null) j = ((ListViewItem)d).DataContext as Job;
+                if (j == null) return;
+                _liste.SelectedItem = j;
+            }
+            if (_liste.ContextMenu == null) _liste.ContextMenu = new ContextMenu();
+            ContextMenu m = _liste.ContextMenu;
+            m.PlacementTarget = _liste;
+            m.IsOpen = true;
+            e.Handled = true;
+        }
+        private void ListeKontextmenue(object sender, ContextMenuEventArgs e)
+        {
+            Job j = _liste.SelectedItem as Job;
+            if (j == null)
+            {
+                // Rechtsklick ohne vorherige Auswahl: Zeile unter dem Mauszeiger verwenden.
+                DependencyObject d = _liste.InputHitTest(Mouse.GetPosition(_liste)) as DependencyObject;
+                while (d != null && !(d is ListViewItem)) d = VisualTreeHelper.GetParent(d);
+                if (d != null) j = ((ListViewItem)d).DataContext as Job;
+                if (j != null) _liste.SelectedItem = j;
+            }
+            if (j == null)
+            {
+                e.Handled = true;
+                return;
+            }
+            bool mp4Da = File.Exists(j.Ziel);
+            bool mkvDa = File.Exists(j.Quelle);
+            _miInfoMkv.IsEnabled = mkvDa;
+            _miInfoMp4.Visibility = mp4Da ? Visibility.Visible : Visibility.Collapsed;
+            _miExpMkv.IsEnabled = mkvDa;
+            _miExpMp4.Visibility = mp4Da ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private static MenuItem MenuePunkt(string text, Action aktion)
+        {
+            MenuItem mi = new MenuItem();
+            mi.Header = text;
+            mi.Click += delegate { aktion(); };
+            return mi;
+        }
+
+        // Ordner oeffnen und die Datei markieren; funktioniert auch fuer UNC-Pfade.
+        private void ImExplorer(string pfad)
+        {
+            if (!File.Exists(pfad))
+            {
+                SetzeStatus(Texte.DateiFehlt(pfad), Helfer.Rot);
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Im Explorer: " + Texte.DateiFehlt(pfad).Replace("\n", " "));
+                return;
+            }
+            try
+            {
+                Process.Start("explorer.exe", "/select,\"" + pfad + "\"");
+            }
+            catch (Exception ex)
+            {
+                SetzeStatus("Explorer: " + ex.Message, Helfer.Rot);
+            }
+        }
+
+        // Dateiinformationen: bereits analysierte Spurendaten wiederverwenden.
+        private void DateiInfoZeigen(Job j, bool mp4)
+        {
+            string pfad = mp4 ? j.Ziel : j.Quelle;
+            List<Spur> spuren = mp4 ? null : j.Spuren;
+            int kapitel = mp4 ? 0 : j.Kapitel;
+            if (spuren == null)
+            {
+                string fehler;
+                spuren = Analysiere(pfad, out fehler, out kapitel);
+                if (spuren == null)
+                {
+                    SetzeStatus(Texte.DateiFehlt(pfad) + " " + (fehler ?? ""), Helfer.Rot);
+                    return;
+                }
+            }
+
+            FileInfo fi;
+            try { fi = new FileInfo(pfad); }
+            catch (Exception ex)
+            {
+                SetzeStatus("Dateiinformationen: " + ex.Message, Helfer.Rot);
+                return;
+            }
+
+            StringBuilder s = new StringBuilder();
+            s.AppendLine("Datei:    " + fi.Name);
+            s.AppendLine("Pfad:     " + fi.FullName);
+            s.AppendLine("Größe:    " + Helfer.Groesse(fi.Length));
+            double dauer;
+            if (DauerErmitteln(pfad, out dauer) && dauer > 0)
+                s.AppendLine("Laufzeit: " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
+            else
+                s.AppendLine("Laufzeit: -");
+            s.AppendLine("Erstellt: " + fi.CreationTime.ToString("yyyy-MM-dd HH:mm:ss"));
+            s.AppendLine("Geändert: " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"));
+            s.AppendLine();
+            foreach (Spur sp in spuren)
+            {
+                string zeile = sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
+                    + sp.Codec + (string.IsNullOrEmpty(sp.Details) ? "" : ", " + sp.Details);
+                if (sp.Standard) zeile += "  [Standard]";
+                if (!sp.Kompatibel) zeile += "  (nicht MP4-fähig" + (string.IsNullOrEmpty(sp.Grund) ? "" : ": " + sp.Grund) + ")";
+                else if (!sp.Ausgewaehlt) zeile += "  (abgewählt)";
+                s.AppendLine(zeile);
+            }
+            if (spuren.Count == 0) s.AppendLine(Texte.InfoKeineSpur);
+            if (kapitel > 0)
+            {
+                s.AppendLine();
+                s.AppendLine(Texte.InfoKapitel(kapitel));
+            }
+
+            DateiInfoFenster f = new DateiInfoFenster(Texte.InfoTitel + " — " + fi.Name, s.ToString());
+            f.Owner = this;
+            f.ShowDialog();
+        }
+
         private void StatusPruefen()
         {
             string quelle = _txtQuelle.Text.Trim();
@@ -2724,6 +3145,15 @@ $BTNSTYLE$
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <CheckBox IsChecked='{Binding Ausgewaehlt, Mode=TwoWay}' IsEnabled='{Binding Kompatibel}' HorizontalAlignment='Center'/>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$UTSEP$' Width='74'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <CheckBox IsChecked='{Binding Extrahieren, Mode=TwoWay}' IsEnabled='{Binding KannExtrahieren}'
+                          Visibility='{Binding ExtrahierenSichtbar}' HorizontalAlignment='Center'
+                          ToolTip='$UTTIP$'/>
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
@@ -2780,6 +3210,8 @@ $BTNSTYLE$
                 .Replace("$SPRACHE$", Texte.SpalteSprache)
                 .Replace("$CODEC$", Texte.SpalteCodec)
                 .Replace("$DETAILS$", Texte.SpalteDetails)
+                .Replace("$UTSEP$", Texte.SpalteUt)
+                .Replace("$UTTIP$", Texte.UtTip)
                 .Replace("$KOMPAT$", Texte.SpalteKompatibel)
                 .Replace("$ALLE$", Texte.AlleKompatiblen)
                 .Replace("$OK$", Texte.Fortfahren)
@@ -3239,6 +3671,45 @@ $BTNSTYLE$
             {
                 MessageBox.Show(this, ex.Message, Texte.ProtokollTitel);
             }
+        }
+    }
+
+    // Kompaktes Fenster mit den Dateiinformationen (Text, kopierbar).
+    internal sealed class DateiInfoFenster : Window
+    {
+        private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='$TITEL$' Width='760' Height='520' MinWidth='560' MinHeight='340'
+        $FENSTERKOPF$
+  <Window.Resources>
+    $BTNSTYLE$
+  </Window.Resources>
+  <Grid Margin='10'>
+    <Grid.RowDefinitions>
+      <RowDefinition Height='*'/>
+      <RowDefinition Height='Auto'/>
+    </Grid.RowDefinitions>
+    <TextBox x:Name='TxtInfo' Grid.Row='0' IsReadOnly='True' BorderBrush='#D8DDE4' BorderThickness='1'
+             Background='White' FontFamily='Consolas' FontSize='11' AcceptsReturn='True' TextWrapping='NoWrap'
+             VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Auto'/>
+    <Button x:Name='BtnSchliessen' Grid.Row='1' Content='$SCHLIESSEN$' Style='{StaticResource Btn}'
+            HorizontalAlignment='Right' Margin='0,8,0,0'/>
+  </Grid>
+</Window>";
+
+        public DateiInfoFenster(string titel, string inhalt)
+        {
+            string xaml = Xaml
+                .Replace("$TITEL$", titel)
+                .Replace("$BTNSTYLE$", XamlStil.Btn)
+                .Replace("$FENSTERKOPF$", FensterStil.Kopf)
+                .Replace("$SCHLIESSEN$", Texte.Schliessen);
+
+            Window w = (Window)XamlReader.Parse(xaml);
+            Helfer.UebernehmeFenster(this, w);
+            Icon = Helfer.Logo();
+            ((TextBox)w.FindName("TxtInfo")).Text = inhalt;
+            ((Button)w.FindName("BtnSchliessen")).Click += delegate { Close(); };
         }
     }
 

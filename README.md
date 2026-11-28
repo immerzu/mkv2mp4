@@ -22,7 +22,12 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4
   bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
-- 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
+- 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach und können auch
+  **während eines Laufs** über „Durchsuchen" oder Drag & Drop ergänzt werden.
+- Neben dem Gesamtfortschritt stehen „Restzeit: ca. mm:ss" und „Geschwindigkeit: xx MB/s" (aus den
+  tatsächlich bearbeiteten Dateibytes, geglättet; bei zu wenig Messdaten „wird ermittelt …").
+- Rechtsklick auf eine Zeile: „Dateiinformationen" (MKV oder vorhandene MP4) und „Im Explorer
+  anzeigen" (Datei markiert, auch auf Netzlaufwerken/UNC); Doppelklick öffnet die Informationen.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
 - „Protokoll" öffnet ein eigenes Fenster mit dem laufenden Protokoll (Zeitstempel,
@@ -63,9 +68,12 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   gefragt, ob sie überschrieben werden sollen (Ja/Nein/Abbrechen).
 - Fehler bleiben sichtbar und nennen den Grund.
 - Fehlergrund ist sichtbar: sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle.
-- Untertitelspuren werden nicht übernommen (MP4 kann kein PGS); die Datei wird trotzdem umgepackt
-  und als „Fertig (ohne UT)" gekennzeichnet, mit Anzahl in der Statuszeile. Weitere Videospuren
-  (z. B. Cover) werden ebenfalls nicht übernommen und als „Fertig (1. Video)" gemeldet.
+- Untertitelspuren werden nur übernommen, wenn MP4 sie direkt aufnehmen kann (mov_text). Andere
+  Untertitel (z. B. SRT/ASS/PGS) bleiben außen vor; die Datei wird trotzdem umgepackt und als
+  „Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen sich solche Untertitel **einzeln** als
+  eigene Datei neben der MKV speichern (SRT/ASS/SUP, verlustfrei, ohne OCR).
+- Weitere Videospuren werden übernommen, wenn sie kompatibel und ausgewählt sind; nicht
+  ausgewählte werden als „Fertig (1. Video)" gemeldet.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
 - Abbruch beendet laufende Prozesse und entfernt angefangene Zieldateien. Danach ist der Lauf
   vollständig zurückgesetzt: alle Dateien stehen wieder in der Liste (Status „Bereit"/„Vorhanden"),
@@ -78,8 +86,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Die Quelldateien werden **nicht** verändert oder gelöscht.
 - Erstellungs- und Änderungsdatum der MKV werden auf die MP4 übernommen.
 - Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden" angezeigt.
-- Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. DTS), führen zum Fehler statt zu
-  einer Neukodierung.
+- Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. TrueHD), führen zum Fehler statt zu
+  einer Neukodierung. DTS in MP4 wird per Stream Copy übernommen.
 
 ### Portable
 
@@ -146,7 +154,12 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
 - Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
   folder. Links (junctions/symlinks) are not followed.
-- 1 to 3 parallel conversions; further files start automatically.
+- 1 to 3 parallel conversions; further files start automatically and can be added **during a run**
+  via "Browse" or drag and drop.
+- Next to the overall progress: "Remaining: approx. mm:ss" and "Speed: xx MB/s" (from the bytes
+  actually processed, smoothed; "estimating …" until enough data).
+- Right-click a row: "File information" (MKV or existing MP4) and "Show in Explorer" (file selected,
+  also on network/UNC); double-click opens the information.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.
 - "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
@@ -201,7 +214,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Source files are **never** modified or deleted.
 - The MP4 keeps the creation and modification date of its MKV.
 - Existing MP4 files are **not** overwritten; they are shown as "Present".
-- Video/audio codecs that MP4 cannot hold (e.g. DTS) cause an error instead of re-encoding.
+- Video/audio codecs that MP4 cannot hold (e.g. TrueHD) cause an error instead of re-encoding.
+  DTS inside MP4 is copied as-is.
 
 ### Portable
 

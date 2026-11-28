@@ -82,12 +82,13 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 
 ## Harte Regeln
 
-- **Nie neu kodieren.** Video- und Tonspur-Codecs, die MP4 nicht aufnimmt (z. B. DTS), sind ein
-  Fehler — nicht umwandeln.
-- **Untertitel sind ein Hinweis, kein Abbruch.** Sie werden nicht übernommen (MP4 kann kein PGS);
-  die Oberfläche zeigt je Datei „Fertig (ohne UT)" und die Anzahl in der Statuszeile.
-- **Nur die erste Videospur wird übernommen.** Weitere Videospuren (Cover u. a.) werden als
-  „Fertig (1. Video)" gemeldet, nicht still verworfen.
+- **Nie neu kodieren.** Video- und Tonspur-Codecs, die MP4 nicht aufnimmt (z. B. TrueHD), sind ein
+  Fehler — nicht umwandeln. DTS ist erlaubt (Stream Copy).
+- **Untertitel sind ein Hinweis, kein Abbruch.** Nicht MP4-fähige Untertitel werden nicht in die
+  MP4 übernommen; auf Wunsch im Spurdialog einzeln als SRT/ASS/SUP neben der MKV speichern.
+  Die Oberfläche zeigt je Datei „Fertig (ohne UT)".
+- **Alle kompatiblen Videospuren werden übernommen.** Nicht ausgewählte weitere Videospuren
+  werden als „Fertig (1. Video)" gemeldet, nicht still verworfen.
 - **Fehler immer mit Grund.** Statuszeile zeigt den Grund beim Auftreten, die Statuszelle dauerhaft
   als Tooltip; ein Fehler löscht seine angefangene Zieldatei.
 - **Jede MP4 liegt neben ihrer eigenen MKV** (gleicher Name, Endung `.mp4`) — auch bei Dateien aus
