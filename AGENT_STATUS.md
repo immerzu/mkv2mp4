@@ -248,6 +248,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `2B66A4140DAF86C926475EB4133219216039CDAA286AB0AC8D89D245406E69DC`); lokaler Commit,
   nicht gepusht.
 
+### v3.21 — Protokollfenster und dauerhaftes Protokoll (UI-011)
+
+- `Protokoll` (threadsicher, `lock`): Tagesdatei `%LOCALAPPDATA%\mkv2mp4\logs\mkv2mp4-<Datum>.log`,
+  Zeilen `yyyy-MM-dd HH:mm:ss.fff  OK|WARN|FEHLER|INFO  Text`; Ringpuffer 2000 Zeilen fürs Fenster,
+  beim Start die letzten 500 Zeilen der Tagesdatei; 2 MB je Tagesdatei, 14 Tage Aufbewahrung.
+- `ProtokollFenster`: eigenes, größenveränderbares Fenster im Programmstil, farbige Zeilen,
+  „Kopieren"/„Speichern …"/„Schließen", Live-Anhängen über `Dispatcher.BeginInvoke`.
+- Protokolliert: Start/Ende mit Version, Einlesen mit Quell-/Zielpfad, Spuren je Datei
+  (inkl. inkompatibel/abgewählt als Warnung), Laufstart, Start/Ende je Konvertierung mit Dauer
+  von Umwandlung und Prüfung, Prüfergebnis, Überschreibentscheidung, Pause/Fortsetzung, Abbruch,
+  Fehler mit Ursache, Zusammenfassung je Lauf.
+- Gemeinsamer Fensterkopf als `FensterStil.Kopf` (vorher 3× kopiert) — Audit 0 Klone.
+- Belege: Protokollfenster 3 parallele Läufe live; Fehler rot (Pakete 54000 → 21600), Warnung
+  orange (inkompatible Spur, Abbruch, Überschreiben); „Spurauswahl bestaetigt: inkompat.mkv:
+  Video 1"; Kopieren 2091 Zeichen, Speichern 151 Zeilen; Neustart lädt Bestand (14 Starts);
+  gesperrter Ordner → Hinweis im Fenster, Programm läuft weiter.
+- Stand: Version 3.21.0.0, `1Ausgabe\mkv2mp4_v3.21.exe` (671.744 B, SHA-256
+  `EEFFBEFA01D634F9185E4F0D167F4146079231BEE20796F751653198407CF344`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

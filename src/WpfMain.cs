@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -171,6 +172,14 @@ namespace Mkv2Mp4
         // Spurauswahl-Dialog
         public static string SpurenTitel { get { return W("Spuren auswählen", "Select tracks"); } }
         public static string SpurenWaehlen { get { return W("Spuren auswählen …", "Select tracks …"); } }
+
+        // Protokoll
+        public static string Protokoll { get { return W("Protokoll", "Log"); } }
+        public static string ProtokollTitel { get { return W("Protokoll — mkv2mp4", "Log — mkv2mp4"); } }
+        public static string Kopieren { get { return W("Kopieren", "Copy"); } }
+        public static string Speichern { get { return W("Speichern …", "Save …"); } }
+        public static string Schliessen { get { return W("Schließen", "Close"); } }
+        public static string SpeicherDialog { get { return W("Protokoll speichern", "Save log"); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
         public static string SpalteSprache { get { return W("Sprache", "Language"); } }
@@ -355,6 +364,13 @@ namespace Mkv2Mp4
       </Setter.Value>
     </Setter>
   </Style>";
+    }
+
+    // Gemeinsamer Fensterkopf der Dialoge (Stil des Hauptfensters), ersetzt $FENSTERKOPF$.
+    internal static class FensterStil
+    {
+        public const string Kopf = @"WindowStartupLocation='CenterOwner' FontFamily='Segoe UI' FontSize='12'
+        Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>";
     }
 
     internal sealed class Job : INotifyPropertyChanged
@@ -704,15 +720,18 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
       <TextBlock x:Name='LblZaehler' Grid.Column='1' Text='' FontSize='12' Foreground='#4B5563' VerticalAlignment='Center' Margin='12,0'/>
-      <Button x:Name='BtnLogo' Grid.Column='2' HorizontalAlignment='Right' VerticalAlignment='Center'
-              Cursor='Hand' Focusable='False'>
-        <Button.Template>
-          <ControlTemplate TargetType='Button'>
-            <Border Background='Transparent'><ContentPresenter/></Border>
-          </ControlTemplate>
-        </Button.Template>
-        <Image x:Name='LogoBild' Width='36' Height='36'/>
-      </Button>
+      <StackPanel Grid.Column='2' Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Center'>
+        <Button x:Name='BtnProtokoll' Content='$PROTOKOLL$' Style='{StaticResource Btn}' Width='104' Height='26' Margin='0,0,8,0'/>
+        <Button x:Name='BtnLogo' HorizontalAlignment='Right' VerticalAlignment='Center'
+                Cursor='Hand' Focusable='False'>
+          <Button.Template>
+            <ControlTemplate TargetType='Button'>
+              <Border Background='Transparent'><ContentPresenter/></Border>
+            </ControlTemplate>
+          </Button.Template>
+          <Image x:Name='LogoBild' Width='36' Height='36'/>
+        </Button>
+      </StackPanel>
     </Grid>
 
     <Grid Grid.Row='1'>
@@ -867,6 +886,8 @@ $BTNSTYLE$
         private Button _btnLogo;
         private Popup _toast;
         private System.Windows.Threading.DispatcherTimer _toastTimer;
+        private ProtokollFenster _protokollFenster;
+        private DateTime _laufStart;
 
         private volatile bool _abbrechen;
         private bool _pausiert;
@@ -887,6 +908,7 @@ $BTNSTYLE$
             return Xaml
                 .Replace("$TITEL$", Texte.Titel)
                 .Replace("$APPTITEL$", Texte.Titel)
+                .Replace("$PROTOKOLL$", Texte.Protokoll)
                 .Replace("$QUELLE$", Texte.Quelle)
                 .Replace("$ZIEL$", Texte.Ziel)
                 .Replace("$DURCH$", Texte.Durchsuchen)
@@ -974,10 +996,12 @@ $BTNSTYLE$
             _btnZiel.Click += delegate { OrdnerWaehlen(_txtZiel); };
             _btnNeu.Click += delegate { Einlesen(true); };
             _btnSpuren.Click += delegate { SpurenWaehlen(); };
+            ((Button)w.FindName("BtnProtokoll")).Click += delegate { ProtokollOeffnen(); };
             _btnStart.Click += delegate { Starten(); };
             _btnPause.Click += delegate { PauseUmschalten(); };
             _btnAbbruch.Click += delegate { Abbrechen(); };
             Closing += OnClosing;
+            ProtokollVerbinden();
             // F-006: Das beim Start per XamlReader erzeugte Hilfsfenster bleibt als unsichtbares
             // Window in Application.Windows registriert. Dadurch greift "OnLastWindowClose" nie
             // und der Prozess lief nach dem Schliessen weiter. Deshalb hier ausdruecklich beenden.
@@ -1155,6 +1179,7 @@ $BTNSTYLE$
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
+                ProtokollDatei(j);
                 neu++;
             }
             _anzahlGesamt = _jobs.Count;
@@ -1162,6 +1187,8 @@ $BTNSTYLE$
             StatistikAktualisieren();
             SetzeStatus(neu > 0 ? Texte.Hinzugefuegt(neu) : Texte.NichtsHinzugefuegt,
                 neu > 0 ? Helfer.TextGrau : Helfer.Grau);
+            if (neu > 0)
+                Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " in der Liste)");
         }
 
         // Windows-Dateiauswahl (Explorer-Stil, Mehrfachauswahl, MKV-Filter).
@@ -1210,6 +1237,9 @@ $BTNSTYLE$
 
             // Ziel ist optional: ohne Ziel landet jede MP4 neben ihrer MKV.
             string ziel = _txtZiel.Text.Trim();
+            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen: " + quelle
+                + (_chkUnter.IsChecked == true ? " (mit Unterordnern)" : "")
+                + (ziel.Length > 0 ? " -> " + ziel : " (Ziel neben der Quelle)"));
 
             int uebersprungen;
             List<string> dateien;
@@ -1217,6 +1247,7 @@ $BTNSTYLE$
             catch (Exception ex)
             {
                 SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
                 return;
             }
 
@@ -1238,6 +1269,7 @@ $BTNSTYLE$
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
+                ProtokollDatei(j);
             }
             _anzahlGesamt = _jobs.Count;
 
@@ -1246,7 +1278,39 @@ $BTNSTYLE$
             string status = _anzahlGesamt == 0 ? Texte.KeineMkv : Texte.Eingelesen(_anzahlGesamt);
             if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
             SetzeStatus(status, _anzahlGesamt == 0 ? Helfer.Grau : Helfer.TextGrau);
+            Protokoll.Schreibe(_anzahlGesamt == 0 ? ProtokollStufe.Warnung : ProtokollStufe.Info,
+                "Eingelesen: " + _anzahlGesamt + " Datei(en)"
+                + (uebersprungen > 0 ? ", " + uebersprungen + " Ordner ohne Zugriff" : ""));
             if (mitMeldung) StatusPruefen();
+        }
+
+        // Eine eingelesene Datei mit Ziel und Spuren protokollieren.
+        private static void ProtokollDatei(Job j)
+        {
+            Protokoll.Schreibe(ProtokollStufe.Info, "Datei: " + j.Name + " (" + Helfer.Groesse(j.Groesse) + ")"
+                + "  Quelle: " + j.Quelle + "  Ziel: " + j.Ziel);
+            if (j.Spuren == null || j.Spuren.Count == 0)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Analyse fehlgeschlagen: " + j.Name + ": " + (j.Fehler ?? "-"));
+                return;
+            }
+
+            StringBuilder s = new StringBuilder();
+            int inkompatibel = 0, abgewaehlt = 0;
+            foreach (Spur sp in j.Spuren)
+            {
+                if (s.Length > 0) s.Append("; ");
+                s.Append(sp.Bezeichnung).Append(' ').Append(sp.Codec);
+                if (sp.Sprache != "-") s.Append('/').Append(sp.Sprache);
+                if (!sp.Kompatibel) { s.Append(" [inkompatibel]"); inkompatibel++; }
+                else if (!sp.Ausgewaehlt) { s.Append(" [abgewaehlt]"); abgewaehlt++; }
+            }
+            Protokoll.Schreibe(ProtokollStufe.Info, "Spuren: " + j.Name + ": " + s);
+            if (inkompatibel > 0 || abgewaehlt > 0)
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Nicht uebernommen: " + j.Name + ": "
+                    + (inkompatibel > 0 ? inkompatibel + " inkompatible" : "")
+                    + (inkompatibel > 0 && abgewaehlt > 0 ? ", " : "")
+                    + (abgewaehlt > 0 ? abgewaehlt + " abgewaehlte" : "") + " Spur(en)");
         }
 
         private static string Relativ(string basis, string pfad)
@@ -1320,6 +1384,49 @@ $BTNSTYLE$
                 }
             }
             return z;
+        }
+
+        // Protokollfenster: eine Instanz, erneuter Klick holt es nach vorn.
+        private void ProtokollOeffnen()
+        {
+            Protokoll.Schreibe(ProtokollStufe.Info, "Protokollfenster geoeffnet.");
+            if (_protokollFenster == null)
+            {
+                try
+                {
+                    ProtokollFenster f = new ProtokollFenster();
+                    f.Owner = this;
+                    f.Closed += delegate { _protokollFenster = null; };
+                    foreach (ProtokollZeile z in Protokoll.Alle()) f.Anhaengen(z);
+                    _protokollFenster = f;
+                    f.Show();
+                }
+                catch (Exception ex)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Fehler, "Protokollfenster konnte nicht geoeffnet werden: " + ex);
+                    SetzeStatus("Protokollfenster: " + ex.Message, Helfer.Rot);
+                }
+            }
+            else
+            {
+                if (_protokollFenster.WindowState == WindowState.Minimized)
+                    _protokollFenster.WindowState = WindowState.Normal;
+                _protokollFenster.Activate();
+            }
+        }
+
+        // Neue Eintraege aus allen Threads in das offene Fenster uebernehmen.
+        private void ProtokollVerbinden()
+        {
+            Protokoll.NeueZeile += delegate(ProtokollZeile z)
+            {
+                ProtokollFenster f = _protokollFenster;
+                if (f == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_protokollFenster == f) f.Anhaengen(z);
+                }), System.Windows.Threading.DispatcherPriority.Background);
+            };
         }
 
         // Klick auf das Logo: Hinweis mit der Programmversion, nach zwei Sekunden wieder aus.
@@ -1445,10 +1552,18 @@ $BTNSTYLE$
                         Texte.UeberschreibenFrage(vorhanden.Count), 1);
                     frage.Owner = this;
                     frage.ShowDialog();
-                    if (frage.Abgebrochen) return;
+                    if (frage.Abgebrochen)
+                    {
+                        Protokoll.Schreibe(ProtokollStufe.Info, "Ueberschreibfrage abgebrochen ("
+                            + vorhanden.Count + " vorhandene MP4), kein Lauf gestartet.");
+                        return;
+                    }
                     entscheidung = frage.Bestaetigt;
                 }
                 ueberschreiben = entscheidung.Value;
+                Protokoll.Schreibe(ueberschreiben ? ProtokollStufe.Warnung : ProtokollStufe.Info,
+                    "Ueberschreiben: " + vorhanden.Count + " vorhandene MP4 - "
+                    + (ueberschreiben ? "ueberschreiben bestaetigt" : "behalten"));
             }
 
             _warteschlange.Clear();
@@ -1503,6 +1618,10 @@ $BTNSTYLE$
             _laufId++;
             _abbrechen = false;
             _pausiert = false;
+            _laufStart = DateTime.Now;
+            Protokoll.Schreibe(ProtokollStufe.Info, "Lauf gestartet: " + _warteschlange.Count
+                + " Datei(en), " + ParallelAnzahl() + " parallel"
+                + (offen > 0 ? ", " + offen + " warten auf Spurauswahl" : ""));
             Knoepfe(LaufZustand.Laeuft);
             _stRechts.Text = Texte.Laeuft;
             _stRechts.Foreground = Helfer.TextGrau;
@@ -1543,6 +1662,8 @@ $BTNSTYLE$
         private void Arbeite(Job j)
         {
             int lauf = _laufId;
+            Stopwatch uhr = Stopwatch.StartNew();
+            long remuxMs = 0, pruefMs = 0;
             try
             {
                 double dauer;
@@ -1552,11 +1673,20 @@ $BTNSTYLE$
                 string ordner = Path.GetDirectoryName(j.Ziel);
                 if (!string.IsNullOrEmpty(ordner) && !Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
 
+                Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
+                    + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
+
                 int code = StarteFfmpeg(j, lauf);
+                remuxMs = uhr.ElapsedMilliseconds;
                 if (_abbrechen)
                 {
                     // Nur die eigene, unvollstaendige Datei entfernen (nicht die eines neuen Laufs).
-                    if (lauf == _laufId) Aufraeumen(j);
+                    if (lauf == _laufId)
+                    {
+                        Aufraeumen(j);
+                        Protokoll.Schreibe(ProtokollStufe.Warnung, "Abgebrochen: " + j.Name
+                            + " nach " + Sekunden(remuxMs) + " - unvollstaendige MP4 entfernt.");
+                    }
                     return;
                 }
                 if (code != 0 || !File.Exists(j.Ziel))
@@ -1567,20 +1697,34 @@ $BTNSTYLE$
                 j.Unbestimmt = true;
                 j.Status = JobStatus.Pruefung;
                 Dispatcher.Invoke(new Action(delegate { SetzeStatus(Texte.Pruefung(j.Name), Helfer.TextGrau); }));
+                Protokoll.Schreibe(ProtokollStufe.Info, "Umwandlung fertig: " + j.Name + " (" + Sekunden(remuxMs) + ")");
 
+                long pruefStart = uhr.ElapsedMilliseconds;
                 string pruef = PruefePakete(j, lauf);
-                if (pruef != null) throw new InvalidOperationException(pruef);
+                pruefMs = uhr.ElapsedMilliseconds - pruefStart;
+                if (pruef != null)
+                    throw new InvalidOperationException(pruef);
 
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
                 j.Unbestimmt = false;
                 j.Prozent = 100;
                 j.Hinweis = HinweisAuswahl(j);
                 j.Status = JobStatus.Fertig;
+                Protokoll.Schreibe(ProtokollStufe.Erfolg, "Fertig: " + j.Name
+                    + " (Umwandlung " + Sekunden(remuxMs) + ", Pruefung " + Sekunden(pruefMs) + ")"
+                    + (string.IsNullOrEmpty(j.Hinweis) ? "" : " - " + j.Hinweis));
             }
             catch (Exception ex)
             {
                 if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; j.Hinweis = ex.Message; }
-                if (lauf == _laufId) Aufraeumen(j);
+                if (lauf == _laufId)
+                {
+                    Aufraeumen(j);
+                    if (!_abbrechen)
+                        Protokoll.Schreibe(ProtokollStufe.Fehler, "Fehler bei '" + j.Name + "': " + ex.Message
+                            + " (Umwandlung " + Sekunden(remuxMs)
+                            + (pruefMs > 0 ? ", Pruefung " + Sekunden(pruefMs) : "") + ")");
+                }
             }
             finally
             {
@@ -1607,6 +1751,12 @@ $BTNSTYLE$
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }));
             }
+        }
+
+        // Millisekunden als Sekundenangabe fuer das Protokoll.
+        private static string Sekunden(long ms)
+        {
+            return (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
         }
 
         // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
@@ -2205,6 +2355,15 @@ $BTNSTYLE$
             if (SpurauswahlDialog(j))
             {
                 j.AuswahlBestaetigt = true;
+                StringBuilder auswahl = new StringBuilder();
+                foreach (Spur sp in j.Spuren)
+                {
+                    if (!sp.Ausgewaehlt) continue;
+                    if (auswahl.Length > 0) auswahl.Append(", ");
+                    auswahl.Append(sp.Bezeichnung);
+                }
+                Protokoll.Schreibe(ProtokollStufe.Info, "Spurauswahl bestaetigt: " + j.Name + ": "
+                    + (auswahl.Length > 0 ? auswahl.ToString() : "keine Spur"));
                 if (j.Status == JobStatus.Auswahl) j.Status = JobStatus.Wartet;
                 StatistikAktualisieren();
                 if (_laeuft && !_pausiert)
@@ -2244,6 +2403,9 @@ $BTNSTYLE$
             _pausiert = !_pausiert;
             Knoepfe(_pausiert ? LaufZustand.Pausiert : LaufZustand.Laeuft);
             _stRechts.Text = _pausiert ? Texte.Pausiert : Texte.Laeuft;
+            Protokoll.Schreibe(ProtokollStufe.Info, _pausiert
+                ? "Pause: keine neuen Dateien, laufende werden fertiggestellt."
+                : "Fortsetzung nach Pause.");
             if (!_pausiert)
             {
                 int frei = ParallelAnzahl() - AktiveAnzahl();
@@ -2264,6 +2426,8 @@ $BTNSTYLE$
             _abbrechen = true;
             _laufId++;                      // alle Meldungen des alten Laufs entwerten
             _stRechts.Text = Texte.AbbruchLaeuft;
+            Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
+                + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");
 
             // ffmpeg beenden
             lock (_prozessLock)
@@ -2312,6 +2476,9 @@ $BTNSTYLE$
             SetzeStatus(Texte.AbgebrochenKurz, Helfer.Rot);
             if (nichtGeloescht.Count > 0)
                 SetzeStatus(Texte.NichtGeloescht(nichtGeloescht.Count, nichtGeloescht[0]), Helfer.Rot);
+            Protokoll.Schreibe(nichtGeloescht.Count > 0 ? ProtokollStufe.Fehler : ProtokollStufe.Info,
+                "Abbruch abgeschlossen: " + _anzahlGesamt + " Datei(en) wieder bereit"
+                + (nichtGeloescht.Count > 0 ? ", " + nichtGeloescht.Count + " Datei(en) konnten nicht entfernt werden (z. B. " + nichtGeloescht[0] + ")" : ""));
             _stRechts.Text = Texte.Bereit;
             _stRechts.Foreground = Helfer.TextGrau;
         }
@@ -2332,6 +2499,16 @@ $BTNSTYLE$
                 text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
             StatistikAktualisieren();
+
+            int sekunden = _laufStart == DateTime.MinValue ? 0 : (int)Math.Round((DateTime.Now - _laufStart).TotalSeconds);
+            Protokoll.Schreibe(fehler > 0 ? ProtokollStufe.Warnung : ProtokollStufe.Erfolg,
+                "Lauf beendet nach " + sekunden + " s: " + fertig + " von " + _anzahlGesamt + " Datei(en) fertig"
+                + (fehler > 0 ? ", " + fehler + " Fehler" : "")
+                + (ut > 0 ? ", " + ut + " ohne Untertitelspur(en)" : "")
+                + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
+            if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Erster Fehler: " + fehlerName + ": " + fehlerGrund);
+            _laufStart = DateTime.MinValue;
         }
 
         private void StatusPruefen()
@@ -2359,8 +2536,7 @@ $BTNSTYLE$
         private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='$TITEL$' Width='880' Height='520' MinWidth='720' MinHeight='420'
-        WindowStartupLocation='CenterOwner' FontFamily='Segoe UI' FontSize='12'
-        Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>
+        $FENSTERKOPF$
   <Window.Resources>
     $BTNSTYLE$
   </Window.Resources>
@@ -2441,7 +2617,8 @@ $BTNSTYLE$
                 .Replace("$ALLE$", Texte.AlleKompatiblen)
                 .Replace("$OK$", Texte.Fortfahren)
                 .Replace("$ABBR$", Texte.Abbrechen)
-                .Replace("$BTNSTYLE$", XamlStil.Btn);
+                .Replace("$BTNSTYLE$", XamlStil.Btn)
+                .Replace("$FENSTERKOPF$", FensterStil.Kopf);
 
             Window w = (Window)XamlReader.Parse(xaml);
             Helfer.UebernehmeFenster(this, w);
@@ -2537,7 +2714,8 @@ $BTNSTYLE$
                 .Replace("$NEIN$", Texte.Nein)
                 .Replace("$OK$", Texte.Ok)
                 .Replace("$ABBR$", Texte.Abbrechen)
-                .Replace("$BTNSTYLE$", XamlStil.Btn);
+                .Replace("$BTNSTYLE$", XamlStil.Btn)
+                .Replace("$FENSTERKOPF$", FensterStil.Kopf);
 
             Window w = (Window)XamlReader.Parse(xaml);
             Helfer.UebernehmeFenster(this, w);
@@ -2562,6 +2740,331 @@ $BTNSTYLE$
         }
 
 
+    }
+
+    // Dauerhaftes Programmprotokoll: Tagesdatei unter %LOCALAPPDATA%\mkv2mp4\logs,
+    // zusaetzlich ein Ringpuffer fuer das Protokollfenster. Threadsicher (drei parallele Laeufe).
+    internal enum ProtokollStufe { Info, Erfolg, Warnung, Fehler }
+
+    internal sealed class ProtokollZeile
+    {
+        public DateTime Zeit;
+        public ProtokollStufe Stufe;
+        public string Text;
+
+        public Color Farbe()
+        {
+            switch (Stufe)
+            {
+                case ProtokollStufe.Erfolg: return Color.FromRgb(0x15, 0x80, 0x3D);
+                case ProtokollStufe.Warnung: return Color.FromRgb(0xB4, 0x53, 0x09);
+                case ProtokollStufe.Fehler: return Color.FromRgb(0xB9, 0x1C, 0x1C);
+                default: return Color.FromRgb(0x37, 0x41, 0x51);
+            }
+        }
+
+        public string Kuerzel()
+        {
+            switch (Stufe)
+            {
+                case ProtokollStufe.Erfolg: return "OK    ";
+                case ProtokollStufe.Warnung: return "WARN  ";
+                case ProtokollStufe.Fehler: return "FEHLER";
+                default: return "INFO  ";
+            }
+        }
+
+        public string AlsZeile()
+        {
+            return Zeit.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  "
+                + Kuerzel() + "  " + Text;
+        }
+
+        // Deutet eine gespeicherte Zeile; unbekanntes Format bleibt als Info erhalten.
+        public static ProtokollZeile AusZeile(string roh)
+        {
+            ProtokollZeile z = new ProtokollZeile();
+            z.Zeit = DateTime.Now;
+            z.Stufe = ProtokollStufe.Info;
+            z.Text = roh;
+            if (roh == null || roh.Length < 20) return z;
+            DateTime zeit;
+            if (DateTime.TryParseExact(roh.Substring(0, 23), "yyyy-MM-dd HH:mm:ss.fff",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out zeit))
+                z.Zeit = zeit;
+            if (roh.Length >= 32)
+            {
+                string kuerzel = roh.Substring(25, 6).Trim();
+                if (kuerzel == "OK") z.Stufe = ProtokollStufe.Erfolg;
+                else if (kuerzel == "WARN") z.Stufe = ProtokollStufe.Warnung;
+                else if (kuerzel == "FEHLER") z.Stufe = ProtokollStufe.Fehler;
+                z.Text = roh.Substring(32);
+            }
+            return z;
+        }
+    }
+
+    internal static class Protokoll
+    {
+        private const int MaxBytes = 2 * 1024 * 1024;    // je Tagesdatei
+        private const int AufbewahrungTage = 14;
+        private const int PufferGroesse = 2000;          // Zeilen im Fenster
+        private const int BestandZeilen = 500;           // aus der Datei beim Start
+
+        private static readonly object Sperre = new object();
+        private static readonly List<ProtokollZeile> Puffer = new List<ProtokollZeile>();
+        private static StreamWriter _schreiber;
+        private static string _datei;
+        private static long _groesse;
+        private static bool _vollGemeldet;
+
+        // Text, falls der Ordner nicht beschreibbar ist; null = alles in Ordnung.
+        public static string Fehler { get; private set; }
+
+        public static event Action<ProtokollZeile> NeueZeile;
+
+        public static string Ordner()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mkv2mp4", "logs");
+        }
+
+        public static string Datei()
+        {
+            lock (Sperre) { return _datei; }
+        }
+
+        public static List<ProtokollZeile> Alle()
+        {
+            lock (Sperre) { return new List<ProtokollZeile>(Puffer); }
+        }
+
+        public static void Starten()
+        {
+            string ordner = Ordner();
+            try
+            {
+                lock (Sperre)
+                {
+                    Directory.CreateDirectory(ordner);
+                    AlteEntfernen(ordner);
+                    _datei = Path.Combine(ordner, "mkv2mp4-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log");
+                    _groesse = File.Exists(_datei) ? new FileInfo(_datei).Length : 0;
+                }
+                // Erst lesen, dann schreiben: so ist die Tagesdatei beim Laden nicht selbst geoeffnet.
+                BestandLaden();
+                lock (Sperre)
+                {
+                    _schreiber = new StreamWriter(new FileStream(_datei, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false));
+                    _schreiber.AutoFlush = true;
+                    Fehler = null;
+                }
+                Schreibe(ProtokollStufe.Info, "Protokolldatei: " + Datei());
+            }
+            catch (Exception ex)
+            {
+                Fehler = ex.Message;
+                Schreibe(ProtokollStufe.Warnung, "Protokollordner nicht beschreibbar (" + ordner + "): " + ex.Message
+                    + " - Eintraege bleiben nur im Fenster.");
+            }
+        }
+
+        public static void Beenden()
+        {
+            Schreibe(ProtokollStufe.Info, "Programm beendet");
+            lock (Sperre)
+            {
+                if (_schreiber != null)
+                {
+                    try { _schreiber.Dispose(); } catch { }
+                    _schreiber = null;
+                }
+            }
+        }
+
+        public static void Schreibe(ProtokollStufe stufe, string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            List<ProtokollZeile> melden = new List<ProtokollZeile>();
+
+            lock (Sperre)
+            {
+                ProtokollZeile z = new ProtokollZeile();
+                z.Zeit = DateTime.Now;
+                z.Stufe = stufe;
+                z.Text = text;
+                Puffer.Add(z);
+                melden.Add(z);
+
+                if (_schreiber != null)
+                {
+                    string zeile = z.AlsZeile() + Environment.NewLine;
+                    int bytes = Encoding.UTF8.GetByteCount(zeile);
+                    if (_groesse + bytes <= MaxBytes)
+                    {
+                        try
+                        {
+                            _schreiber.Write(zeile);
+                            _groesse += bytes;
+                        }
+                        catch (Exception ex)
+                        {
+                            Fehler = ex.Message;
+                            try { _schreiber.Dispose(); } catch { }
+                            _schreiber = null;
+                            ProtokollZeile w = new ProtokollZeile();
+                            w.Zeit = DateTime.Now;
+                            w.Stufe = ProtokollStufe.Warnung;
+                            w.Text = "Schreiben in die Protokolldatei fehlgeschlagen: " + ex.Message + " - Eintraege bleiben nur im Fenster.";
+                            Puffer.Add(w);
+                            melden.Add(w);
+                        }
+                    }
+                    else if (!_vollGemeldet)
+                    {
+                        _vollGemeldet = true;
+                        ProtokollZeile w = new ProtokollZeile();
+                        w.Zeit = DateTime.Now;
+                        w.Stufe = ProtokollStufe.Warnung;
+                        w.Text = "Tagesdatei hat " + (MaxBytes / (1024 * 1024)) + " MB erreicht; weitere Eintraege stehen nur im Fenster.";
+                        Puffer.Add(w);
+                        melden.Add(w);
+                    }
+                }
+                if (Puffer.Count > PufferGroesse) Puffer.RemoveRange(0, Puffer.Count - PufferGroesse);
+            }
+
+            Action<ProtokollZeile> neu = NeueZeile;
+            if (neu == null) return;
+            foreach (ProtokollZeile z in melden) neu(z);
+        }
+
+        // Aufbewahrung: Tagesdateien aelter als die Frist entfernen.
+        private static void AlteEntfernen(string ordner)
+        {
+            try
+            {
+                DateTime grenze = DateTime.Now.AddDays(-AufbewahrungTage);
+                foreach (string f in Directory.GetFiles(ordner, "mkv2mp4-*.log"))
+                    if (File.GetLastWriteTime(f) < grenze) File.Delete(f);
+            }
+            catch { }
+        }
+
+        // Die letzten Zeilen der Tagesdatei anzeigen, damit das Protokoll den Neustart uebersteht.
+        private static void BestandLaden()
+        {
+            try
+            {
+                string datei;
+                lock (Sperre) { datei = _datei; }
+                if (datei == null || !File.Exists(datei)) return;
+                string[] zeilen = File.ReadAllLines(datei);
+                int von = Math.Max(0, zeilen.Length - BestandZeilen);
+                for (int i = von; i < zeilen.Length; i++)
+                {
+                    if (zeilen[i].Length == 0) continue;
+                    Puffer.Add(ProtokollZeile.AusZeile(zeilen[i]));
+                }
+            }
+            catch { }
+        }
+    }
+
+    // Eigenes Fenster fuer das Protokoll: farbige Zeilen, Kopieren, Speichern, Schliessen.
+    internal sealed class ProtokollFenster : Window
+    {
+        private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='$TITEL$' Width='920' Height='580' MinWidth='640' MinHeight='360'
+        $FENSTERKOPF$
+  <Window.Resources>
+    $BTNSTYLE$
+  </Window.Resources>
+  <Grid Margin='10'>
+    <Grid.RowDefinitions>
+      <RowDefinition Height='Auto'/>
+      <RowDefinition Height='*'/>
+      <RowDefinition Height='Auto'/>
+    </Grid.RowDefinitions>
+    <TextBlock x:Name='LblPfad' Grid.Row='0' Foreground='#4B5563' Margin='0,0,0,6' TextTrimming='CharacterEllipsis'/>
+    <RichTextBox x:Name='TxtLog' Grid.Row='1' IsReadOnly='True' BorderBrush='#D8DDE4' BorderThickness='1'
+                 Background='White' FontFamily='Consolas' FontSize='11' VerticalScrollBarVisibility='Auto'
+                 HorizontalScrollBarVisibility='Auto' IsDocumentEnabled='False'/>
+    <StackPanel Grid.Row='2' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,8,0,0'>
+      <Button x:Name='BtnKopieren' Content='$KOPIEREN$' Style='{StaticResource Btn}' Margin='0,0,6,0'/>
+      <Button x:Name='BtnSpeichern' Content='$SPEICHERN$' Style='{StaticResource Btn}' Margin='0,0,6,0'/>
+      <Button x:Name='BtnSchliessen' Content='$SCHLIESSEN$' Style='{StaticResource Btn}'/>
+    </StackPanel>
+  </Grid>
+</Window>";
+
+        private readonly RichTextBox _text;
+        private readonly TextBlock _pfad;
+
+        public ProtokollFenster()
+        {
+            string xaml = Xaml
+                .Replace("$TITEL$", Texte.ProtokollTitel)
+                .Replace("$BTNSTYLE$", XamlStil.Btn)
+                .Replace("$FENSTERKOPF$", FensterStil.Kopf)
+                .Replace("$KOPIEREN$", Texte.Kopieren)
+                .Replace("$SPEICHERN$", Texte.Speichern)
+                .Replace("$SCHLIESSEN$", Texte.Schliessen);
+
+            Window w = (Window)XamlReader.Parse(xaml);
+            Helfer.UebernehmeFenster(this, w);
+            Icon = Helfer.Logo();
+
+            _text = (RichTextBox)w.FindName("TxtLog");
+            _pfad = (TextBlock)w.FindName("LblPfad");
+            _pfad.Text = Protokoll.Fehler == null
+                ? Protokoll.Datei()
+                : "Protokoll nur im Fenster - " + Protokoll.Fehler;
+
+            _text.Document.Blocks.Clear();
+            ((Button)w.FindName("BtnKopieren")).Click += delegate { Kopieren(); };
+            ((Button)w.FindName("BtnSpeichern")).Click += delegate { Speichern(); };
+            ((Button)w.FindName("BtnSchliessen")).Click += delegate { Close(); };
+        }
+
+        public void Anhaengen(ProtokollZeile z)
+        {
+            Run lauf = new Run(z.AlsZeile());
+            lauf.Foreground = new SolidColorBrush(z.Farbe());
+            Paragraph absatz = new Paragraph(lauf);
+            absatz.Margin = new Thickness(0);
+            absatz.LineHeight = 15;
+            _text.Document.Blocks.Add(absatz);
+            _text.ScrollToEnd();
+        }
+
+        private string Inhalt()
+        {
+            TextRange bereich = new TextRange(_text.Document.ContentStart, _text.Document.ContentEnd);
+            return bereich.Text;
+        }
+
+        private void Kopieren()
+        {
+            try { Clipboard.SetText(Inhalt()); } catch { }
+        }
+
+        private void Speichern()
+        {
+            Microsoft.Win32.SaveFileDialog d = new Microsoft.Win32.SaveFileDialog();
+            d.Title = Texte.SpeicherDialog;
+            d.Filter = "Protokoll (*.log)|*.log|Textdatei (*.txt)|*.txt";
+            d.FileName = "mkv2mp4-protokoll-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log";
+            if (d.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(d.FileName, Inhalt(), new UTF8Encoding(true));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, Texte.ProtokollTitel);
+            }
+        }
     }
 
     internal static class Program
@@ -2592,10 +3095,13 @@ $BTNSTYLE$
                 System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
                 Application app = new Application();
+                Protokoll.Starten();
+                Protokoll.Schreibe(ProtokollStufe.Info, "Programm gestartet, Version " + Helfer.ProgrammVersion());
                 string[] dateien = null;
             if (!string.IsNullOrEmpty(dateienArg))
                 dateien = dateienArg.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben, alleSpuren, dateien));
+                Protokoll.Beenden();
             }
             catch (Exception ex)
             {
