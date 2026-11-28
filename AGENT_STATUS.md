@@ -283,6 +283,25 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `28FD25FA4948FEC8FFE629B48E29DBF8CCDF87C89F76FC6DBF0888B7CBBD3617`); lokaler Commit,
   nicht gepusht.
 
+### v3.23 — Portable Protokollhistorie + konsequente Portable-Dateiverwaltung (LOG-012/FIX-013)
+
+- Protokolle liegen **direkt neben der EXE** (kein `Logs`-Unterordner): `mkv2mp4_<Datum>_<Zeit>.log`
+  je Sitzung, Namenskollisionen über `_2`, `_3` (atomar via `FileMode.CreateNew`); beim Beenden
+  wird geschlossen, nicht gelöscht.
+- Größe: 5 MB je Datei, danach Fortsetzung `…_teil2.log`; Aufbewahrung 20 Dateien, älteste
+  abgeschlossene werden entfernt, die aktive nie; Fehlschläge werden protokolliert.
+- Fenster: Auswahlliste (neueste zuerst, aktive markiert), Live nur für die laufende Sitzung,
+  zusätzlich „Löschen" mit Bestätigung; aktives Protokoll gesperrt.
+- `lastdir.txt` liegt neben der EXE statt in `%APPDATA%\mkv2mp4`.
+- Alle Pfade über `Helfer.ProgrammOrdner()` (`AppDomain.CurrentDomain.BaseDirectory`), unabhängig
+  vom Arbeitsverzeichnis; Portable-Regel dauerhaft in `AGENTS.md` verankert.
+- Belege: zwei Starts → zwei Dateien; Absturz → Datei bleibt ohne „Programm beendet"; 3 gleichzeitig
+  → `.log`, `_2.log`, `_3.log`; Rotation bei 4 KB-Testbuild (Teil1 4045 B, Teil2 1881 B); 8 Starts →
+  genau 6 Dateien (Testgrenze); Fensterliste/Löschen/Schutz; schreibgeschützter Ordner → Hinweis im
+  Fenster, keine Ausweichdatei; Ordner verschoben → alles wandert mit; Dateizugriffsüberwachung
+  (`FileSystemWatcher` auf `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%`, Registry): kein Zugriff.
+- Audit: Produktivcode 0 Klone.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

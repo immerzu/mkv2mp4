@@ -66,6 +66,20 @@ Englisch). Übersteuern mit `-sprache de` bzw. `-sprache en`. Alle Texte stehen 
 `Texte`; XAML nutzt `$PLATZHALTER$`, ersetzt in `XamlBauen()`. Neue Texte immer in beiden
 Sprachen ergänzen.
 
+## Portable — verbindlich (FIX-013)
+
+Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für programmeigene Dateien.
+
+- Erlaubt sind dort (ohne Unterordner): Protokolle `mkv2mp4_<Datum>_<Zeit>.log` (höchstens 20,
+  je 5 MB mit Fortsetzungsdatei) und `lastdir.txt`.
+- Verboten: `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%`, Registry, Ausweichordner, Abhängigkeit vom
+  aktuellen Arbeitsverzeichnis.
+- Alle Pfade über `Helfer.ProgrammOrdner()` ableiten (`AppDomain.CurrentDomain.BaseDirectory`);
+  neue Dateien immer dort ablegen.
+- Fehlende Schreibrechte: nur verständlicher Hinweis (Fensterprotokoll), niemals ausweichen.
+- Einzige Ausnahme: vom Benutzer gewählte Quell-, Ziel- und Exportpfade.
+- Gilt dauerhaft auch für alle künftigen Änderungen.
+
 ## Harte Regeln
 
 - **Nie neu kodieren.** Video- und Tonspur-Codecs, die MP4 nicht aufnimmt (z. B. DTS), sind ein

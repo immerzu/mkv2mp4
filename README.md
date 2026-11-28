@@ -25,10 +25,11 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
 - „Protokoll" öffnet ein eigenes Fenster mit allen Vorgängen (Zeitstempel, grün/orange/rot);
-  „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live. Die portable Fassung
-  schreibt `mkv2mp4.log` **neben die EXE** (dort, von wo das Programm läuft) und löscht die Datei
-  beim Beenden wieder; der Fensterinhalt bleibt bis zum Schließen erhalten. Ist der Ordner nicht
-  beschreibbar, bleibt das Protokoll im Fenster und weist darauf hin. Keine Telemetrie.
+  „Kopieren", „Speichern …", „Löschen", „Schließen". Neue Einträge erscheinen live, frühere
+  Sitzungen sind über die Auswahlliste abrufbar (neueste zuerst). Jede Sitzung schreibt
+  `mkv2mp4_<Datum>_<Zeit>.log` **neben die EXE**; höchstens 20 Dateien, je 5 MB mit
+  Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im Fenster und weist
+  darauf hin. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
 - Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
@@ -73,6 +74,15 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden" angezeigt.
 - Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. DTS), führen zum Fehler statt zu
   einer Neukodierung.
+
+### Portable
+
+- Folgeversionen liegen immer im Verzeichnis der gestarteten EXE: `mkv2mp4_<Datum>_<Zeit>.log`
+  (höchstens 20 Dateien, je 5 MB mit Fortsetzungsdatei) und `lastdir.txt`.
+- Kein Schreiben nach `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` oder in die Registry, kein
+  Unterordner; das Arbeitsverzeichnis spielt keine Rolle. Ordner verschieben genügt.
+- Bei fehlenden Schreibrechten bleibt nur das Fensterprotokoll, mit Hinweis; es wird nicht
+  ausgewichen.
 
 ### Sprache
 
@@ -133,9 +143,10 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.
 - "Log" opens a separate window with every operation (timestamp, green/orange/red); "Copy",
-  "Save …", "Close". New entries appear live. The portable build writes `mkv2mp4.log` **next to the
-  EXE** (where the program is started from) and deletes it on exit; the window keeps its content
-  until closed. If the folder is not writable, the log stays in the window and says so. No telemetry.
+  "Save …", "Delete", "Close". New entries appear live; earlier sessions can be picked from the
+  list (newest first). Each session writes `mkv2mp4_<date>_<time>.log` **next to the EXE**; at most
+  20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
+  window and says so. No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
 - All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
@@ -179,6 +190,14 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Source files are **never** modified or deleted.
 - Existing MP4 files are **not** overwritten; they are shown as "Present".
 - Video/audio codecs that MP4 cannot hold (e.g. DTS) cause an error instead of re-encoding.
+
+### Portable
+
+- All program files live next to the started EXE: `mkv2mp4_<date>_<time>.log` (at most 20 files,
+  5 MB each with a continuation file) and `lastdir.txt`.
+- Nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` or the registry, there is no
+  subfolder, and the working directory does not matter. Moving the folder is enough.
+- Without write permission only the window log remains, with a notice; no fallback location.
 
 ### Language
 
