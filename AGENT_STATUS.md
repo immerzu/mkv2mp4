@@ -301,6 +301,9 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Fenster, keine Ausweichdatei; Ordner verschoben → alles wandert mit; Dateizugriffsüberwachung
   (`FileSystemWatcher` auf `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%`, Registry): kein Zugriff.
 - Audit: Produktivcode 0 Klone.
+- Stand: Version 3.23.0.0, `1Ausgabe\mkv2mp4_v3.23.exe` (681.472 B, SHA-256
+  `3646360942A44327967611E7356585A2392EDF827EB256A30E2AC9BA08BE68E4`); lokaler Commit,
+  nicht gepusht. Alte EXEs 3.04–3.20 liegen weiterhin unverändert in `1Ausgabe\!old`.
 
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
