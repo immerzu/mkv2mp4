@@ -268,6 +268,21 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `EEFFBEFA01D634F9185E4F0D167F4146079231BEE20796F751653198407CF344`); lokaler Commit,
   nicht gepusht.
 
+### v3.22 — Protokoll portabel neben der EXE, Löschen beim Beenden
+
+- Speicherort: `AppDomain.CurrentDomain.BaseDirectory` (Ordner der EXE), Datei `mkv2mp4.log`;
+  kein `%LOCALAPPDATA%` mehr, keine Tagesdateien, keine Aufbewahrungsfrist.
+- `Protokoll.Beenden` schreibt „Programm beendet", schließt die Datei und löscht sie (10 Versuche,
+  100 ms Abstand). Der Fensterinhalt bleibt bis zum Schließen lesbar.
+- Rest einer abgestürzten Sitzung wird beim Start weiterhin geladen (Diagnose) und weitergeführt.
+- Belege: portable Kopie in `%TEMP%\portable` — Log lag während des Laufs daneben (2 Zeilen),
+  nach dem Beenden fehlte es, Ordner enthielt nur die EXE; gesperrte `mkv2mp4.log` →
+  „Protokoll nur im Fenster" + Warnzeile, Programm lief weiter; 3 parallele Läufe unverändert.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.22.0.0, `1Ausgabe\mkv2mp4_v3.22.exe` (671.744 B, SHA-256
+  `28FD25FA4948FEC8FFE629B48E29DBF8CCDF87C89F76FC6DBF0888B7CBBD3617`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

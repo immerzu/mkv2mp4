@@ -2806,8 +2806,7 @@ $BTNSTYLE$
 
     internal static class Protokoll
     {
-        private const int MaxBytes = 2 * 1024 * 1024;    // je Tagesdatei
-        private const int AufbewahrungTage = 14;
+        private const int MaxBytes = 2 * 1024 * 1024;    // je Lauf
         private const int PufferGroesse = 2000;          // Zeilen im Fenster
         private const int BestandZeilen = 500;           // aus der Datei beim Start
 
@@ -2823,9 +2822,19 @@ $BTNSTYLE$
 
         public static event Action<ProtokollZeile> NeueZeile;
 
+        // Portable: das Protokoll liegt neben der EXE, also dort, von wo das Programm laeuft.
         public static string Ordner()
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mkv2mp4", "logs");
+            try
+            {
+                string basis = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(basis)) return basis.TrimEnd('\\');
+            }
+            catch { }
+            string pfad = null;
+            try { pfad = typeof(Protokoll).Assembly.Location; } catch { }
+            if (!string.IsNullOrEmpty(pfad)) return Path.GetDirectoryName(pfad);
+            return Directory.GetCurrentDirectory();
         }
 
         public static string Datei()
@@ -2845,12 +2854,10 @@ $BTNSTYLE$
             {
                 lock (Sperre)
                 {
-                    Directory.CreateDirectory(ordner);
-                    AlteEntfernen(ordner);
-                    _datei = Path.Combine(ordner, "mkv2mp4-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log");
+                    _datei = Path.Combine(ordner, "mkv2mp4.log");
                     _groesse = File.Exists(_datei) ? new FileInfo(_datei).Length : 0;
                 }
-                // Erst lesen, dann schreiben: so ist die Tagesdatei beim Laden nicht selbst geoeffnet.
+                // Erst lesen, dann schreiben: Reste eines abgestuerzten Laufs bleiben so lesbar.
                 BestandLaden();
                 lock (Sperre)
                 {
@@ -2863,7 +2870,7 @@ $BTNSTYLE$
             catch (Exception ex)
             {
                 Fehler = ex.Message;
-                Schreibe(ProtokollStufe.Warnung, "Protokollordner nicht beschreibbar (" + ordner + "): " + ex.Message
+                Schreibe(ProtokollStufe.Warnung, "Protokoll nicht speicherbar (" + ordner + "): " + ex.Message
                     + " - Eintraege bleiben nur im Fenster.");
             }
         }
@@ -2871,13 +2878,28 @@ $BTNSTYLE$
         public static void Beenden()
         {
             Schreibe(ProtokollStufe.Info, "Programm beendet");
+            string datei;
             lock (Sperre)
             {
+                datei = _datei;
                 if (_schreiber != null)
                 {
                     try { _schreiber.Dispose(); } catch { }
                     _schreiber = null;
                 }
+                _datei = null;
+            }
+            // Portable-Version: die Protokolldatei existiert nur, solange das Programm laeuft.
+            if (datei == null) return;
+            for (int versuch = 0; versuch < 10; versuch++)
+            {
+                try
+                {
+                    if (!File.Exists(datei)) return;
+                    File.Delete(datei);
+                    return;
+                }
+                catch { System.Threading.Thread.Sleep(100); }
             }
         }
 
@@ -2938,17 +2960,6 @@ $BTNSTYLE$
             foreach (ProtokollZeile z in melden) neu(z);
         }
 
-        // Aufbewahrung: Tagesdateien aelter als die Frist entfernen.
-        private static void AlteEntfernen(string ordner)
-        {
-            try
-            {
-                DateTime grenze = DateTime.Now.AddDays(-AufbewahrungTage);
-                foreach (string f in Directory.GetFiles(ordner, "mkv2mp4-*.log"))
-                    if (File.GetLastWriteTime(f) < grenze) File.Delete(f);
-            }
-            catch { }
-        }
 
         // Die letzten Zeilen der Tagesdatei anzeigen, damit das Protokoll den Neustart uebersteht.
         private static void BestandLaden()

@@ -25,10 +25,10 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
 - „Protokoll" öffnet ein eigenes Fenster mit allen Vorgängen (Zeitstempel, grün/orange/rot);
-  „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live. Gespeichert wird
-  automatisch unter `%LOCALAPPDATA%\mkv2mp4\logs\mkv2mp4-<Datum>.log` (tagesbezogen, max. 2 MB
-  je Tag, 14 Tage Aufbewahrung, keine Telemetrie). Ist der Ordner nicht beschreibbar, bleibt das
-  Protokoll im Fenster und weist darauf hin.
+  „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live. Die portable Fassung
+  schreibt `mkv2mp4.log` **neben die EXE** (dort, von wo das Programm läuft) und löscht die Datei
+  beim Beenden wieder; der Fensterinhalt bleibt bis zum Schließen erhalten. Ist der Ordner nicht
+  beschreibbar, bleibt das Protokoll im Fenster und weist darauf hin. Keine Telemetrie.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
 - Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
@@ -133,9 +133,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.
 - "Log" opens a separate window with every operation (timestamp, green/orange/red); "Copy",
-  "Save …", "Close". New entries appear live. Logs are written automatically to
-  `%LOCALAPPDATA%\mkv2mp4\logs\mkv2mp4-<date>.log` (daily files, max. 2 MB per day, 14 days
-  retention, no telemetry). If the folder is not writable, the log stays in the window and says so.
+  "Save …", "Close". New entries appear live. The portable build writes `mkv2mp4.log` **next to the
+  EXE** (where the program is started from) and deletes it on exit; the window keeps its content
+  until closed. If the folder is not writable, the log stays in the window and says so. No telemetry.
 - Per-file status: waiting, active, done, present, error.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
 - All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
