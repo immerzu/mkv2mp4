@@ -9,8 +9,10 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 
 namespace Mkv2Mp4
@@ -225,6 +227,7 @@ namespace Mkv2Mp4
         public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
         public static string AbgebrochenKurz { get { return W("Abgebrochen", "Cancelled"); } }
+        public static string VersionAnzeige(string version) { return W("Version " + version, "Version " + version); }
         public static string NichtGeloescht(int n, string name)
         {
             return De ? n + " Datei(en) konnten nicht gelöscht werden (z. B. " + name + ")."
@@ -620,6 +623,14 @@ namespace Mkv2Mp4
             }
         }
 
+        // Angezeigte Version aus der Assembly (VersionInfo.cs, gesetzt beim Build).
+        public static string ProgrammVersion()
+        {
+            System.Version v = typeof(Helfer).Assembly.GetName().Version;
+            if (v == null) return "-";
+            return v.Major + "." + v.Minor.ToString("00");
+        }
+
         // Logo aus der eingebetteten Ressource (build.ps1: /resource:src\logo.png,Mkv2Mp4.logo.png)
         public static ImageSource Logo()
         {
@@ -693,7 +704,15 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
       <TextBlock x:Name='LblZaehler' Grid.Column='1' Text='' FontSize='12' Foreground='#4B5563' VerticalAlignment='Center' Margin='12,0'/>
-      <Image x:Name='LogoBild' Grid.Column='2' Width='36' Height='36' VerticalAlignment='Center' HorizontalAlignment='Right'/>
+      <Button x:Name='BtnLogo' Grid.Column='2' HorizontalAlignment='Right' VerticalAlignment='Center'
+              Cursor='Hand' Focusable='False'>
+        <Button.Template>
+          <ControlTemplate TargetType='Button'>
+            <Border Background='Transparent'><ContentPresenter/></Border>
+          </ControlTemplate>
+        </Button.Template>
+        <Image x:Name='LogoBild' Width='36' Height='36'/>
+      </Button>
     </Grid>
 
     <Grid Grid.Row='1'>
@@ -845,6 +864,9 @@ $BTNSTYLE$
         private ProgressBar _barGesamt;
         private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu, _btnSpuren;
         private TextBlock _stLinks, _stRechts;
+        private Button _btnLogo;
+        private Popup _toast;
+        private System.Windows.Threading.DispatcherTimer _toastTimer;
 
         private volatile bool _abbrechen;
         private bool _pausiert;
@@ -939,6 +961,12 @@ $BTNSTYLE$
 
             Image logo = (Image)w.FindName("LogoBild");
             if (logo != null) logo.Source = Helfer.Logo();
+            _btnLogo = (Button)w.FindName("BtnLogo");
+            if (_btnLogo != null)
+            {
+                _btnLogo.ToolTip = Texte.VersionAnzeige(Helfer.ProgrammVersion());
+                _btnLogo.Click += delegate { ZeigeVersion(); };
+            }
 
             _liste.ItemsSource = _jobs;
 
@@ -1294,6 +1322,52 @@ $BTNSTYLE$
             return z;
         }
 
+        // Klick auf das Logo: Hinweis mit der Programmversion, nach zwei Sekunden wieder aus.
+        private void ZeigeVersion()
+        {
+            if (_btnLogo == null) return;
+            if (_toast == null)
+            {
+                TextBlock text = new TextBlock();
+                text.FontSize = 12;
+                text.Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37));
+                text.Text = Texte.VersionAnzeige(Helfer.ProgrammVersion());
+
+                Border rahmen = new Border();
+                rahmen.CornerRadius = new CornerRadius(4);
+                rahmen.BorderThickness = new Thickness(1);
+                rahmen.BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD0, 0xD9));
+                rahmen.Background = new LinearGradientBrush(Color.FromRgb(0xFF, 0xFF, 0xFF), Color.FromRgb(0xE6, 0xEB, 0xF1), 90);
+                rahmen.Padding = new Thickness(10, 5, 10, 5);
+                DropShadowEffect schatten = new DropShadowEffect();
+                schatten.Color = Colors.Black;
+                schatten.Opacity = 0.12;
+                schatten.BlurRadius = 3;
+                schatten.ShadowDepth = 1;
+                schatten.Direction = 270;
+                rahmen.Effect = schatten;
+                rahmen.Child = text;
+
+                _toast = new Popup();
+                _toast.Child = rahmen;
+                _toast.PlacementTarget = _btnLogo;
+                _toast.Placement = PlacementMode.Bottom;
+                _toast.VerticalOffset = 4;
+                _toast.StaysOpen = true;
+                _toast.AllowsTransparency = true;
+                _toast.PopupAnimation = PopupAnimation.Fade;
+
+                _toastTimer = new System.Windows.Threading.DispatcherTimer();
+                _toastTimer.Interval = TimeSpan.FromSeconds(2);
+                _toastTimer.Tick += delegate { _toastTimer.Stop(); _toast.IsOpen = false; };
+            }
+            // Rechtsbuendig unter dem Logo: Breite messen, dann den Versatz setzen.
+            _toast.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            _toast.HorizontalOffset = _btnLogo.ActualWidth - _toast.Child.DesiredSize.Width;
+            if (!_toast.IsOpen) _toast.IsOpen = true;   // kein zweites Fenster bei erneutem Klick
+            _toastTimer.Stop();
+            _toastTimer.Start();                        // die zwei Sekunden beginnen neu
+        }
         private void StatistikAktualisieren()
         {
             Zaehlung z = Zaehlen();
@@ -2270,6 +2344,7 @@ $BTNSTYLE$
 
         private void OnClosing(object sender, CancelEventArgs e)
         {
+            if (_toast != null) _toast.IsOpen = false;
             if (_laeuft)
             {
                 e.Cancel = true;

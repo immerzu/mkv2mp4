@@ -232,6 +232,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `4012B757491A64BAD0C12F9719FA7BB830461E5CF2C0B6940141B16CE081D804`); lokaler Commit,
   nicht gepusht.
 
+### v3.20 — Versionsanzeige per Symbolklick (UI-010)
+
+- Das Logo oben rechts ist jetzt ein `Button` mit rahmenlosem Template (optisch unverändert,
+  Mauszeiger Hand, Tooltip mit Version). Klick öffnet ein `Popup` (abgerundet, gleicher Schatten
+  wie die Buttons) unterhalb des Symbols mit „Version x.xx".
+- Version aus der Assembly (`Assembly.GetName().Version`, Major + zweistelliger Minor), nicht fest
+  hinterlegt. Popup schließt nach 2 s (`DispatcherTimer`); erneuter Klick startet die Zeit neu und
+  öffnet kein zweites Fenster; beim Schließen des Hauptfensters wird es beendet.
+- Belege: Klick → Popup vorhanden (1), nach 2,4 s weg; 5 schnelle Klicks → genau 1 Popup, danach
+  weg; während einer laufenden Konvertierung 3× geklickt → Fortschritt lief weiter (8 → 20 → 32 %),
+  Abschluss 3/3, 100 %; Screenshot `toast-320b.png`.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.20.0.0, `1Ausgabe\mkv2mp4_v3.20.exe` (651.776 B, SHA-256
+  `2B66A4140DAF86C926475EB4133219216039CDAA286AB0AC8D89D245406E69DC`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
