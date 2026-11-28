@@ -24,10 +24,10 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
-- „Protokoll" öffnet ein eigenes Fenster mit allen Vorgängen (Zeitstempel, grün/orange/rot);
-  „Kopieren", „Speichern …", „Löschen", „Schließen". Neue Einträge erscheinen live, frühere
-  Sitzungen sind über die Auswahlliste abrufbar (neueste zuerst). Jede Sitzung schreibt
-  `mkv2mp4_<Datum>_<Zeit>.log` **neben die EXE**; höchstens 20 Dateien, je 5 MB mit
+- „Protokoll" öffnet ein eigenes Fenster mit dem laufenden Protokoll (Zeitstempel,
+  grün/orange/rot); „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live.
+  Nach Abschluss eines Laufs wird das Protokoll automatisch als `mkv2mp4_<Datum>_<Zeit>.log`
+  **neben die EXE** geschrieben (Abschlusszeit); höchstens 20 Dateien, je 5 MB mit
   Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im Fenster und weist
   darauf hin. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
@@ -142,11 +142,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - 1 to 3 parallel conversions; further files start automatically.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.
-- "Log" opens a separate window with every operation (timestamp, green/orange/red); "Copy",
-  "Save …", "Delete", "Close". New entries appear live; earlier sessions can be picked from the
-  list (newest first). Each session writes `mkv2mp4_<date>_<time>.log` **next to the EXE**; at most
-  20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
-  window and says so. No telemetry, no data outside the program folder.
+- "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
+  "Save …", "Close". New entries appear live. When a run finishes, the log is written automatically
+  as `mkv2mp4_<date>_<time>.log` **next to the EXE** (finish time); at most 20 files, 5 MB each with
+  a continuation file. If the folder is not writable, the log stays in the window and says so.
+  No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
 - All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable

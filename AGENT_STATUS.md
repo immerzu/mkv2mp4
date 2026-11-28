@@ -305,6 +305,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `3646360942A44327967611E7356585A2392EDF827EB256A30E2AC9BA08BE68E4`); lokaler Commit,
   nicht gepusht. Alte EXEs 3.04–3.20 liegen weiterhin unverändert in `1Ausgabe\!old`.
 
+### v3.24 — Protokoll vereinfacht: eine Datei je abgeschlossenem Lauf (LOG-014)
+
+- Auswahlliste und Löschen-Button entfernt; das Fenster zeigt nur das laufende Protokoll
+  (Kopieren, Speichern …, Schließen) mit Hinweis „Wird beim Abschluss eines Laufs neben der EXE
+  gespeichert."
+- Während der Sitzung nur Puffer im Speicher; `Abschluss()` ruft `Protokoll.Speichern()`:
+  Datei `mkv2mp4_<yyyy-MM-dd_HH-mm-ss>.log` (Abschlusszeit) neben der EXE, atomar via
+  `FileMode.CreateNew` (Kollision → `_2`, `_3`), 5 MB je Datei mit `_teil2`, Aufbewahrung
+  20 Dateien (älteste zuerst).
+- `Abschluss()` hat einen Mehrfachaufruf-Schutz (mehrere Jobs enden gleichzeitig); die
+  Speicherbestätigung geht nur an die Anzeige, nicht in den Puffer (sonst leere Folgedateien).
+- Belege: 2 Läufe → 2 Dateien (1992/1863 B), je 3 Konvertierungen; zwei Instanzen gleichzeitig →
+  `.log` + `_2.log` (961 B, identischer Zeitstempel); Rotation im 4-KB-Testbuild (4071 + 1564 B);
+  Aufbewahrung im 6-Datei-Testbuild (8 Läufe → genau 6); schreibgeschützter Ordner → Warnzeile,
+  keine Datei; Start aus fremdem Arbeitsverzeichnis; Zugriffsüberwachung: keine Datei außerhalb.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.24.0.0, `1Ausgabe\mkv2mp4_v3.24.exe` (673.280 B, SHA-256
+  `91263DD4D7046C35FB9F212035B6B3C3AC98AC0B3C121F16193246E4724FB57B`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

@@ -180,16 +180,7 @@ namespace Mkv2Mp4
         public static string Speichern { get { return W("Speichern …", "Save …"); } }
         public static string Schliessen { get { return W("Schließen", "Close"); } }
         public static string SpeicherDialog { get { return W("Protokoll speichern", "Save log"); } }
-        public static string Protokolle { get { return W("Protokolle:", "Logs:"); } }
-        public static string Loeschen { get { return W("Löschen", "Delete"); } }
-        public static string ProtokollLeer { get { return W("Kein Protokoll vorhanden.", "No log available."); } }
-        public static string ProtokollLive { get { return W("  (live)", "  (live)"); } }
-        public static string ProtokollNurFenster { get { return W("Diese Sitzung (nur im Fenster)", "This session (window only)"); } }
-        public static string ProtokollAktivSchutz { get { return W("Das laufende Protokoll kann nicht gelöscht werden.", "The current log cannot be deleted."); } }
-        public static string ProtokollLoeschenFrage(string datei)
-        {
-            return De ? "Protokoll löschen?\n\n" + datei : "Delete log?\n\n" + datei;
-        }
+        public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs neben der EXE gespeichert.", "Saved next to the EXE when a run finishes."); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
         public static string SpalteSprache { get { return W("Sprache", "Language"); } }
@@ -2506,6 +2497,7 @@ $BTNSTYLE$
 
         private void Abschluss()
         {
+            if (!_laeuft) return;   // genau ein Abschluss je Lauf (mehrere Jobs enden gleichzeitig)
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
 
@@ -2529,6 +2521,8 @@ $BTNSTYLE$
                 + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
             if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Erster Fehler: " + fehlerName + ": " + fehlerGrund);
+            // Lauf abgeschlossen: Protokoll automatisch neben der EXE ablegen.
+            Protokoll.Speichern();
             _laufStart = DateTime.MinValue;
         }
 
@@ -2832,193 +2826,127 @@ $BTNSTYLE$
         private const int MaxDateien = 6;                // Testbuild: kleine Aufbewahrung
 #else
         private const int MaxBytes = 5 * 1024 * 1024;    // je Datei
-        private const int MaxDateien = 20;               // gesamt im Ordner
+        private const int MaxDateien = 20;               // gesamt im Programmordner
 #endif
         private const int PufferGroesse = 2000;          // Zeilen im Fenster
-        private const int AnzeigeZeilen = 5000;          // Zeilen beim Anzeigen einer Datei
-        private const string Praefix = "mkv2mp4_";
-        private const string Endung = ".log";
 
         private static readonly object Sperre = new object();
         private static readonly List<ProtokollZeile> Puffer = new List<ProtokollZeile>();
-        private static StreamWriter _schreiber;
-        private static string _datei;
-        private static string _basis;
-        private static int _teil;
-        private static long _groesse;
-        private static bool _raeumtAuf;
 
         // Text, falls der Ordner nicht beschreibbar ist; null = alles in Ordnung.
         public static string Fehler { get; private set; }
 
         public static event Action<ProtokollZeile> NeueZeile;
 
-        // Portable: alles liegt im Unterordner Logs neben der EXE.
-        public static string Ordner()
-        {
-            // Portable: Protokolle liegen direkt neben der EXE, ohne Unterordner.
-            return Helfer.ProgrammOrdner();
-        }
-
-        public static string Datei()
-        {
-            lock (Sperre) { return _datei; }
-        }
-
         public static List<ProtokollZeile> Alle()
         {
             lock (Sperre) { return new List<ProtokollZeile>(Puffer); }
         }
 
-        // Eine neue Sitzungsdatei anlegen: mkv2mp4_2026-11-28_09-15-38.log,
-        // bei Namenskollision (gleiche Sekunde, zweite Instanz) mit _2, _3 ...
+        // Eine Sitzung beginnt: nur der Puffer wird gefuehrt, Dateien entstehen beim Abschluss.
         public static void Starten()
         {
-            string ordner = Ordner();
+            lock (Sperre) { Puffer.Clear(); }
+            Fehler = null;
+        }
+
+        // Programmende: nur festhalten; Dateien entstehen beim Abschluss eines Laufs.
+        public static void Beenden()
+        {
+            Schreibe(ProtokollStufe.Info, "Programm beendet");
+        }
+
+        public static void Schreibe(ProtokollStufe stufe, string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            ProtokollZeile z = new ProtokollZeile();
+            z.Zeit = DateTime.Now;
+            z.Stufe = stufe;
+            z.Text = text;
+
+            lock (Sperre)
+            {
+                Puffer.Add(z);
+                if (Puffer.Count > PufferGroesse) Puffer.RemoveRange(0, Puffer.Count - PufferGroesse);
+            }
+
+            Action<ProtokollZeile> neu = NeueZeile;
+            if (neu != null) neu(z);
+        }
+
+        // Nach einem abgeschlossenen Lauf: den Puffer als Logdatei neben die EXE schreiben.
+        // Name mit Abschlusszeit; vorhandene Dateien werden nie ueberschrieben.
+        public static string Speichern()
+        {
+            List<ProtokollZeile> zeilen;
+            lock (Sperre)
+            {
+                zeilen = new List<ProtokollZeile>(Puffer);
+                Puffer.Clear();
+            }
+            if (zeilen.Count == 0) return null;
+
+            string ordner = Helfer.ProgrammOrdner();
+            string stamm = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            string ergebnis = null;
             try
             {
-                Directory.CreateDirectory(ordner);
-                lock (Sperre)
+                int teil = 1;
+                int index = 0;
+                while (index < zeilen.Count)
                 {
-                    _basis = Praefix + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
-                    _teil = 1;
-                    _schreiber = OeffneEindeutig(ordner, DateiName(_basis, 1), out _datei);
-                    _groesse = 0;
-                    Fehler = null;
+                    string name = stamm + (teil > 1 ? "_teil" + teil : "") + ".log";
+                    StringBuilder block = new StringBuilder();
+                    int bytes = 0;
+                    while (index < zeilen.Count)
+                    {
+                        string zeile = zeilen[index].AlsZeile() + Environment.NewLine;
+                        int laenge = Encoding.UTF8.GetByteCount(zeile);
+                        if (bytes > 0 && bytes + laenge > MaxBytes) break;
+                        block.Append(zeile);
+                        bytes += laenge;
+                        index++;
+                    }
+                    string pfad = SchreibeEindeutig(ordner, name, block.ToString());
+                    if (ergebnis == null) ergebnis = pfad;
+                    if (index < zeilen.Count) teil++;
                 }
-                Schreibe(ProtokollStufe.Info, "Protokolldatei: " + Datei());
-                AufraeumenMitMeldung();
+                Fehler = null;
+                Aufraeumen(ordner, ergebnis);
+                // Bestaetigung nur anzeigen, nicht in den Puffer: sonst entstuenden beim
+                // naechsten Abschluss leere Folgedateien.
+                ProtokollZeile z = new ProtokollZeile();
+                z.Zeit = DateTime.Now;
+                z.Stufe = ProtokollStufe.Erfolg;
+                z.Text = "Protokoll gespeichert: " + ergebnis;
+                Action<ProtokollZeile> neu = NeueZeile;
+                if (neu != null) neu(z);
+                return ergebnis;
             }
             catch (Exception ex)
             {
                 Fehler = ex.Message;
                 Schreibe(ProtokollStufe.Warnung, "Protokoll nicht speicherbar (" + ordner + "): " + ex.Message
                     + " - Eintraege bleiben nur im Fenster.");
+                return null;
             }
         }
 
-        public static void Beenden()
+        // CreateNew ist atomar: vorhandene Dateien werden nie ueberschrieben, gleichzeitig
+        // speichernde Instanzen bekommen automatisch _2, _3 ...
+        private static string SchreibeEindeutig(string ordner, string name, string inhalt)
         {
-            Schreibe(ProtokollStufe.Info, "Programm beendet");
-            lock (Sperre)
-            {
-                if (_schreiber != null)
-                {
-                    try { _schreiber.Dispose(); } catch { }
-                    _schreiber = null;
-                }
-            }
-        }
-
-        public static void Schreibe(ProtokollStufe stufe, string text)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            List<ProtokollZeile> melden = new List<ProtokollZeile>();
-
-            lock (Sperre)
-            {
-                ProtokollZeile z = new ProtokollZeile();
-                z.Zeit = DateTime.Now;
-                z.Stufe = stufe;
-                z.Text = text;
-                Puffer.Add(z);
-                melden.Add(z);
-
-                if (_schreiber != null)
-                {
-                    string zeile = z.AlsZeile() + Environment.NewLine;
-                    int bytes = Encoding.UTF8.GetByteCount(zeile);
-                    if (_groesse + bytes > MaxBytes)
-                    {
-                        ProtokollZeile hinweis = Rotieren();
-                        if (hinweis != null) melden.Add(hinweis);
-                        bytes = Encoding.UTF8.GetByteCount(zeile);
-                    }
-                    try
-                    {
-                        _schreiber.Write(zeile);
-                        _groesse += bytes;
-                    }
-                    catch (Exception ex)
-                    {
-                        Fehler = ex.Message;
-                        try { _schreiber.Dispose(); } catch { }
-                        _schreiber = null;
-                        ProtokollZeile w = new ProtokollZeile();
-                        w.Zeit = DateTime.Now;
-                        w.Stufe = ProtokollStufe.Warnung;
-                        w.Text = "Schreiben in die Protokolldatei fehlgeschlagen: " + ex.Message + " - Eintraege bleiben nur im Fenster.";
-                        Puffer.Add(w);
-                        melden.Add(w);
-                    }
-                }
-                if (Puffer.Count > PufferGroesse) Puffer.RemoveRange(0, Puffer.Count - PufferGroesse);
-            }
-
-            Action<ProtokollZeile> neu = NeueZeile;
-            if (neu == null) return;
-            foreach (ProtokollZeile z in melden) neu(z);
-        }
-
-        // Fortsetzungsdatei bei erreichter Groessengrenze: mkv2mp4_<start>_teil2.log
-        private static ProtokollZeile Rotieren()
-        {
-            string ordner = Ordner();
-            try
-            {
-                if (_schreiber != null)
-                {
-                    try { _schreiber.Dispose(); } catch { }
-                    _schreiber = null;
-                }
-                _teil++;
-                string ziel;
-                _schreiber = OeffneEindeutig(ordner, DateiName(_basis, _teil), out ziel);
-                _datei = ziel;
-                _groesse = 0;
-
-                ProtokollZeile w = new ProtokollZeile();
-                w.Zeit = DateTime.Now;
-                w.Stufe = ProtokollStufe.Warnung;
-                w.Text = "Groessengrenze erreicht - Fortsetzung in " + Path.GetFileName(ziel) + ".";
-                Puffer.Add(w);
-                _schreiber.Write(w.AlsZeile() + Environment.NewLine);
-                _groesse += Encoding.UTF8.GetByteCount(w.AlsZeile()) + 2;
-                AufraeumenMitMeldung();
-                return w;
-            }
-            catch (Exception ex)
-            {
-                Fehler = ex.Message;
-                ProtokollZeile w = new ProtokollZeile();
-                w.Zeit = DateTime.Now;
-                w.Stufe = ProtokollStufe.Fehler;
-                w.Text = "Fortsetzungsdatei konnte nicht angelegt werden: " + ex.Message;
-                Puffer.Add(w);
-                return w;
-            }
-        }
-
-        private static string DateiName(string basis, int teil)
-        {
-            return basis + (teil > 1 ? "_teil" + teil : "") + Endung;
-        }
-
-        // CreateNew ist atomar: gleichzeitig gestartete Instanzen bekommen nie dieselbe Datei.
-        private static StreamWriter OeffneEindeutig(string ordner, string name, out string pfad)
-        {
-            string stamm = name.Substring(0, name.Length - Endung.Length);
+            string stamm = name.Substring(0, name.Length - 4);
             int nummer = 1;
             while (true)
             {
-                string kandidat = Path.Combine(ordner, nummer == 1 ? name : stamm + "_" + nummer + Endung);
+                string kandidat = Path.Combine(ordner, nummer == 1 ? name : stamm + "_" + nummer + ".log");
                 try
                 {
-                    FileStream fs = new FileStream(kandidat, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
-                    StreamWriter w = new StreamWriter(fs, new UTF8Encoding(false));
-                    w.AutoFlush = true;
-                    pfad = kandidat;
-                    return w;
+                    using (FileStream fs = new FileStream(kandidat, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+                    using (StreamWriter w = new StreamWriter(fs, new UTF8Encoding(false)))
+                        w.Write(inhalt);
+                    return kandidat;
                 }
                 catch (IOException)
                 {
@@ -3028,42 +2956,19 @@ $BTNSTYLE$
             }
         }
 
-        private static void AufraeumenMitMeldung()
+        // Aufbewahrung: nur eigene Dateien, hoechstens 20, aelteste zuerst; die neue bleibt.
+        private static void Aufraeumen(string ordner, string neu)
         {
-            List<string> fehler = Aufraeumen();
-            foreach (string f in fehler)
-            {
-                lock (Sperre)
-                {
-                    ProtokollZeile w = new ProtokollZeile();
-                    w.Zeit = DateTime.Now;
-                    w.Stufe = ProtokollStufe.Warnung;
-                    w.Text = f;
-                    Puffer.Add(w);
-                }
-            }
-        }
-
-        // Nur eigene Dateien (Praefix + Endung) und nie die gerade aktive entfernen.
-        private static List<string> Aufraeumen()
-        {
-            List<string> fehler = new List<string>();
-            if (_raeumtAuf) return fehler;
-            _raeumtAuf = true;
             try
             {
-                string ordner;
-                string aktiv;
-                lock (Sperre) { ordner = Ordner(); aktiv = _datei; }
                 List<string> eigene = new List<string>();
-                foreach (string p in Directory.GetFiles(ordner, Praefix + "*" + Endung))
+                foreach (string p in Directory.GetFiles(ordner, "mkv2mp4_*.log"))
                 {
-                    if (string.Equals(p, aktiv, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!Path.GetFileName(p).StartsWith(Praefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(p, neu, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!Path.GetFileName(p).StartsWith("mkv2mp4_", StringComparison.OrdinalIgnoreCase)) continue;
                     eigene.Add(p);
                 }
-                if (eigene.Count <= MaxDateien - 1) return fehler;
-
+                if (eigene.Count <= MaxDateien - 1) return;
                 eigene.Sort(delegate(string a, string b)
                 {
                     return File.GetLastWriteTime(a).CompareTo(File.GetLastWriteTime(b));
@@ -3071,113 +2976,23 @@ $BTNSTYLE$
                 while (eigene.Count > MaxDateien - 1)
                 {
                     string alt = eigene[0];
-                    try
-                    {
-                        File.Delete(alt);
-                    }
+                    try { File.Delete(alt); }
                     catch (Exception ex)
                     {
-                        fehler.Add("Altes Protokoll nicht entfernt (" + Path.GetFileName(alt) + "): " + ex.Message);
+                        Schreibe(ProtokollStufe.Warnung, "Altes Protokoll nicht entfernt (" + Path.GetFileName(alt) + "): " + ex.Message);
                     }
                     eigene.RemoveAt(0);
                 }
             }
             catch (Exception ex)
             {
-                fehler.Add("Protokollaufbewahrung fehlgeschlagen: " + ex.Message);
+                Schreibe(ProtokollStufe.Warnung, "Protokollaufbewahrung fehlgeschlagen: " + ex.Message);
             }
-            finally
-            {
-                _raeumtAuf = false;
-            }
-            return fehler;
-        }
-
-        // Protokolle im Ordner, neueste zuerst (fuer die Auswahlliste im Fenster).
-        public static List<ProtokollDatei> Historie()
-        {
-            List<ProtokollDatei> liste = new List<ProtokollDatei>();
-            try
-            {
-                string aktiv = Datei();
-                foreach (string p in Directory.GetFiles(Ordner(), Praefix + "*" + Endung))
-                {
-                    ProtokollDatei d = new ProtokollDatei();
-                    d.Pfad = p;
-                    d.Teil = TeilAusName(p);
-                    d.Zeit = ZeitAusName(p);
-                    d.Aktiv = string.Equals(p, aktiv, StringComparison.OrdinalIgnoreCase);
-                    string text = d.Zeit.ToString("yyyy-MM-dd HH:mm:ss");
-                    if (d.Teil > 1) text += "  (Teil " + d.Teil + ")";
-                    if (d.Aktiv) text += "  (aktiv)";
-                    d.Anzeige = text;
-                    liste.Add(d);
-                }
-            }
-            catch { }
-            liste.Sort(delegate(ProtokollDatei a, ProtokollDatei b)
-            {
-                int v = b.Zeit.CompareTo(a.Zeit);
-                if (v != 0) return v;
-                return b.Pfad.CompareTo(a.Pfad);
-            });
-            return liste;
-        }
-
-        private static DateTime ZeitAusName(string pfad)
-        {
-            string n = Path.GetFileNameWithoutExtension(pfad);
-            if (n.StartsWith(Praefix, StringComparison.OrdinalIgnoreCase) && n.Length >= Praefix.Length + 19)
-            {
-                DateTime zeit;
-                if (DateTime.TryParseExact(n.Substring(Praefix.Length, 19), "yyyy-MM-dd_HH-mm-ss",
-                    CultureInfo.InvariantCulture, DateTimeStyles.None, out zeit))
-                    return zeit;
-            }
-            try { return File.GetLastWriteTime(pfad); } catch { return DateTime.MinValue; }
-        }
-
-        private static int TeilAusName(string pfad)
-        {
-            string n = Path.GetFileNameWithoutExtension(pfad);
-            int i = n.IndexOf("_teil", StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return 1;
-            int teil;
-            if (int.TryParse(n.Substring(i + 5), out teil) && teil > 1) return teil;
-            return 1;
-        }
-
-        // Inhalt einer abgeschlossenen Protokolldatei zum Anzeigen.
-        public static List<ProtokollZeile> DateiLesen(string pfad)
-        {
-            List<ProtokollZeile> zeilen = new List<ProtokollZeile>();
-            try
-            {
-                string[] roh = File.ReadAllLines(pfad);
-                int von = Math.Max(0, roh.Length - AnzeigeZeilen);
-                for (int i = von; i < roh.Length; i++)
-                {
-                    if (roh[i].Length == 0) continue;
-                    zeilen.Add(ProtokollZeile.AusZeile(roh[i]));
-                }
-            }
-            catch { }
-            return zeilen;
         }
     }
 
-    // Eine Protokolldatei in der Auswahlliste des Fensters.
-    internal sealed class ProtokollDatei
-    {
-        public string Pfad;
-        public string Anzeige;
-        public DateTime Zeit;
-        public int Teil;
-        public bool Aktiv;
-    }
-
-    // Eigenes Fenster fuer das Protokoll: Auswahl der Sitzungen, farbige Zeilen,
-    // Kopieren, Speichern, Loeschen, Schliessen.
+    // Eigenes Fenster fuer das Protokoll: zeigt ausschliesslich den aktuellen Lauf,
+    // Kopieren, Speichern, Schliessen.
     internal sealed class ProtokollFenster : Window
     {
         private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -3193,24 +3008,14 @@ $BTNSTYLE$
       <RowDefinition Height='*'/>
       <RowDefinition Height='Auto'/>
     </Grid.RowDefinitions>
-    <Grid Grid.Row='0' Margin='0,0,0,6'>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width='Auto'/>
-        <ColumnDefinition Width='330'/>
-        <ColumnDefinition Width='*'/>
-      </Grid.ColumnDefinitions>
-      <TextBlock Text='$PROTOKOLLE$' VerticalAlignment='Center' Foreground='#4B5563' Margin='0,0,6,0'/>
-      <ComboBox x:Name='CmbDateien' Grid.Column='1' Height='24' VerticalContentAlignment='Center'/>
-      <TextBlock x:Name='LblPfad' Grid.Column='2' Margin='10,0,0,0' Foreground='#4B5563'
-                 VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
-    </Grid>
+    <TextBlock x:Name='LblPfad' Grid.Row='0' Margin='0,0,0,6' Foreground='#4B5563'
+               TextTrimming='CharacterEllipsis'/>
     <RichTextBox x:Name='TxtLog' Grid.Row='1' IsReadOnly='True' BorderBrush='#D8DDE4' BorderThickness='1'
                  Background='White' FontFamily='Consolas' FontSize='11' VerticalScrollBarVisibility='Auto'
                  HorizontalScrollBarVisibility='Auto' IsDocumentEnabled='False'/>
     <StackPanel Grid.Row='2' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,8,0,0'>
       <Button x:Name='BtnKopieren' Content='$KOPIEREN$' Style='{StaticResource Btn}' Margin='0,0,6,0'/>
       <Button x:Name='BtnSpeichern' Content='$SPEICHERN$' Style='{StaticResource Btn}' Margin='0,0,6,0'/>
-      <Button x:Name='BtnLoeschen' Content='$LOESCHEN$' Style='{StaticResource Btn}' Margin='0,0,6,0'/>
       <Button x:Name='BtnSchliessen' Content='$SCHLIESSEN$' Style='{StaticResource Btn}'/>
     </StackPanel>
   </Grid>
@@ -3218,12 +3023,6 @@ $BTNSTYLE$
 
         private readonly RichTextBox _text;
         private readonly TextBlock _pfad;
-        private readonly ComboBox _auswahl;
-        private readonly Button _btnLoeschen;
-        private readonly List<ProtokollDatei> _dateien = new List<ProtokollDatei>();
-        private string _angezeigt;
-        private bool _zeigeAktiv;
-        private bool _laedt;
 
         public ProtokollFenster()
         {
@@ -3231,10 +3030,8 @@ $BTNSTYLE$
                 .Replace("$TITEL$", Texte.ProtokollTitel)
                 .Replace("$BTNSTYLE$", XamlStil.Btn)
                 .Replace("$FENSTERKOPF$", FensterStil.Kopf)
-                .Replace("$PROTOKOLLE$", Texte.Protokolle)
                 .Replace("$KOPIEREN$", Texte.Kopieren)
                 .Replace("$SPEICHERN$", Texte.Speichern)
-                .Replace("$LOESCHEN$", Texte.Loeschen)
                 .Replace("$SCHLIESSEN$", Texte.Schliessen);
 
             Window w = (Window)XamlReader.Parse(xaml);
@@ -3243,93 +3040,17 @@ $BTNSTYLE$
 
             _text = (RichTextBox)w.FindName("TxtLog");
             _pfad = (TextBlock)w.FindName("LblPfad");
-            _auswahl = (ComboBox)w.FindName("CmbDateien");
-            _btnLoeschen = (Button)w.FindName("BtnLoeschen");
-
             _text.Document.Blocks.Clear();
-            _auswahl.SelectionChanged += delegate { AuswahlGeaendert(); };
+            _pfad.Text = Texte.ProtokollHinweis;
+
             ((Button)w.FindName("BtnKopieren")).Click += delegate { Kopieren(); };
             ((Button)w.FindName("BtnSpeichern")).Click += delegate { Speichern(); };
-            _btnLoeschen.Click += delegate { Loeschen(); };
             ((Button)w.FindName("BtnSchliessen")).Click += delegate { Close(); };
 
-            FuelleListe();
+            foreach (ProtokollZeile z in Protokoll.Alle()) Anhaengen(z);
         }
 
-        // Auswahlliste neu aufbauen; die bisher angezeigte Datei bleibt ausgewaehlt.
-        private void FuelleListe()
-        {
-            _laedt = true;
-            string vorher = _angezeigt;
-            _dateien.Clear();
-            _dateien.AddRange(Protokoll.Historie());
-            // Ohne beschreibbaren Ordner gibt es keine Datei - die Sitzung trotzdem anbieten.
-            bool hatAktiv = false;
-            foreach (ProtokollDatei x in _dateien) if (x.Aktiv) hatAktiv = true;
-            if (!hatAktiv)
-            {
-                ProtokollDatei sitzung = new ProtokollDatei();
-                sitzung.Pfad = Protokoll.Datei();
-                sitzung.Zeit = DateTime.Now;
-                sitzung.Teil = 1;
-                sitzung.Aktiv = true;
-                sitzung.Anzeige = Texte.ProtokollNurFenster;
-                _dateien.Insert(0, sitzung);
-            }
-            _auswahl.Items.Clear();
-            int ziel = -1;
-            for (int i = 0; i < _dateien.Count; i++)
-            {
-                ProtokollDatei d = _dateien[i];
-                _auswahl.Items.Add(d.Anzeige);
-                if (vorher != null && string.Equals(d.Pfad, vorher, StringComparison.OrdinalIgnoreCase)) ziel = i;
-            }
-            if (ziel < 0)
-            {
-                for (int i = 0; i < _dateien.Count; i++)
-                    if (_dateien[i].Aktiv) { ziel = i; break; }
-            }
-            if (ziel < 0 && _dateien.Count > 0) ziel = 0;
-            _auswahl.SelectedIndex = ziel;
-            _laedt = false;
-            if (ziel >= 0) ZeigeDatei(_dateien[ziel]);
-            else
-            {
-                _text.Document.Blocks.Clear();
-                _pfad.Text = Texte.ProtokollLeer;
-                _angezeigt = null;
-                _zeigeAktiv = false;
-                _btnLoeschen.IsEnabled = false;
-            }
-        }
-
-        private void AuswahlGeaendert()
-        {
-            if (_laedt) return;
-            int i = _auswahl.SelectedIndex;
-            if (i < 0 || i >= _dateien.Count) return;
-            ZeigeDatei(_dateien[i]);
-        }
-
-        private void ZeigeDatei(ProtokollDatei d)
-        {
-            _text.Document.Blocks.Clear();
-            _angezeigt = d.Pfad;
-            _zeigeAktiv = d.Aktiv;
-            if (d.Aktiv)
-            {
-                foreach (ProtokollZeile z in Protokoll.Alle()) ZeileAnhaengen(z);
-                _pfad.Text = (d.Pfad ?? Texte.ProtokollNurFenster) + Texte.ProtokollLive;
-            }
-            else
-            {
-                foreach (ProtokollZeile z in Protokoll.DateiLesen(d.Pfad)) ZeileAnhaengen(z);
-                _pfad.Text = d.Pfad;
-            }
-            _btnLoeschen.IsEnabled = !d.Aktiv;
-        }
-
-        private void ZeileAnhaengen(ProtokollZeile z)
+        public void Anhaengen(ProtokollZeile z)
         {
             Run lauf = new Run(z.AlsZeile());
             lauf.Foreground = new SolidColorBrush(z.Farbe());
@@ -3338,19 +3059,6 @@ $BTNSTYLE$
             absatz.LineHeight = 15;
             _text.Document.Blocks.Add(absatz);
             _text.ScrollToEnd();
-        }
-
-        // Live nur, wenn das gerade laufende Protokoll angezeigt wird.
-        public void Anhaengen(ProtokollZeile z)
-        {
-            if (!_zeigeAktiv) return;
-            string aktiv = Protokoll.Datei();
-            if (!string.Equals(aktiv, _angezeigt, StringComparison.OrdinalIgnoreCase))
-            {
-                FuelleListe();   // Rotation: neue Sitzungsdatei ist jetzt aktiv
-                return;
-            }
-            ZeileAnhaengen(z);
         }
 
         private string Inhalt()
@@ -3369,7 +3077,7 @@ $BTNSTYLE$
             Microsoft.Win32.SaveFileDialog d = new Microsoft.Win32.SaveFileDialog();
             d.Title = Texte.SpeicherDialog;
             d.Filter = "Protokoll (*.log)|*.log|Textdatei (*.txt)|*.txt";
-            d.FileName = _angezeigt == null ? "mkv2mp4-protokoll.log" : Path.GetFileName(_angezeigt);
+            d.FileName = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".log";
             if (d.ShowDialog(this) != true) return;
             try
             {
@@ -3379,36 +3087,6 @@ $BTNSTYLE$
             {
                 MessageBox.Show(this, ex.Message, Texte.ProtokollTitel);
             }
-        }
-
-        // Manuelles Loeschen nur nach Bestaetigung und nie fuer das laufende Protokoll.
-        private void Loeschen()
-        {
-            int i = _auswahl.SelectedIndex;
-            if (i < 0 || i >= _dateien.Count) return;
-            ProtokollDatei d = _dateien[i];
-            if (d.Aktiv)
-            {
-                MessageBox.Show(this, Texte.ProtokollAktivSchutz, Texte.ProtokollTitel);
-                return;
-            }
-            MeldungDialog frage = new MeldungDialog(Texte.ProtokollTitel,
-                Texte.ProtokollLoeschenFrage(Path.GetFileName(d.Pfad)), 1);
-            frage.Owner = this;
-            frage.ShowDialog();
-            if (!frage.Bestaetigt) return;
-
-            try
-            {
-                File.Delete(d.Pfad);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, Texte.ProtokollTitel);
-                return;
-            }
-            _angezeigt = null;
-            FuelleListe();
         }
     }
 
