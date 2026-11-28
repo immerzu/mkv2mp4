@@ -92,6 +92,8 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   als Tooltip; ein Fehler löscht seine angefangene Zieldatei.
 - **Jede MP4 liegt neben ihrer eigenen MKV** (gleicher Name, Endung `.mp4`) — auch bei Dateien aus
   mehreren Ordnern; kein globaler Zielordner überschreibt das.
+- **Dateidatum übernehmen:** Erstellungs- und Änderungszeit der MKV werden auf die fertige MP4
+  gesetzt (nach bestandener Prüfung).
 - **Ordner werden immer vollständig rekursiv gelesen** (keine Tiefenbegrenzung); Verknüpfungen
   (Junction/Symlink) werden nicht verfolgt, nicht lesbare Unterordner landen im Protokoll.
 - **Quelldateien nicht anfassen** (nicht ändern, nicht löschen).

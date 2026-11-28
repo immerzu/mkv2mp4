@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 
@@ -867,7 +868,9 @@ $BTNSTYLE$
           <ColumnDefinition Width='*'/>
           <ColumnDefinition Width='Auto'/>
         </Grid.ColumnDefinitions>
-        <TextBlock x:Name='StLinks' Text='$BEREIT$' Foreground='#4B5563'/>
+        <Canvas x:Name='TickerFlaeche' Grid.Column='0' ClipToBounds='True' Height='16' VerticalAlignment='Center'>
+          <TextBlock x:Name='StLinks' Canvas.Left='0' Canvas.Top='0' Text='' Foreground='#4B5563'/>
+        </Canvas>
         <TextBlock x:Name='StRechts' Grid.Column='1' Text='' Foreground='#4B5563'/>
       </Grid>
     </Border>
@@ -895,6 +898,10 @@ $BTNSTYLE$
         private ProgressBar _barGesamt;
         private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu, _btnSpuren;
         private TextBlock _stLinks, _stRechts;
+        private Canvas _tickerFlaeche;
+        private TranslateTransform _tickerTransform;
+        private readonly Queue<TickerZeile> _tickerQueue = new Queue<TickerZeile>();
+        private bool _tickerLaeuft;
         private Button _btnLogo;
         private Popup _toast;
         private System.Windows.Threading.DispatcherTimer _toastTimer;
@@ -988,6 +995,9 @@ $BTNSTYLE$
             _btnNeu = (Button)w.FindName("BtnNeu");
             _btnSpuren = (Button)w.FindName("BtnSpuren");
             _stLinks = (TextBlock)w.FindName("StLinks");
+            _tickerFlaeche = (Canvas)w.FindName("TickerFlaeche");
+            _tickerTransform = new TranslateTransform();
+            _stLinks.RenderTransform = _tickerTransform;
             _stRechts = (TextBlock)w.FindName("StRechts");
 
             Image logo = (Image)w.FindName("LogoBild");
@@ -1062,8 +1072,79 @@ $BTNSTYLE$
         // Linke Statuszeile: Text und Farbe an genau einer Stelle setzen.
         private void SetzeStatus(string text, Brush farbe)
         {
-            _stLinks.Text = text;
-            _stLinks.Foreground = farbe;
+            TickerAnhaengen(text, farbe);
+        }
+
+        // ------------------------------------------------------------ Laufschrift
+
+        // Eine Protokoll- oder Statuszeile fuer die Laufschrift (Anzeige, keine zweite Logik).
+        private sealed class TickerZeile
+        {
+            public string Text;
+            public Brush Farbe;
+        }
+
+        private void TickerAnhaengen(string text, Brush farbe)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (_tickerFlaeche == null)
+            {
+                _stLinks.Text = text;
+                _stLinks.Foreground = farbe;
+                return;
+            }
+            while (_tickerQueue.Count >= 6) _tickerQueue.Dequeue();   // nicht endlos hinterherlaufen
+            TickerZeile z = new TickerZeile();
+            z.Text = text;
+            z.Farbe = farbe;
+            _tickerQueue.Enqueue(z);
+            TickerStart();
+        }
+
+        // Zeigt die naechste Zeile als vertikale Laufschrift: von unten herein, kurz stehen,
+        // nach oben hinaus; danach die naechste Zeile.
+        private void TickerStart()
+        {
+            if (_tickerLaeuft || _tickerQueue.Count == 0) return;
+            TickerZeile z = _tickerQueue.Dequeue();
+            _stLinks.Text = z.Text;
+            _stLinks.Foreground = z.Farbe;
+            double hoehe = _tickerFlaeche.ActualHeight > 0 ? _tickerFlaeche.ActualHeight : 16.0;
+            if (hoehe < 4)
+            {
+                _tickerLaeuft = false;
+                return;
+            }
+
+            // Lesezeit nach Laenge: kurze Meldungen ~2 s, lange bis 8 s.
+            double halte = Math.Max(2.0, Math.Min(8.0, 1.2 + z.Text.Length * 0.05));
+            double ein = 0.25, aus = 0.25;
+
+            _tickerTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            _tickerTransform.Y = hoehe;   // unterhalb der sichtbaren Zeile
+
+            DoubleAnimationUsingKeyFrames seq = new DoubleAnimationUsingKeyFrames();
+            seq.Duration = new Duration(TimeSpan.FromSeconds(ein + halte + aus));
+            seq.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(ein))));
+            seq.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(ein + halte))));
+            seq.KeyFrames.Add(new LinearDoubleKeyFrame(-hoehe, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(ein + halte + aus))));
+            seq.Completed += delegate
+            {
+                _tickerLaeuft = false;
+                TickerStart();
+            };
+            _tickerLaeuft = true;
+            _tickerTransform.BeginAnimation(TranslateTransform.YProperty, seq, HandoffBehavior.SnapshotAndReplace);
+        }
+
+        // Beim Start und nach Abbruch: nichts Veraltetes weiterlaufen lassen.
+        private void TickerLeeren()
+        {
+            _tickerQueue.Clear();
+            _tickerLaeuft = false;
+            if (_tickerTransform != null)
+                _tickerTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            if (_stLinks != null) _stLinks.Text = "";
         }
 
         // ------------------------------------------------------------ Drag und Drop
@@ -1478,11 +1559,17 @@ $BTNSTYLE$
             }
         }
 
-        // Neue Eintraege aus allen Threads in das offene Fenster uebernehmen.
+        // Neue Eintraege aus allen Threads an Laufschrift und Protokollfenster geben.
         private void ProtokollVerbinden()
         {
             Protokoll.NeueZeile += delegate(ProtokollZeile z)
             {
+                // Dieselbe Quelle wie das Protokollfenster: eine Protokollierung, zwei Anzeigen.
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    TickerAnhaengen(z.Text, new SolidColorBrush(z.Farbe()));
+                }), System.Windows.Threading.DispatcherPriority.Background);
+
                 ProtokollFenster f = _protokollFenster;
                 if (f == null) return;
                 Dispatcher.BeginInvoke(new Action(delegate
@@ -1671,6 +1758,7 @@ $BTNSTYLE$
             _abbrechen = false;
             _pausiert = false;
             _laufStart = DateTime.Now;
+            TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
             Protokoll.Schreibe(ProtokollStufe.Info, "Lauf gestartet: " + _warteschlange.Count
                 + " Datei(en), " + ParallelAnzahl() + " parallel"
                 + (offen > 0 ? ", " + offen + " warten auf Spurauswahl" : ""));
@@ -1765,6 +1853,7 @@ $BTNSTYLE$
                 j.Prozent = 100;
                 j.Hinweis = HinweisAuswahl(j);
                 j.Status = JobStatus.Fertig;
+                UebernehmeZeitstempel(j);
                 Protokoll.Schreibe(ProtokollStufe.Erfolg, "Fertig: " + j.Name
                     + " (Umwandlung " + Sekunden(remuxMs) + ", Pruefung " + Sekunden(pruefMs) + ")"
                     + (string.IsNullOrEmpty(j.Hinweis) ? "" : " - " + j.Hinweis));
@@ -1812,6 +1901,24 @@ $BTNSTYLE$
         private static string Sekunden(long ms)
         {
             return (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+        }
+
+        // Erstellungs- und Aenderungsdatum der MKV auf die fertige MP4 uebernehmen.
+        private static void UebernehmeZeitstempel(Job j)
+        {
+            try
+            {
+                DateTime erstellt = File.GetCreationTime(j.Quelle);
+                DateTime geaendert = File.GetLastWriteTime(j.Quelle);
+                File.SetCreationTime(j.Ziel, erstellt);
+                File.SetLastWriteTime(j.Ziel, geaendert);
+                Protokoll.Schreibe(ProtokollStufe.Info, "Zeitstempel uebernommen: " + j.Name
+                    + " (" + geaendert.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ")");
+            }
+            catch (Exception ex)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Zeitstempel nicht uebernommen: " + j.Name + ": " + ex.Message);
+            }
         }
 
         // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
@@ -2480,6 +2587,7 @@ $BTNSTYLE$
             if (!_laeuft) return;
             _abbrechen = true;
             _laufId++;                      // alle Meldungen des alten Laufs entwerten
+            TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
             _stRechts.Text = Texte.AbbruchLaeuft;
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
                 + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");

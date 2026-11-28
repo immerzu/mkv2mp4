@@ -380,6 +380,25 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `51805E4741030E45DFF3AC8440157345AD27379DB784CE2D5CADE613F8ADB53B`); lokaler Commit,
   nicht gepusht.
 
+### v3.28 — Live-Protokoll als vertikale Laufschrift + Dateidatum (UI-019)
+
+- Linke Statusleiste ist jetzt ein Ticker (`Canvas` + `TextBlock`, `TickerFlaeche`): eine Zeile
+  rollt von unten ein (0,25 s), bleibt lesbar stehen (2–8 s je nach Länge), rollt nach oben hinaus
+  (0,25 s), dann die nächste. Quelle ist `Protokoll.NeueZeile` (dieselbe Protokollierung, keine
+  zweite Logik); `SetzeStatus` speist denselben Ticker. Queue max. 6 Zeilen (ältere fallen weg,
+  die laufende wird nie abgeschnitten); `TickerLeeren()` bei Laufstart und Abbruch. Rechte Anzeige
+  unverändert.
+- **Dateidatum:** Nach bestandener Prüfung werden Erstellungs- und Änderungszeit der MKV auf die
+  MP4 gesetzt (`UebernehmeZeitstempel`, 1907), mit Protokollzeile; Fehler nur als Warnung.
+- Belege: vertikale Bewegung (Top 994 → 971 → 958, Textwechsel), lange Dateinamen, 3 parallel,
+  Fehlerzeile „Fehler bei 'quelle.mkv': Dauer weicht ab: 2,021 → 6", Pause/Fortsetzung,
+  Abbruch → Ticker geleert, „Abgebrochen", danach „Abbruch abgeschlossen"; MP4-Datum = MKV-Datum
+  (2019-05-06 07:08:09 / 2022-11-12 13:14:15); Log neben der EXE; keine Überlagerung rechts.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.28.0.0, `1Ausgabe\mkv2mp4_v3.28.exe` (676.864 B, SHA-256
+  `C8DE84A94339C0B13723961197DD3057F5DD889E45F7FB6811C973A846C8E2CE`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

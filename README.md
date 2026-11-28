@@ -33,6 +33,9 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   darauf hin. Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
   Warnung. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
+- Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
+  erscheint, bleibt kurz lesbar stehen und rollt dann hinaus, danach die nächste; rechts steht
+  unverändert der Laufzustand. Quelle ist dasselbe Protokoll wie im Protokollfenster.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
 - Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
   MP4-fähige Codecs (mov_text/tx3g). Sprach-, Titel- und Standardkennzeichnungen, Kapitel und
@@ -73,6 +76,7 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 ### Verhalten
 
 - Die Quelldateien werden **nicht** verändert oder gelöscht.
+- Erstellungs- und Änderungsdatum der MKV werden auf die MP4 übernommen.
 - Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden" angezeigt.
 - Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. DTS), führen zum Fehler statt zu
   einer Neukodierung.
@@ -152,6 +156,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
+- The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
+  a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
+  same log as the log window.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
 - All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
   codecs (mov_text/tx3g). Language, title and default flags, chapters and metadata are kept.
@@ -192,6 +199,7 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 ### Behavior
 
 - Source files are **never** modified or deleted.
+- The MP4 keeps the creation and modification date of its MKV.
 - Existing MP4 files are **not** overwritten; they are shown as "Present".
 - Video/audio codecs that MP4 cannot hold (e.g. DTS) cause an error instead of re-encoding.
 
