@@ -20,7 +20,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   Jede Datei behält dabei ihren eigenen Ordner; Ordner werden einschließlich Unterordnern gelesen.
 - Zähler in Titelleiste und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
-- Unterordner einbeziehen (jede MP4 bleibt in ihrem Quellordner).
+- Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4
+  bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
@@ -139,7 +140,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   own folder; folders are read including subfolders.
 - Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
-- Optional subfolders (every MP4 stays in its source folder).
+- Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
+  folder. Links (junctions/symlinks) are not followed.
 - 1 to 3 parallel conversions; further files start automatically.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.

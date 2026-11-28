@@ -92,6 +92,8 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   als Tooltip; ein Fehler löscht seine angefangene Zieldatei.
 - **Jede MP4 liegt neben ihrer eigenen MKV** (gleicher Name, Endung `.mp4`) — auch bei Dateien aus
   mehreren Ordnern; kein globaler Zielordner überschreibt das.
+- **Ordner werden immer vollständig rekursiv gelesen** (keine Tiefenbegrenzung); Verknüpfungen
+  (Junction/Symlink) werden nicht verfolgt, nicht lesbare Unterordner landen im Protokoll.
 - **Quelldateien nicht anfassen** (nicht ändern, nicht löschen).
 - **Vorhandene MP4 nicht überschreiben** — als „Vorhanden" anzeigen und überspringen.
 - **Keine sensiblen Daten ins Repo:** keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens.

@@ -778,8 +778,7 @@ $BTNSTYLE$
         <ColumnDefinition Width='*'/>
         <ColumnDefinition Width='Auto'/>
       </Grid.ColumnDefinitions>
-      <CheckBox x:Name='ChkUnter' Content='$UNTER$' IsChecked='True' VerticalAlignment='Center'/>
-      <TextBlock Grid.Column='1' Text='$PARALLEL$' Margin='14,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
+      <TextBlock Text='$PARALLEL$' Margin='0,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24'></ComboBox>
       <Button x:Name='BtnSpuren' Grid.Column='3' Content='$SPUREN$' Style='{StaticResource Btn}' Width='190' HorizontalAlignment='Right' Margin='0,0,6,0'/>
       <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='0'/>
@@ -890,7 +889,6 @@ $BTNSTYLE$
         private readonly object _prozessLock = new object();
 
         private TextBox _txtQuelle, _txtZiel;
-        private CheckBox _chkUnter;
         private ComboBox _cmbParallel;
         private ListView _liste;
         private TextBlock _lblMkvKopf, _lblMp4Kopf, _lblZaehler, _lblGesamt, _lblFertig, _lblAktiv, _lblWartend, _lblFehler, _lblProzent;
@@ -926,7 +924,6 @@ $BTNSTYLE$
                 .Replace("$QUELLE$", Texte.Quelle)
                 .Replace("$ZIEL$", Texte.Ziel)
                 .Replace("$DURCH$", Texte.Durchsuchen)
-                .Replace("$UNTER$", Texte.Unterordner)
                 .Replace("$PARALLEL$", Texte.Parallel)
                 .Replace("$NEU$", Texte.NeuEinlesen)
                 .Replace("$SPUREN$", Texte.SpurenWaehlen)
@@ -969,7 +966,6 @@ $BTNSTYLE$
 
             _txtQuelle = (TextBox)w.FindName("TxtQuelle");
             _txtZiel = (TextBox)w.FindName("TxtZiel");
-            _chkUnter = (CheckBox)w.FindName("ChkUnter");
             _cmbParallel = (ComboBox)w.FindName("CmbParallel");
             for (int i = 1; i <= MaxSlots; i++) _cmbParallel.Items.Add(i.ToString());
             _cmbParallel.SelectedIndex = MaxSlots - 1;
@@ -1092,7 +1088,7 @@ $BTNSTYLE$
             if (pfade == null || pfade.Length == 0) return;
             if (_laeuft) return;
 
-            // Jede gedroppte Datei behaelt ihren eigenen Ordner; Ordner werden rekursiv gelesen.
+            // Jede gedroppte Datei behaelt ihren eigenen Ordner; Ordner werden vollstaendig gelesen.
             List<string> dateien = new List<string>();
             List<string> ordner = new List<string>();
             foreach (string p in pfade)
@@ -1100,11 +1096,19 @@ $BTNSTYLE$
                 if (Directory.Exists(p)) ordner.Add(p);
                 else if (File.Exists(p)) dateien.Add(p);
             }
-            int uebersprungen;
             foreach (string o in ordner)
             {
-                try { dateien.AddRange(SucheMkv(o, _chkUnter.IsChecked == true, out uebersprungen)); }
-                catch { }
+                List<string> hindernisse;
+                int verknuepfungen;
+                try
+                {
+                    dateien.AddRange(SucheMkv(o, out hindernisse, out verknuepfungen));
+                    ProtokollSuche(o, hindernisse, verknuepfungen);
+                }
+                catch (Exception ex)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Ordner nicht lesbar: " + o + ": " + ex.Message);
+                }
             }
             if (ordner.Count > 0) _txtQuelle.Text = ordner[0];
             else if (dateien.Count > 0)
@@ -1244,19 +1248,23 @@ $BTNSTYLE$
                 return;
             }
 
-            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen: " + quelle
-                + (_chkUnter.IsChecked == true ? " (mit Unterordnern)" : "")
-                + " (MP4 neben der MKV)");
+            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen: " + quelle + " (rekursiv, MP4 neben der MKV)");
 
-            int uebersprungen;
+            List<string> hindernisse;
+            int verknuepfungen;
             List<string> dateien;
-            try { dateien = SucheMkv(quelle, _chkUnter.IsChecked == true, out uebersprungen); }
+            try
+            {
+                dateien = SucheMkv(quelle, out hindernisse, out verknuepfungen);
+                ProtokollSuche(quelle, hindernisse, verknuepfungen);
+            }
             catch (Exception ex)
             {
                 SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
                 return;
             }
+            int uebersprungen = hindernisse.Count;
 
             _jobs.Clear();
             _alleJobs.Clear();
@@ -1329,31 +1337,78 @@ $BTNSTYLE$
                     + " - bitte Spurauswahl pruefen.");
         }
 
-        // Rekursive Suche, die unzugaengliche Unterordner (typisch auf NAS-Freigaben) ueberspringt.
-        private static List<string> SucheMkv(string ordner, bool unterordner, out int uebersprungen)
+        // Durchsucht den Ordnerbaum vollstaendig (keine Tiefenbegrenzung). Verknuepfungen
+        // (Junction/Symlink) werden nicht verfolgt, damit keine Endlosschleife entsteht.
+        private static List<string> SucheMkv(string ordner, out List<string> hindernisse, out int verknuepfungen)
         {
             List<string> dateien = new List<string>();
-            uebersprungen = 0;
+            hindernisse = new List<string>();
+            verknuepfungen = 0;
+            HashSet<string> besucht = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Queue<string> offen = new Queue<string>();
+            besucht.Add(Kanonisch(ordner));
             offen.Enqueue(ordner);
             while (offen.Count > 0)
             {
                 string aktuell = offen.Dequeue();
+                bool istWurzel = string.Equals(Kanonisch(aktuell), Kanonisch(ordner), StringComparison.OrdinalIgnoreCase);
                 try
                 {
                     dateien.AddRange(Directory.GetFiles(aktuell, "*.mkv", SearchOption.TopDirectoryOnly));
-                    if (unterordner)
-                        foreach (string unter in Directory.GetDirectories(aktuell)) offen.Enqueue(unter);
+                    foreach (string unter in Directory.GetDirectories(aktuell))
+                    {
+                        if (!besucht.Add(Kanonisch(unter))) continue;      // schon besucht (Zyklus)
+                        FileAttributes attr;
+                        try { attr = File.GetAttributes(unter); }
+                        catch (Exception ex)
+                        {
+                            hindernisse.Add(unter + " (" + ex.Message + ")");
+                            continue;
+                        }
+                        if ((attr & FileAttributes.ReparsePoint) != 0)
+                        {
+                            verknuepfungen++;                              // nicht verfolgen
+                            continue;
+                        }
+                        offen.Enqueue(unter);
+                    }
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // Wurzelordner: Fehler weiterreichen; Unterordner: ueberspringen und zaehlen.
-                    if (string.Equals(aktuell, ordner, StringComparison.OrdinalIgnoreCase)) throw;
-                    uebersprungen++;
+                    // Wurzelordner: Fehler weiterreichen; Unterordner: notieren und weiter.
+                    if (istWurzel) throw;
+                    hindernisse.Add(aktuell + " (" + ex.Message + ")");
                 }
             }
             dateien.Sort(StringComparer.OrdinalIgnoreCase);
             return dateien;
+        }
+
+        // Pfadnormalisierung fuer den Zyklenschutz (Gross/Klein und Trenner vereinheitlichen).
+        private static string Kanonisch(string pfad)
+        {
+            try { return Path.GetFullPath(pfad).TrimEnd('\\').ToLowerInvariant(); }
+            catch { return (pfad ?? "").TrimEnd('\\').ToLowerInvariant(); }
+        }
+
+        // Nicht lesbare Unterordner und nicht verfolgte Verknuepfungen ins Protokoll schreiben.
+        private static void ProtokollSuche(string wurzel, List<string> hindernisse, int verknuepfungen)
+        {
+            if (verknuepfungen > 0)
+                Protokoll.Schreibe(ProtokollStufe.Info, verknuepfungen
+                    + " Verknuepfung(en) nicht verfolgt (Zyklusschutz) in " + wurzel);
+            int gezeigt = 0;
+            foreach (string h in hindernisse)
+            {
+                if (gezeigt >= 10)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, (hindernisse.Count - gezeigt)
+                        + " weitere Ordner nicht lesbar in " + wurzel);
+                    break;
+                }
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Ordner nicht lesbar: " + h);
+                gezeigt++;
+            }
         }
 
         // Einmalige Auswertung aller Jobs; Statistik und Abschluss nutzen dieselbe Zaehlung.

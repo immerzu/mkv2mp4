@@ -363,6 +363,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `7AD3BD91EBDB10EEB5DEAF1FC303DBE01A01E6368FDC85BD1BF0DFF8690B4DEC`); lokaler Commit,
   nicht gepusht.
 
+### v3.27 — vollständige rekursive Ordnersuche (FIX-018)
+
+- `SucheMkv(ordner, out hindernisse, out verknuepfungen)` (Zeile 1342): immer rekursiv, ohne
+  Tiefenbegrenzung; `Kanonisch()` (1388) verhindert doppelte Pfade/Zyklen, Verknüpfungen
+  (`FileAttributes.ReparsePoint`) werden nicht verfolgt; nicht lesbare Unterordner werden mit Pfad
+  und Grund gesammelt und über `ProtokollSuche()` (1395) protokolliert (max. 10 Zeilen).
+- Checkbox „Unterordner" entfällt (war immer an); `Einlesen` und `OnDrop` (1083) nutzen dieselbe
+  Suche. Dateiauswahl bleibt dateigenau.
+- Belege: 4 Ebenen (`e1\e2\e3\e4\deep.mkv`), Hauptordner ohne MKV, gleichnamige `film.mkv` in
+  `s1`/`s2`, Junction auf die Wurzel (nicht verfolgt, keine Duplikate), gesperrter Ordner →
+  „Ordner nicht lesbar: …gesperrt (Zugriff verweigert)"; 4/4, 3 parallel (3 gleichzeitig, 4.
+  danach); UNC `\\192.168.1.21\…\a\b\c` + `d` → 2/2, MP4 dort; Überschreiben 4/4; Log neben der EXE.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.27.0.0, `1Ausgabe\mkv2mp4_v3.27.exe` (673.792 B, SHA-256
+  `51805E4741030E45DFF3AC8440157345AD27379DB784CE2D5CADE613F8ADB53B`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
