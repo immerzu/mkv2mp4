@@ -180,6 +180,7 @@ namespace Mkv2Mp4
         public static string Speichern { get { return W("Speichern …", "Save …"); } }
         public static string Schliessen { get { return W("Schließen", "Close"); } }
         public static string SpeicherDialog { get { return W("Protokoll speichern", "Save log"); } }
+        public static string ZielNebenMkv { get { return W("MP4 wird neben der MKV gespeichert", "MP4 is saved next to the MKV"); } }
         public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs neben der EXE gespeichert.", "Saved next to the EXE when a run finishes."); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
@@ -905,7 +906,7 @@ $BTNSTYLE$
         private volatile bool _abbrechen;
         private bool _pausiert;
         private bool _laeuft;
-        private string _startQuelle, _startZiel;
+        private string _startQuelle;
         private bool _autostart;
         private bool? _ueberschreiben;
         private string[] _startDateien;
@@ -952,7 +953,6 @@ $BTNSTYLE$
         public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben, bool alleSpuren, string[] dateien)
         {
             _startQuelle = quelle;
-            _startZiel = ziel;
             _autostart = autostart;
             _ueberschreiben = ueberschreiben;
             _alleSpuren = alleSpuren;
@@ -1006,7 +1006,6 @@ $BTNSTYLE$
             _liste.ItemsSource = _jobs;
 
             _btnQuelle.Click += delegate { DateienWaehlen(); };
-            _btnZiel.Click += delegate { OrdnerWaehlen(_txtZiel); };
             _btnNeu.Click += delegate { Einlesen(true); };
             _btnSpuren.Click += delegate { SpurenWaehlen(); };
             ((Button)w.FindName("BtnProtokoll")).Click += delegate { ProtokollOeffnen(); };
@@ -1026,7 +1025,10 @@ $BTNSTYLE$
             PreviewDrop += OnDrop;
 
             if (!string.IsNullOrEmpty(quelle)) _txtQuelle.Text = quelle;
-            if (!string.IsNullOrEmpty(ziel)) _txtZiel.Text = ziel;
+            // Ziel ist fest: die MP4 entsteht immer neben ihrer MKV.
+            _txtZiel.IsReadOnly = true;
+            _txtZiel.Text = Texte.ZielNebenMkv;
+            _btnZiel.IsEnabled = false;
 
             Loaded += delegate
             {
@@ -1038,24 +1040,16 @@ $BTNSTYLE$
                 else if (!string.IsNullOrEmpty(_startQuelle))
                 {
                     // -quelle oder ein auf die EXE gezogener Ordner: sofort einlesen (ohne Start).
-                    if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = _startQuelle;
                     Einlesen(false);
                 }
                 if (_startDateien != null && _startDateien.Length > 0)
-                {
-                    if (string.IsNullOrEmpty(_txtZiel.Text.Trim()))
-                    {
-                        string ordner = Path.GetDirectoryName(_startDateien[0]);
-                        if (!string.IsNullOrEmpty(ordner)) _txtZiel.Text = ordner;
-                    }
                     DateienHinzufuegen(_startDateien);
-                }
             };
         }
 
         // ------------------------------------------------------------ Ordner
 
-        private void OrdnerWaehlen(TextBox ziel)
+        private void OrdnerWaehlen(TextBox feld)
         {
             using (var d = new System.Windows.Forms.FolderBrowserDialog())
             {
@@ -1063,13 +1057,8 @@ $BTNSTYLE$
                 d.ShowNewFolderButton = true;
                 if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
-                    ziel.Text = d.SelectedPath;
-                    if (ziel == _txtQuelle)
-                    {
-                        if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = d.SelectedPath;
-                        Einlesen(false);
-                    }
-                    else StatusPruefen();
+                    feld.Text = d.SelectedPath;
+                    Einlesen(false);
                 }
             }
         }
@@ -1101,28 +1090,39 @@ $BTNSTYLE$
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (pfade == null || pfade.Length == 0) return;
-            QuelleUebernehmen(pfade[0]);
-        }
-
-        // Ordner oder Datei als Quelle uebernehmen und sofort einlesen.
-        private void QuelleUebernehmen(string pfad)
-        {
             if (_laeuft) return;
-            if (File.Exists(pfad)) pfad = Path.GetDirectoryName(pfad);
-            if (string.IsNullOrEmpty(pfad) || !Directory.Exists(pfad))
+
+            // Jede gedroppte Datei behaelt ihren eigenen Ordner; Ordner werden rekursiv gelesen.
+            List<string> dateien = new List<string>();
+            List<string> ordner = new List<string>();
+            foreach (string p in pfade)
             {
-                SetzeStatus(Texte.QuellordnerFehlt, Helfer.Rot);
-                return;
+                if (Directory.Exists(p)) ordner.Add(p);
+                else if (File.Exists(p)) dateien.Add(p);
             }
-            _txtQuelle.Text = pfad;
-            // Ziel anzeigen: der Ordner, in dem die MP4 abgelegt werden (Struktur wie die Quelle).
-            _txtZiel.Text = pfad;
-            Einlesen(false);
+            int uebersprungen;
+            foreach (string o in ordner)
+            {
+                try { dateien.AddRange(SucheMkv(o, _chkUnter.IsChecked == true, out uebersprungen)); }
+                catch { }
+            }
+            if (ordner.Count > 0) _txtQuelle.Text = ordner[0];
+            else if (dateien.Count > 0)
+            {
+                string q = Path.GetDirectoryName(dateien[0]);
+                if (!string.IsNullOrEmpty(q)) _txtQuelle.Text = q;
+            }
+            DateienHinzufuegen(dateien.ToArray());
         }
 
         // Baut einen Job fuer eine MKV-Datei (Ziel, Groesse, Spurenanalyse).
-        // quelle = Basisordner fuer die relative Ablage; null = Ziel flach bzw. neben der Datei.
-        private Job ErzeugeJob(string f, string ziel, string quelle)
+        // Das Ziel liegt immer neben der Quelle: gleicher Name, nur Endung .mp4.
+        private static string ZielPfad(string quelle)
+        {
+            return Path.ChangeExtension(quelle, ".mp4");
+        }
+
+        private Job ErzeugeJob(string f)
         {
             FileInfo fi;
             try { fi = new FileInfo(f); } catch { return null; }
@@ -1130,9 +1130,7 @@ $BTNSTYLE$
             Job j = new Job();
             j.Quelle = f;
             j.Name = Path.GetFileName(f);
-            if (ziel.Length == 0) j.Ziel = Path.ChangeExtension(f, ".mp4");
-            else if (quelle != null) j.Ziel = Path.ChangeExtension(Path.Combine(ziel, Relativ(quelle, f)), ".mp4");
-            else j.Ziel = Path.ChangeExtension(Path.Combine(ziel, Path.GetFileName(f)), ".mp4");
+            j.Ziel = ZielPfad(f);
             j.ZielName = Path.GetFileName(j.Ziel);
             j.Groesse = fi.Length;
             if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
@@ -1169,7 +1167,6 @@ $BTNSTYLE$
         private void DateienHinzufuegen(string[] dateien)
         {
             if (_laeuft || dateien == null || dateien.Length == 0) return;
-            string ziel = _txtZiel.Text.Trim();
 
             // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist.
             if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()))
@@ -1187,7 +1184,7 @@ $BTNSTYLE$
                     if (string.Equals(vorhanden.Quelle, f, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
                 if (schonDa) continue;
 
-                Job j = ErzeugeJob(f, ziel, null);
+                Job j = ErzeugeJob(f);
                 if (j == null) continue;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
@@ -1230,7 +1227,6 @@ $BTNSTYLE$
                 Helfer.LetzterOrdnerMerken(ordner);
                 if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()) || !Directory.Exists(_txtQuelle.Text.Trim()))
                     _txtQuelle.Text = ordner;
-                if (string.IsNullOrEmpty(_txtZiel.Text.Trim())) _txtZiel.Text = ordner;
             }
             DateienHinzufuegen(d.FileNames);
         }
@@ -1248,11 +1244,9 @@ $BTNSTYLE$
                 return;
             }
 
-            // Ziel ist optional: ohne Ziel landet jede MP4 neben ihrer MKV.
-            string ziel = _txtZiel.Text.Trim();
             Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen: " + quelle
                 + (_chkUnter.IsChecked == true ? " (mit Unterordnern)" : "")
-                + (ziel.Length > 0 ? " -> " + ziel : " (Ziel neben der Quelle)"));
+                + " (MP4 neben der MKV)");
 
             int uebersprungen;
             List<string> dateien;
@@ -1277,7 +1271,7 @@ $BTNSTYLE$
 
             foreach (string f in dateien)
             {
-                Job j = ErzeugeJob(f, ziel, quelle);
+                Job j = ErzeugeJob(f);
                 if (j == null) continue;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
@@ -1333,13 +1327,6 @@ $BTNSTYLE$
                     + (wirklichInkompatibel > 0 && abgewaehlt > 0 ? ", " : "")
                     + (abgewaehlt > 0 ? abgewaehlt + " abgewaehlt" : "")
                     + " - bitte Spurauswahl pruefen.");
-        }
-
-        private static string Relativ(string basis, string pfad)
-        {
-            if (pfad.StartsWith(basis, StringComparison.OrdinalIgnoreCase))
-                return pfad.Substring(basis.Length).TrimStart('\\', '/');
-            return Path.GetFileName(pfad);
         }
 
         // Rekursive Suche, die unzugaengliche Unterordner (typisch auf NAS-Freigaben) ueberspringt.
@@ -1548,17 +1535,6 @@ $BTNSTYLE$
                 return;
             }
 
-            string zielOrdner = _txtZiel.Text.Trim();
-            if (zielOrdner.Length > 0)
-            {
-                try { Directory.CreateDirectory(zielOrdner); }
-                catch (Exception ex)
-                {
-                    SetzeStatus(Texte.ZielFehlt(ex.Message), Helfer.Rot);
-                    return;
-                }
-            }
-
             // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
             List<Job> vorhanden = new List<Job>();
             foreach (Job j in _jobs) if (j.Status == JobStatus.Vorhanden) vorhanden.Add(j);
@@ -1661,7 +1637,10 @@ $BTNSTYLE$
             if (_warteschlange.Count > 0) job = _warteschlange.Dequeue();
             if (job == null)
             {
-                if (AktiveAnzahl() == 0) Abschluss();
+                // Verzoegert abschliessen: gleichzeitig endende Jobs sollen erst ihre Zaehlung
+                // abschliessen, sonst meldet die Zusammenfassung zu wenige Dateien.
+                if (AktiveAnzahl() == 0)
+                    Dispatcher.BeginInvoke(new Action(Abschluss), System.Windows.Threading.DispatcherPriority.Background);
                 return;
             }
 
@@ -2507,6 +2486,7 @@ $BTNSTYLE$
         private void Abschluss()
         {
             if (!_laeuft) return;   // genau ein Abschluss je Lauf (mehrere Jobs enden gleichzeitig)
+            if (AktiveAnzahl() > 0 || _warteschlange.Count > 0) return;
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
 
@@ -2537,9 +2517,9 @@ $BTNSTYLE$
 
         private void StatusPruefen()
         {
-            string ziel = _txtZiel.Text.Trim();
-            bool da = ziel.Length > 0 && Directory.Exists(ziel);
-            SetzeStatus(da ? Texte.Verbunden(ziel) : Texte.ZielFehlt(ziel), da ? Helfer.TextGrau : Helfer.Rot);
+            string quelle = _txtQuelle.Text.Trim();
+            bool da = quelle.Length > 0 && Directory.Exists(quelle);
+            SetzeStatus(da ? Texte.Verbunden(quelle) : Texte.QuellordnerFehlt, da ? Helfer.TextGrau : Helfer.Rot);
             _stRechts.Text = _laeuft ? Texte.Laeuft : Texte.Bereit;
         }
 

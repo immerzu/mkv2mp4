@@ -341,6 +341,28 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `7E9F2ADD9A21E32AF76CB55B7C4D6AD381FDBEB33AD4804C1DA67233DC3DA294`); lokaler Commit,
   nicht gepusht.
 
+### v3.26 — jede MP4 neben ihrer eigenen MKV (FIX-016)
+
+- Ursache: `ErzeugeJob(f, ziel, quelle)` kombinierte das globale Zielfeld mit der Quelle; beim
+  Hinzufügen über `DateienHinzufuegen` (Dateidialog, Drag & Drop, `-dateien`) landeten Dateien aus
+  anderen Ordnern im globalen Zielordner.
+- Fix: zentrale `ZielPfad()` = `Path.ChangeExtension(quelle, ".mp4")`; `ErzeugeJob(f)` setzt nur
+  noch dieses Ziel. `DateienHinzufuegen` und `Einlesen` übergeben kein Ziel mehr; `OnDrop` reicht
+  jetzt **alle** gedroppten Dateien und Ordner (rekursiv) an `DateienHinzufuegen` weiter, jede mit
+  eigenem Ordner; `QuelleUebernehmen` entfällt.
+- Zielfeld zeigt fest „MP4 wird neben der MKV gespeichert" (schreibgeschützt, Button aus);
+  `-ziel` hat keine Wirkung mehr. `StatusPruefen` prüft die Quelle statt des Ziels.
+- Zusatzfix: `Abschluss()` wird per `Dispatcher.BeginInvoke(Background)` aufgerufen, damit
+  gleichzeitig endende Jobs vorher gezählt werden (vorher „1 von 2" bei zwei fertigen Dateien).
+- Belege: A/B/C mit identischem Namen `film.mkv` → drei MP4 in A/B/C (auch 3 parallel, 5/5 mit
+  Unterordner); manuelle Auswahl ergänzt B zu A → Ziele A und B, 2/2; Abbruch bei 50 % → 0/0/0 %,
+  Neustart 3/3; NAS/UNC → MP4 auf dem NAS neben der MKV; Überschreiben 5/5, „Behalten" → nichts zu
+  tun; Zielfeld/Button gesperrt; Log neben der EXE; keine externen Dateien (FileSystemWatcher).
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.26.0.0, `1Ausgabe\mkv2mp4_v3.26.exe` (673.792 B, SHA-256
+  `7AD3BD91EBDB10EEB5DEAF1FC303DBE01A01E6368FDC85BD1BF0DFF8690B4DEC`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

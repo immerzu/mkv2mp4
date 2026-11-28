@@ -9,18 +9,18 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 
 ### Funktionen
 
-- Quellordner inklusive Netzwerk- und UNC-Pfaden; Zielordner optional.
+- Quellordner inklusive Netzwerk- und UNC-Pfaden; jede MP4 entsteht neben ihrer MKV.
 - „Durchsuchen …" bei der Quelle öffnet den Windows-Dateiauswahldialog (Explorer-Stil) mit
   MKV-Filter und Mehrfachauswahl. Ausgewählte Dateien werden zur Liste **hinzugefügt** (keine
   Duplikate, bestehende Einträge bleiben). Der zuletzt verwendete Ordner wird gespeichert und
   beim nächsten Öffnen vorausgewählt, auch nach einem Neustart.
-- Ohne Ziel landet jede MP4 neben ihrer MKV (kein Unterordner); mit Ziel flach im Zielordner.
+- Jede MP4 liegt **neben ihrer eigenen MKV** (gleicher Name, Endung .mp4) — auch wenn Dateien aus
+  mehreren Ordnern gemeinsam in der Liste stehen. Das Ziel-Feld zeigt diesen festen Speicherort an.
 - Ordner oder Datei per Drag und Drop irgendwo ins Fenster ziehen — auch auf die Quellzeile.
-  Dabei wird das Ziel-Feld automatisch auf den Quellordner gesetzt; die MP4 entsteht neben der MKV
-  (Unterordner-Struktur bleibt erhalten).
+  Jede Datei behält dabei ihren eigenen Ordner; Ordner werden einschließlich Unterordnern gelesen.
 - Zähler in Titelleiste und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
-- Unterordner einbeziehen (Struktur bleibt im Ziel erhalten).
+- Unterordner einbeziehen (jede MP4 bleibt in ihrem Quellordner).
 - 1 bis 3 parallele Konvertierungen; weitere Dateien rücken automatisch nach.
 - Fortschritt je Datei (echter Stand aus ffmpeg) und als Gesamtbalken, der live mitläuft.
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
@@ -129,17 +129,17 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 
 ### Features
 
-- Source folder including network and UNC paths; target folder optional.
+- Source folder including network and UNC paths; each MP4 is written next to its MKV.
 - "Browse …" for the source opens the standard Windows file dialog (Explorer style) with an MKV
   filter and multi-selection. Selected files are **added** to the list (no duplicates, existing
   entries are kept). The last used folder is stored and preselected next time, even after a restart.
-- Without a target, each MP4 is written next to its MKV (no subfolder); with a target, flat into it.
-- Drag a folder or file anywhere onto the window — including the source field. The target field is
-  set to the source folder automatically; the MP4 is written next to its MKV (subfolder structure
-  is kept).
+- Every MP4 sits **next to its own MKV** (same name, .mp4 extension) — even when files from several
+  folders are in the list together. The target field shows this fixed location.
+- Drag a folder or file anywhere onto the window — including the source field. Each file keeps its
+  own folder; folders are read including subfolders.
 - Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
-- Optional subfolders (the folder structure is kept in the target).
+- Optional subfolders (every MP4 stays in its source folder).
 - 1 to 3 parallel conversions; further files start automatically.
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.

@@ -1,4 +1,4 @@
-# mkv2mp4 — Projektregeln
+﻿# mkv2mp4 — Projektregeln
 
 **Sprache:** Deutsch (Code, Pfade, Kommandos bleiben im Original).
 
@@ -90,6 +90,8 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   „Fertig (1. Video)" gemeldet, nicht still verworfen.
 - **Fehler immer mit Grund.** Statuszeile zeigt den Grund beim Auftreten, die Statuszelle dauerhaft
   als Tooltip; ein Fehler löscht seine angefangene Zieldatei.
+- **Jede MP4 liegt neben ihrer eigenen MKV** (gleicher Name, Endung `.mp4`) — auch bei Dateien aus
+  mehreren Ordnern; kein globaler Zielordner überschreibt das.
 - **Quelldateien nicht anfassen** (nicht ändern, nicht löschen).
 - **Vorhandene MP4 nicht überschreiben** — als „Vorhanden" anzeigen und überspringen.
 - **Keine sensiblen Daten ins Repo:** keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens.
