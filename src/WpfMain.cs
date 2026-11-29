@@ -1390,7 +1390,9 @@ $BTNSTYLE$
                     _warteschlange.Enqueue(j);
                 }
             }
-            if (!_laeuft) _anzahlGesamt = _jobs.Count;
+            // Kumulativ: die Gesamtzahl des laufenden Abschnitts waechst mit jeder neuen Datei,
+            // auch nach einem abgeschlossenen Lauf (die Fertig-Zahl bleibt erhalten).
+            _anzahlGesamt += neu;
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
             SetzeStatus(neu > 0 ? Texte.Hinzugefuegt(neu) : Texte.NichtsHinzugefuegt,
@@ -1754,9 +1756,17 @@ $BTNSTYLE$
             _lblFehler.Text = Texte.Statistik(3, z.Fehler, 0);
             _lblFehler.Visibility = z.Fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            double summe = _anzahlFertig * 100.0 + z.ProzentSumme;
-            int p = _anzahlGesamt == 0 ? 0 : (int)Math.Round(summe / _anzahlGesamt);
+            // Alle Anzeigen aus einem konsistenten Zustand: die Gesamtzahl ist nie kleiner als
+            // bereits fertige plus noch offene Auftraege.
+            int gesamt = Math.Max(_anzahlGesamt, _anzahlFertig + _jobs.Count);
+            // Erledigt = umgewandelt + bereits vorhanden + fehlgeschlagen; nur diese zaehlen als
+            // abgearbeitet. Wartende/aktive Dateien steuern ihren Prozentwert bei.
+            int erledigt = _anzahlFertig + z.Vorhanden + z.Fehler;
+            double summe = erledigt * 100.0 + z.ProzentSumme;
+            int p = gesamt == 0 ? 0 : (int)Math.Round(summe / gesamt);
             p = Helfer.Klemme(p, 100);
+            // 100 % erst, wenn wirklich nichts mehr laeuft oder wartet (Sicherung gegen Zaehlfehler).
+            if ((z.Aktiv > 0 || z.Wartend > 0) && p > 99) p = 99;
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
             RestzeitAktualisieren(p);

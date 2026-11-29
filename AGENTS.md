@@ -104,6 +104,14 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 - **Keine Testläufe auf Produktivdaten.** Testdateien mit ffmpeg in einem Temp-Ordner erzeugen.
 - Oberfläche bleibt reaktionsfähig: ffmpeg läuft in Tasks, UI-Updates über den Dispatcher.
 
+## Testläufe (verbindlich)
+
+- Testskripte beenden die gestartete EXE **immer** (auch bei Fehler/Abbruch: `try/finally` +
+  `CloseMainWindow`/`Stop-Process`). Keine Testfenster offen stehen lassen.
+- Dialoge (Überschreiben, Verlust, Spurauswahl) im Skript **beantworten**, sonst blockiert der
+  Test und das Fenster bleibt sichtbar. Vor dem Start prüfen: keine alte Test-EXE läuft noch.
+- Testdaten nur in `%TEMP%`, nie in Nutzerordnern; MKV-Quellen unverändert lassen.
+
 ## Umgebung
 
 - Windows 10/11 (.NET Framework 4.8 ist vorhanden).

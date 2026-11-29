@@ -448,6 +448,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `F931B7AD9273CF669B25438B7F64552807B0B984C2E0B97E2C279C039E8E6F21`); lokaler Commit,
   nicht gepusht.
 
+### v3.31 — korrekte Auftragszählung und Fortschritt (FIX-023)
+
+- **Ursache:** `DateienHinzufuegen` setzte ohne laufenden Lauf `_anzahlGesamt = _jobs.Count`; nach
+  einem abgeschlossenen Lauf (fertige Dateien ausgeblendet) wurde daraus 1, während `_anzahlFertig`
+  bei 3 blieb → Gesamtfortschritt 300 % → 100 % bei aktiver Datei. Reproduziert mit 3 + 1 Datei.
+- **Fix:** Gesamtzahl wächst kumulativ (`_anzahlGesamt += neu`); `StatistikAktualisieren` nimmt
+  `gesamt = max(_anzahlGesamt, _anzahlFertig + _jobs.Count)` und zählt **erledigt** =
+  fertig + vorhanden + fehlerhaft (nur aktive/wartende liefern Prozentwerte).
+- **Ergebnis:** 4 Dateien (3 fertig + 1 neu) → 75 %, danach 92 %, Ende 4/4 100 %; 1 vorhanden +
+  1 neu → 50 % vor Start, 100 % am Ende; nur fehlerhafte Datei → 100 % mit „Fehler: 1";
+  Konsistenzlauf (4 Dateien, Hinzufügen während der Prüfung): 0 Verstöße, 0 Rücksprünge, 100 %
+  nur am Ende; Abbruch → 0/0/0 %, Neustart mit Überschreiben → 2/2.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.31.0.0, `1Ausgabe\mkv2mp4_v3.31.exe` (696.320 B, SHA-256
+  `526CEB36A3066FD0AAB3F0512914A4BB46915EF25E8ABFF810E6B4A62D690675`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
