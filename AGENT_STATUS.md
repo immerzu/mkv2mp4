@@ -513,6 +513,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `A7071C1151DDC8FA9036A1415210B449EC48AF07DB059C1B5EF23D684ADDCF35`); lokaler Commit,
   nicht gepusht.
 
+### v3.34 — Laufschrift öffnet das Protokoll (FEATURE-026)
+
+- **XAML:** der Laufschrift-Canvas liegt jetzt in `TickerKlick` (Grid, Spalte 0, Hintergrund
+  transparent) — volle Breite und Höhe der linken Statuszelle als Klickfläche, keine optische
+  Änderung (Canvas bleibt 16 px hoch, zentriert, Clip unverändert).
+- **Code:** `Cursor = Cursors.Hand`, `ToolTip = Texte.ProtokollOeffnenTip` („Protokoll öffnen" /
+  „Open log"), `MouseLeftButtonUp → ProtokollOeffnen()` — dieselbe Funktion wie `BtnProtokoll`,
+  inklusive Einzelinstanz und `Activate()`.
+- **Belege:** Hit-Test auf der Fläche trifft (TextBlock), Cursor `Hand`, Tooltip „Protokoll öffnen";
+  Klick im Leerlauf öffnet das Fenster (0 → 1), zweiter Klick bleibt bei 1; während eines Laufs
+  (`laufend: True, aktiv: 3`) öffnet der Klick ebenfalls, zweiter Klick bleibt bei 1; Regression mit
+  der Release-EXE: Protokollknopf öffnet, Lauf 3/3 = 100 %, Laufschrift unverändert.
+- **Hinweis:** Der Klick wurde mit einem temporären Testhaken geprüft (echtes Fenster, echter
+  Handler, Hit-Test, RaiseEvent), weil simulierte Mausnachrichten auf dem unsichtbaren Testdesktop
+  von WPF nicht angenommen werden. Der Haken ist nicht im Repo/Release.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.34.0.0, `1Ausgabe\mkv2mp4_v3.34.exe` (698.880 B, SHA-256
+  `4A9D0F6067E6F3CE7643AC946616B2A0EFD5A2F6055A34596EEFB00FB914B0FD`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

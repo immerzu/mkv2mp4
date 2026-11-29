@@ -236,6 +236,7 @@ namespace Mkv2Mp4
         }
         public static string TempoErmitteln { get { return ""; } }
         public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs im Ordner log neben der EXE gespeichert.", "Saved in the log folder next to the EXE when a run finishes."); } }
+    public static string ProtokollOeffnenTip { get { return W("Protokoll öffnen", "Open log"); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
         public static string SpalteSprache { get { return W("Sprache", "Language"); } }
@@ -935,9 +936,11 @@ $BTNSTYLE$
           <ColumnDefinition Width='*'/>
           <ColumnDefinition Width='Auto'/>
         </Grid.ColumnDefinitions>
-        <Canvas x:Name='TickerFlaeche' Grid.Column='0' ClipToBounds='True' Height='16' VerticalAlignment='Center'>
-          <TextBlock x:Name='StLinks' Canvas.Left='0' Canvas.Top='0' Text='' Foreground='#4B5563'/>
-        </Canvas>
+        <Grid x:Name='TickerKlick' Grid.Column='0' Background='Transparent'>
+          <Canvas x:Name='TickerFlaeche' ClipToBounds='True' Height='16' VerticalAlignment='Center'>
+            <TextBlock x:Name='StLinks' Canvas.Left='0' Canvas.Top='0' Text='' Foreground='#4B5563'/>
+          </Canvas>
+        </Grid>
         <TextBlock x:Name='StRechts' Grid.Column='1' Text='' Foreground='#4B5563'/>
       </Grid>
     </Border>
@@ -1076,6 +1079,15 @@ $BTNSTYLE$
             _btnSpuren = (Button)w.FindName("BtnSpuren");
             _stLinks = (TextBlock)w.FindName("StLinks");
             _tickerFlaeche = (Canvas)w.FindName("TickerFlaeche");
+            // Ein Linksklick auf die Laufschrift oeffnet dasselbe Protokollfenster wie der Knopf
+            // (eine Instanz, erneuter Klick holt es nach vorn). Animation und Text bleiben unberuehrt.
+            FrameworkElement tickerKlick = (FrameworkElement)w.FindName("TickerKlick");
+            if (tickerKlick != null)
+            {
+                tickerKlick.Cursor = Cursors.Hand;
+                tickerKlick.ToolTip = Texte.ProtokollOeffnenTip;
+                tickerKlick.MouseLeftButtonUp += delegate { ProtokollOeffnen(); };
+            }
             _tickerTransform = new TranslateTransform();
             _stLinks.RenderTransform = _tickerTransform;
             _stRechts = (TextBlock)w.FindName("StRechts");
@@ -1155,6 +1167,7 @@ $BTNSTYLE$
                 }
                 if (_startDateien != null && _startDateien.Length > 0)
                     DateienHinzufuegen(_startDateien);
+
 
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).

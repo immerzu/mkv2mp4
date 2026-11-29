@@ -42,6 +42,9 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
   erscheint, bleibt kurz lesbar stehen und rollt dann hinaus, danach die nächste; rechts steht
   unverändert der Laufzustand. Quelle ist dasselbe Protokoll wie im Protokollfenster.
+- Ein Linksklick auf die Laufschrift öffnet dasselbe Protokollfenster wie der Knopf „Protokoll"
+  (Mauszeiger wird zur Hand, Tooltip „Protokoll öffnen"); ein zweiter Klick holt das bereits
+  offene Fenster nach vorn, statt ein weiteres zu öffnen.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
 - **Entf** in der Dateiliste entfernt alle markierten Zeilen (Mehrfachauswahl mit Strg/Umschalt)
   sofort aus der Liste — ohne Rückfrage. Laufende und in Prüfung befindliche Dateien sind
@@ -181,6 +184,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
   a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
   same log as the log window.
+- A left click on the ticker opens the same log window as the "Log" button (pointer becomes a
+  hand, tooltip "Open log"); a second click brings the already open window to the front instead of
+  opening another one.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
 - **Del** in the file list removes all selected rows (multi-select with Ctrl/Shift) immediately —
   no confirmation. Files that are converting or being verified are protected; waiting files can be
