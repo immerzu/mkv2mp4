@@ -70,12 +70,13 @@ Sprachen ergänzen.
 
 Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für programmeigene Dateien.
 
-- Erlaubt sind dort (ohne Unterordner): Protokolle `mkv2mp4_<Datum>_<Zeit>.log` (höchstens 20,
-  je 5 MB mit Fortsetzungsdatei; entstehen nach Abschluss eines Laufs) und `lastdir.txt`.
+- Erlaubt sind direkt dort: `lastdir.txt`. Protokolle `mkv2mp4_<Datum>_<Zeit>.log` liegen im
+  Unterordner `log\` (höchstens 20, je 5 MB mit Fortsetzungsdatei; entstehen nach Abschluss eines
+  Laufs; wird bei Bedarf angelegt). Vorgabe des Nutzers vom 2026-11-29.
 - Verboten: `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%`, Registry, Ausweichordner, Abhängigkeit vom
   aktuellen Arbeitsverzeichnis.
 - Alle Pfade über `Helfer.ProgrammOrdner()` ableiten (`AppDomain.CurrentDomain.BaseDirectory`);
-  neue Dateien immer dort ablegen.
+  neue Dateien immer dort ablegen (Protokolle in `log\`).
 - Fehlende Schreibrechte: nur verständlicher Hinweis (Fensterprotokoll), niemals ausweichen.
 - Einzige Ausnahme: vom Benutzer gewählte Quell-, Ziel- und Exportpfade.
 - Gilt dauerhaft auch für alle künftigen Änderungen.

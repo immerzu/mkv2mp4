@@ -465,6 +465,30 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `526CEB36A3066FD0AAB3F0512914A4BB46915EF25E8ABFF810E6B4A62D690675`); lokaler Commit,
   nicht gepusht.
 
+### v3.32 — Gesamtfortschritt als echter Mittelwert (FIX-023, ersetzt v3.31)
+
+- **Vorgabe:** unterer Balken und Prozentanzeige zeigen Summe der individuellen Dateifortschritte /
+  Anzahl aller Dateien. Wartend 0, aktiv/Prüfung eigener Wert, fertig 100, abrunden; keine
+  99-%-Sperre, keine Sonderschätzung.
+- **Ursache v3.31:** „Vorhanden" und „Fehler" wurden als 100 gewertet und gerundet; der untere Wert
+  folgte nicht dem Mittel der Zeilenwerte, sondern einer kumulativen Zählung.
+- **Fix:** neue `GesamtProzent()` — Mittel über `_alleJobs` (auch fertige, aus der Liste entfernte
+  Dateien), Fertig = 100, sonst `j.Prozent`, `Math.Floor`; `StatistikAktualisieren` nutzt nur diesen
+  Wert für Balken und Text; Doppelzählung in `DateienHinzufuegen` entfernt
+  (`_anzahlGesamt = _alleJobs.Count`).
+- **Logablage:** Protokolle jetzt in `log\` neben der EXE (Vorgabe des Nutzers 2026-11-29), Ordner
+  wird bei Bedarf angelegt; `AGENTS.md` nachgezogen.
+- **Belege:** Selbsttest 11 Fälle exakt — 0/30/75/90/99/100, Abrundung 98→99, Fehler→66,
+  Vorhanden→33, Prüfung 50. Praxis: 3 parallele Konvertierungen 141 Proben, 0 Verstöße (unten nie
+  100 bei Arbeit), Ende 100 %, Restzeit leer; Hinzufügen während des Laufs n=2 p=36 % → n=3 p=24 %
+  (exakt das Mittel), danach Ende 3/3 100 %; Abbruch 0/0/0 %, keine MP4-Reste, Neustart Ende 2/2
+  100 %; Fehlerfall Fertig 1 / Fehler 1 → 50 %; Vorhanden-Fall → 50 % (übersprungen nicht als
+  erfolgreich). Logs landen in `1Ausgabe\log`, keiner mehr daneben.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.32.0.0, `1Ausgabe\mkv2mp4_v3.32.exe` (696.320 B, SHA-256
+  `D202493D4AE0D5422DCBFA419CD2FC6B7AF9D15592816DD592FC119FB6D4A973`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

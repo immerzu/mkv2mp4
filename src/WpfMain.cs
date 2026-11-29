@@ -228,7 +228,7 @@ namespace Mkv2Mp4
                       : "Speed: " + Helfer.Groesse((long)bytesProSek) + "/s";
         }
         public static string TempoErmitteln { get { return ""; } }
-        public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs neben der EXE gespeichert.", "Saved next to the EXE when a run finishes."); } }
+        public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs im Ordner log neben der EXE gespeichert.", "Saved in the log folder next to the EXE when a run finishes."); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
         public static string SpalteSprache { get { return W("Sprache", "Language"); } }
@@ -1145,6 +1145,7 @@ $BTNSTYLE$
                 }
                 if (_startDateien != null && _startDateien.Length > 0)
                     DateienHinzufuegen(_startDateien);
+
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
                 if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
@@ -1381,7 +1382,6 @@ $BTNSTYLE$
                 if (_laeuft)
                 {
                     // Laufender Auftrag bleibt unberuehrt: neue Datei wartet in der Schlange.
-                    _anzahlGesamt++;
                     if (j.Status == JobStatus.Vorhanden) continue;
                     j.Status = JobStatus.Wartet;
                     j.Prozent = 0;
@@ -1390,9 +1390,9 @@ $BTNSTYLE$
                     _warteschlange.Enqueue(j);
                 }
             }
-            // Kumulativ: die Gesamtzahl des laufenden Abschnitts waechst mit jeder neuen Datei,
-            // auch nach einem abgeschlossenen Lauf (die Fertig-Zahl bleibt erhalten).
-            _anzahlGesamt += neu;
+            // Kumulativ: die Gesamtzahl ist die Zahl aller Dateien des Laufs (auch der bereits
+            // fertigen, aus der Liste entfernten) - genau der Nenner des Gesamtfortschritts.
+            _anzahlGesamt = _alleJobs.Count;
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
             SetzeStatus(neu > 0 ? Texte.Hinzugefuegt(neu) : Texte.NichtsHinzugefuegt,
@@ -1483,7 +1483,7 @@ $BTNSTYLE$
                 _bytesGesamt += j.Groesse;
                 ProtokollDatei(j);
             }
-            _anzahlGesamt = _jobs.Count;
+            _anzahlGesamt = _alleJobs.Count;
 
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
@@ -1756,21 +1756,30 @@ $BTNSTYLE$
             _lblFehler.Text = Texte.Statistik(3, z.Fehler, 0);
             _lblFehler.Visibility = z.Fehler > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            // Alle Anzeigen aus einem konsistenten Zustand: die Gesamtzahl ist nie kleiner als
-            // bereits fertige plus noch offene Auftraege.
-            int gesamt = Math.Max(_anzahlGesamt, _anzahlFertig + _jobs.Count);
-            // Erledigt = umgewandelt + bereits vorhanden + fehlgeschlagen; nur diese zaehlen als
-            // abgearbeitet. Wartende/aktive Dateien steuern ihren Prozentwert bei.
-            int erledigt = _anzahlFertig + z.Vorhanden + z.Fehler;
-            double summe = erledigt * 100.0 + z.ProzentSumme;
-            int p = gesamt == 0 ? 0 : (int)Math.Round(summe / gesamt);
-            p = Helfer.Klemme(p, 100);
-            // 100 % erst, wenn wirklich nichts mehr laeuft oder wartet (Sicherung gegen Zaehlfehler).
-            if ((z.Aktiv > 0 || z.Wartend > 0) && p > 99) p = 99;
+            // Gesamtfortschritt = arithmetisches Mittel aller Dateifortschritte; Balken und
+            // Prozentanzeige nutzen genau diesen Wert.
+            int p = GesamtProzent();
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
             RestzeitAktualisieren(p);
         }
+
+        // Gesamtfortschritt = Summe der individuellen Dateifortschritte / Anzahl aller Dateien
+        // des Laufs. Fertige (auch aus der Liste entfernte) zaehlen 100, wartende 0, aktive und
+        // in Pruefung befindliche ihren tatsaechlichen Wert. Fehlerhafte und uebersprungene
+        // Dateien werden nicht als erfolgreich abgeschlossen gewertet.
+        private int GesamtProzent()
+        {
+            int anzahl = _alleJobs.Count;
+            if (anzahl == 0) return 0;
+            double summe = 0;
+            foreach (Job j in _alleJobs)
+                summe += j.Status == JobStatus.Fertig ? 100.0 : j.Prozent;
+            // Abrunden: durch Rundung darf nie vorzeitig 100 erscheinen.
+            return Helfer.Klemme((int)Math.Floor(summe / anzahl), 100);
+        }
+
+
 
         // Restzeit und Verarbeitungsgeschwindigkeit aus den tatsaechlich bearbeiteten
         // Restzeit und Geschwindigkeit aus den tatsaechlich von ffmpeg/ffprobe geschriebenen und
@@ -2951,7 +2960,7 @@ $BTNSTYLE$
                 j.Status = File.Exists(j.Ziel) ? JobStatus.Vorhanden : JobStatus.Bereit;
                 _jobs.Add(j);
             }
-            _anzahlGesamt = _jobs.Count;
+            _anzahlGesamt = _alleJobs.Count;
             _anzahlFertig = 0;
             _anzahlMitUt = 0;
             _anzahlMitVideo = 0;
@@ -2998,7 +3007,7 @@ $BTNSTYLE$
                 + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
             if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Erster Fehler: " + fehlerName + ": " + fehlerGrund);
-            // Lauf abgeschlossen: Protokoll automatisch neben der EXE ablegen.
+            // Lauf abgeschlossen: Protokoll automatisch im Ordner log neben der EXE ablegen.
             Protokoll.Speichern();
             _laufStart = DateTime.MinValue;
         }
@@ -3376,7 +3385,7 @@ $BTNSTYLE$
 
     }
 
-    // Programmprotokoll neben der EXE (portable), eine Datei je Sitzung, Aufbewahrung
+    // Programmprotokoll im Ordner log neben der EXE (portable), eine Datei je Sitzung, Aufbewahrung
     // 20 Dateien / 5 MB; zusaetzlich ein Ringpuffer fuer das Protokollfenster.
     internal enum ProtokollStufe { Info, Erfolg, Warnung, Fehler }
 
@@ -3445,7 +3454,7 @@ $BTNSTYLE$
         private const int MaxDateien = 6;                // Testbuild: kleine Aufbewahrung
 #else
         private const int MaxBytes = 5 * 1024 * 1024;    // je Datei
-        private const int MaxDateien = 20;               // gesamt im Programmordner
+        private const int MaxDateien = 20;               // gesamt im Ordner log
 #endif
         private const int PufferGroesse = 2000;          // Zeilen im Fenster
 
@@ -3493,7 +3502,8 @@ $BTNSTYLE$
             if (neu != null) neu(z);
         }
 
-        // Nach einem abgeschlossenen Lauf: den Puffer als Logdatei neben die EXE schreiben.
+        // Nach einem abgeschlossenen Lauf: den Puffer als Logdatei im Ordner "log" neben die EXE
+        // schreiben (Vorgabe des Nutzers vom 2026-11-29).
         // Name mit Abschlusszeit; vorhandene Dateien werden nie ueberschrieben.
         public static string Speichern()
         {
@@ -3505,11 +3515,12 @@ $BTNSTYLE$
             }
             if (zeilen.Count == 0) return null;
 
-            string ordner = Helfer.ProgrammOrdner();
+            string ordner = Path.Combine(Helfer.ProgrammOrdner(), "log");
             string stamm = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             string ergebnis = null;
             try
             {
+                if (!Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
                 int teil = 1;
                 int index = 0;
                 while (index < zeilen.Count)
