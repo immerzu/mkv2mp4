@@ -34,15 +34,20 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - „Protokoll" öffnet ein eigenes Fenster mit dem laufenden Protokoll (Zeitstempel,
   grün/orange/rot); „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live.
   Nach Abschluss eines Laufs wird das Protokoll automatisch als `mkv2mp4_<Datum>_<Zeit>.log`
-  **neben die EXE** geschrieben (Abschlusszeit); höchstens 20 Dateien, je 5 MB mit
-  Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im Fenster und weist
-  darauf hin. Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
+  in den Unterordner `log\` **neben der EXE** geschrieben (Abschlusszeit); höchstens 20 Dateien,
+  je 5 MB mit Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im
+  Fenster und weist darauf hin. Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
   Warnung. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
   erscheint, bleibt kurz lesbar stehen und rollt dann hinaus, danach die nächste; rechts steht
   unverändert der Laufzustand. Quelle ist dasselbe Protokoll wie im Protokollfenster.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
+- **Entf** in der Dateiliste entfernt alle markierten Zeilen (Mehrfachauswahl mit Strg/Umschalt)
+  sofort aus der Liste — ohne Rückfrage. Laufende und in Prüfung befindliche Dateien sind
+  geschützt; wartende Dateien lassen sich auch während eines Laufs entfernen. Entfernt werden nur
+  Listeneinträge: MKV, MP4 und Untertitel auf der Platte bleiben unangetastet, und die Dateien
+  können jederzeit erneut hinzugefügt werden.
 - Alle kompatiblen Spuren werden übernommen: alle Videospuren, alle Tonspuren, Untertitel nur als
   MP4-fähige Codecs (mov_text/tx3g). Sprach-, Titel- und Standardkennzeichnungen, Kapitel und
   Metadaten bleiben erhalten. Keine Neukodierung.
@@ -92,10 +97,11 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 
 ### Portable
 
-- Folgeversionen liegen immer im Verzeichnis der gestarteten EXE: `mkv2mp4_<Datum>_<Zeit>.log`
-  (höchstens 20 Dateien, je 5 MB mit Fortsetzungsdatei) und `lastdir.txt`.
-- Kein Schreiben nach `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` oder in die Registry, kein
-  Unterordner; das Arbeitsverzeichnis spielt keine Rolle. Ordner verschieben genügt.
+- Folgeversionen liegen immer im Verzeichnis der gestarteten EXE: Protokolle im Unterordner
+  `log\` (`mkv2mp4_<Datum>_<Zeit>.log`, höchstens 20 Dateien, je 5 MB mit Fortsetzungsdatei,
+  Ordner wird bei Bedarf angelegt) und `lastdir.txt`.
+- Kein Schreiben nach `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` oder in die Registry; das
+  Arbeitsverzeichnis spielt keine Rolle. Ordner verschieben genügt.
 - Bei fehlenden Schreibrechten bleibt nur das Fensterprotokoll, mit Hinweis; es wird nicht
   ausgewichen.
 
@@ -166,8 +172,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Click the program icon in the top right corner to show the version for two seconds.
 - "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
   "Save …", "Close". New entries appear live. When a run finishes, the log is written automatically
-  as `mkv2mp4_<date>_<time>.log` **next to the EXE** (finish time); at most 20 files, 5 MB each with
-  a continuation file. If the folder is not writable, the log stays in the window and says so.
+  as `mkv2mp4_<date>_<time>.log` in the `log\` subfolder **next to the EXE** (finish time); at most
+  20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
+  window and says so.
   Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
@@ -175,6 +182,10 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
   same log as the log window.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
+- **Del** in the file list removes all selected rows (multi-select with Ctrl/Shift) immediately —
+  no confirmation. Files that are converting or being verified are protected; waiting files can be
+  removed even during a run. Only list entries are removed: MKV, MP4 and subtitle files on disk
+  stay untouched and can be added again at any time.
 - All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
   codecs (mov_text/tx3g). Language, title and default flags, chapters and metadata are kept.
   No re-encoding.
@@ -221,10 +232,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 
 ### Portable
 
-- All program files live next to the started EXE: `mkv2mp4_<date>_<time>.log` (at most 20 files,
-  5 MB each with a continuation file) and `lastdir.txt`.
-- Nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` or the registry, there is no
-  subfolder, and the working directory does not matter. Moving the folder is enough.
+- All program files live next to the started EXE: logs in the `log\` subfolder
+  (`mkv2mp4_<date>_<time>.log`, at most 20 files, 5 MB each with a continuation file, folder is
+  created when needed) and `lastdir.txt`.
+- Nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` or the registry, and the working
+  directory does not matter. Moving the folder is enough.
 - Without write permission only the window log remains, with a notice; no fallback location.
 
 ### Language

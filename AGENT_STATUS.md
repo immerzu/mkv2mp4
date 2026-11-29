@@ -489,6 +489,30 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `F75616D8E2950FF57821230DCC130EA8D49B815E2844C622960F50A8EFD9D605`); lokaler Commit
   `fdf673fb449f34daaebaea5cc68992bd6d7ad85a`, nicht gepusht.
 
+### v3.33 — Entf entfernt markierte Zeilen aus der Liste (FEATURE-025)
+
+- **Liste:** `SelectionMode='Extended'` (Mehrfachauswahl mit Strg/Umschalt).
+- **Neu `ListeEntfernen`** (KeyDown der Dateiliste, nur `Key.Delete`, nur bei Fokus in der Liste):
+  entfernt alle markierten, nicht in Umwandlung/Prüfung befindlichen Jobs aus `_jobs` und
+  `_alleJobs`, filtert die Warteschlange, korrigiert `_bytesGesamt`, `_anzahlGesamt` und die
+  MKV-Kopfzeile. Ohne Markierung keine Aktion; keine Rückfrage. Ausschließlich Listeneinträge —
+  MKV, MP4 und Untertitel auf der Platte bleiben unberührt; erneutes Hinzufügen ist möglich, weil
+  der Duplikatschutz auf `_alleJobs` prüft.
+- **Startknopf:** in `StatistikAktualisieren` ausgegraut, wenn die Liste außerhalb eines Laufs
+  leer ist.
+- **Texte DE/EN:** „x Datei(en) aus der Liste entfernt.", „x Datei(en) laufen gerade und wurden
+  nicht entfernt." (erscheinen in der Laufschrift, ggf. nach vorherigen Zeilen).
+- **Belege:** einzeln 3→2 Zeilen; mehrere 3→1 (2 entfernt); vorhandene MP4 entfernt, `b.mp4` blieb;
+  während des Laufs (4 Dateien, 3 aktiv, 1 wartend) wartende entfernt → 3 Zeilen, Wartend 0,
+  Fortschritt 19 % → 27 %, Ende 3/3 100 %; aktive Zeile geschützt (Liste unverändert, Meldung);
+  letzte Zeilen entfernt → 0 Zeilen, „0 Dateien / 0 B", MP4-Kopf (0), Start ausgegraut, 0 %,
+  Restzeit leer; „Neu einlesen" bringt die Dateien zurück; alle physischen Dateien nach Größe und
+  Änderungszeit unverändert. Fortschrittsformel aus v3.32 unverändert.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.33.0.0, `1Ausgabe\mkv2mp4_v3.33.exe` (698.368 B, SHA-256
+  `A7071C1151DDC8FA9036A1415210B449EC48AF07DB059C1B5EF23D684ADDCF35`); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

@@ -138,6 +138,13 @@ namespace Mkv2Mp4
         public static string Hinzugefuegt(int n) { return De ? n + " Datei(en) hinzugefügt." : n + " file(s) added."; }
         public static string NichtsHinzugefuegt { get { return W("Keine neuen Dateien hinzugefügt.", "No new files added."); } }
 
+    public static string Entfernt(int n) { return De ? n + " Datei(en) aus der Liste entfernt." : n + " file(s) removed from the list."; }
+    public static string EntferntGeschuetzt(int n)
+    {
+        return De ? n + " Datei(en) laufen gerade und wurden nicht entfernt."
+                  : n + " file(s) are running and were not removed.";
+    }
+
         public static string QuellordnerFehlt { get { return W("Quellordner nicht erreichbar.", "Source folder not reachable."); } }
         public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
         public static string KeineMkv { get { return W("Keine MKV-Dateien gefunden.", "No MKV files found."); } }
@@ -850,6 +857,7 @@ $BTNSTYLE$
     </Grid>
 
     <ListView x:Name='Liste' Grid.Row='5' BorderBrush='#D8DDE4' BorderThickness='1'
+              SelectionMode='Extended'
               Background='White' FontFamily='Segoe UI' FontSize='12' ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
       <ListView.View>
         <GridView>
@@ -1082,6 +1090,8 @@ $BTNSTYLE$
             }
 
             _liste.ItemsSource = _jobs;
+            // Entf entfernt markierte, nicht laufende Dateien aus der Liste (nur Eintraege, nie Dateien).
+            _liste.KeyDown += ListeEntfernen;
             // Kontextmenue der Liste: MKV/MP4 je nach Vorhandensein.
             _miInfoMkv = new MenuItem();
             _miInfoMkv.Header = Texte.InfoMkv;
@@ -1400,6 +1410,71 @@ $BTNSTYLE$
             if (neu > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
             if (_laeuft && !_pausiert) StarteNaechsten();
+        }
+
+        // Entf in der fokussierten Dateiliste: markierte, nicht laufende Dateien aus der Liste
+        // nehmen. Es werden ausschliesslich Listeneintraege entfernt - MKV, MP4 und Untertitel
+        // auf der Platte bleiben unberuehrt. Laufende bzw. in Pruefung befindliche Dateien sind
+        // geschuetzt. Ohne Markierung passiert nichts.
+        private void ListeEntfernen(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Delete) return;
+            List<Job> weg = new List<Job>();
+            foreach (object o in _liste.SelectedItems)
+            {
+                Job j = o as Job;
+                if (j != null && !weg.Contains(j)) weg.Add(j);
+            }
+            if (weg.Count == 0) return;
+            e.Handled = true;
+
+            int entfernt = 0, geschuetzt = 0;
+            List<Job> wartend = new List<Job>();
+            foreach (Job j in weg)
+            {
+                if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung) { geschuetzt++; continue; }
+                if (j.Status == JobStatus.Wartet || j.Status == JobStatus.Bereit) wartend.Add(j);
+                _jobs.Remove(j);
+                _alleJobs.Remove(j);
+                _bytesGesamt -= j.Groesse;
+                if (j.Status == JobStatus.Fertig)
+                {
+                    _anzahlFertig = Math.Max(0, _anzahlFertig - 1);
+                    _fertigBytes = Math.Max(0, _fertigBytes - j.Groesse);
+                }
+                entfernt++;
+            }
+            if (_bytesGesamt < 0) _bytesGesamt = 0;
+
+            // Warteschlange ohne die entfernten Auftraege neu aufbauen.
+            if (wartend.Count > 0 && _warteschlange.Count > 0)
+            {
+                List<Job> rest = new List<Job>();
+                while (_warteschlange.Count > 0)
+                {
+                    Job q = _warteschlange.Dequeue();
+                    if (!wartend.Contains(q)) rest.Add(q);
+                }
+                foreach (Job q in rest) _warteschlange.Enqueue(q);
+            }
+
+            _anzahlGesamt = _alleJobs.Count;
+            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
+            StatistikAktualisieren();
+            string text = entfernt > 0 ? Texte.Entfernt(entfernt) : "";
+            if (geschuetzt > 0)
+                text = (text.Length > 0 ? text + " " : "") + Texte.EntferntGeschuetzt(geschuetzt);
+            if (text.Length > 0) SetzeStatus(text, Helfer.TextGrau);
+            Protokoll.Schreibe(ProtokollStufe.Info, "Aus der Liste entfernt: " + entfernt
+                + (geschuetzt > 0 ? ", geschuetzt (laufend): " + geschuetzt : ""));
+
+            // Laufender Lauf: entfernte Wartende koennen einen freien Platz nachruecken lassen;
+            // ist nichts mehr offen, wird der Lauf regulaer abgeschlossen.
+            if (_laeuft)
+            {
+                if (AktiveAnzahl() == 0 && _warteschlange.Count == 0) Abschluss();
+                else if (!_pausiert) StarteNaechsten();
+            }
         }
 
         // Windows-Dateiauswahl (Explorer-Stil, Mehrfachauswahl, MKV-Filter).
@@ -1762,6 +1837,8 @@ $BTNSTYLE$
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
             RestzeitAktualisieren(p);
+            // Leere Liste: Start ist sinnlos und wird ausgegraut (nur ausserhalb eines Laufs).
+            if (!_laeuft) _btnStart.IsEnabled = _jobs.Count > 0;
         }
 
         // Gesamtfortschritt = Summe der individuellen Dateifortschritte / Anzahl aller Dateien
