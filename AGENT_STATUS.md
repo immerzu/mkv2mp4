@@ -486,8 +486,8 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   erfolgreich). Logs landen in `1Ausgabe\log`, keiner mehr daneben.
 - Audit: Produktivcode 0 Klone.
 - Stand: Version 3.32.0.0, `1Ausgabe\mkv2mp4_v3.32.exe` (696.320 B, SHA-256
-  `D202493D4AE0D5422DCBFA419CD2FC6B7AF9D15592816DD592FC119FB6D4A973`); lokaler Commit,
-  nicht gepusht.
+  `F75616D8E2950FF57821230DCC130EA8D49B815E2844C622960F50A8EFD9D605`); lokaler Commit
+  `fdf673fb449f34daaebaea5cc68992bd6d7ad85a`, nicht gepusht.
 
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
