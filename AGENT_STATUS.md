@@ -571,8 +571,9 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   verlinkt — fuer die externe Analyse.
 - **Beleg:** Protokollfenster nach einem Lauf: 22 Zeilen (vorher 2), inklusive Fehlergrund,
   Exitcode, ffmpeg-Meldungen und Verweis auf die Analysedatei.
-- Stand: Version 3.36.0.0, `1Ausgabe\mkv2mp4_v3.36.exe` (706.560 B); lokaler Commit,
-  nicht gepusht.
+- Stand: Version 3.36.0.0, `1Ausgabe\mkv2mp4_v3.36.exe` (706.560 B, SHA-256
+  `F0997DDD2D46213AC997E4A1D77AE1533F44ADF4E04FE4399602ACB848E50443`); lokaler Commit
+  `2a46e57dd9bd2f34534cca111890087bbe9fbf1c`, nicht gepusht.
 
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
