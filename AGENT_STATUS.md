@@ -558,6 +558,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `59EB509AB2F7860C516C300B84F9E6D3BD56EA7CA2FFB2439FFFEAD150088611`); lokaler Commit,
   nicht gepusht.
 
+### v3.36 — Protokollfenster behaelt den Lauf, ffmpeg-Vollausgabe als Datei
+
+- **Ursache:** `Protokoll.Speichern` leerte beim Abschluss den Puffer (`Puffer.Clear()`). Das
+  Protokollfenster lud danach einen leeren Puffer und zeigte nur noch „Protokollfenster
+  geoeffnet." — obwohl die Logdatei alle Fehlerzeilen enthielt.
+- **Fix:** Der Puffer bleibt erhalten; `GespeichertBis` merkt sich, was schon in einer Logdatei
+  steht (wird beim Abschneiden des Ringpuffers mitgezogen). Beim naechsten Speichern werden nur
+  neue Zeilen geschrieben.
+- **Zusatz:** Bei einer fehlgeschlagenen Umwandlung wird die vollstaendige ffmpeg-Ausgabe als
+  `ffmpeg_<Datum>_<Zeit>_<Datei>.txt` im Ordner `log\` abgelegt (max. 256 KB) und im Protokoll
+  verlinkt — fuer die externe Analyse.
+- **Beleg:** Protokollfenster nach einem Lauf: 22 Zeilen (vorher 2), inklusive Fehlergrund,
+  Exitcode, ffmpeg-Meldungen und Verweis auf die Analysedatei.
+- Stand: Version 3.36.0.0, `1Ausgabe\mkv2mp4_v3.36.exe` (706.560 B); lokaler Commit,
+  nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

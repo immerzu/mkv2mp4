@@ -33,10 +33,13 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Klick auf das Programmsymbol oben rechts zeigt für zwei Sekunden die Version an.
 - „Protokoll" öffnet ein eigenes Fenster mit dem laufenden Protokoll (Zeitstempel,
   grün/orange/rot); „Kopieren", „Speichern …", „Schließen". Neue Einträge erscheinen live.
+  Das Fenster behält den gesamten Lauf auch nach dem Speichern der Logdatei.
   Nach Abschluss eines Laufs wird das Protokoll automatisch als `mkv2mp4_<Datum>_<Zeit>.log`
   in den Unterordner `log\` **neben der EXE** geschrieben (Abschlusszeit); höchstens 20 Dateien,
   je 5 MB mit Fortsetzungsdatei. Ist der Ordner nicht beschreibbar, bleibt das Protokoll im
-  Fenster und weist darauf hin. Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
+  Fenster und weist darauf hin. Bei einer fehlgeschlagenen Umwandlung liegt die vollständige
+  ffmpeg-Ausgabe zusätzlich als `ffmpeg_<Datum>_<Zeit>_<Datei>.txt` im selben Ordner.
+  Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
   Warnung. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
@@ -178,10 +181,12 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Per-file progress (real values from ffmpeg) plus a live overall progress bar.
 - Click the program icon in the top right corner to show the version for two seconds.
 - "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
-  "Save …", "Close". New entries appear live. When a run finishes, the log is written automatically
+  "Save …", "Close". New entries appear live. The window keeps the whole run even after the log
+  file has been written. When a run finishes, the log is written automatically
   as `mkv2mp4_<date>_<time>.log` in the `log\` subfolder **next to the EXE** (finish time); at most
   20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
-  window and says so.
+  window and says so. When a conversion fails, ffmpeg's complete output is stored as
+  `ffmpeg_<date>_<time>_<file>.txt` in the same folder.
   Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.

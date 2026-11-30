@@ -2174,6 +2174,9 @@ $BTNSTYLE$
                         if (fa != null)
                         {
                             ProtokolliereFfmpegFehler(j, fa.Diagnose, fa.Code);
+                            string ausgabe = Protokoll.SpeichereFfmpegAusgabe(j.Name, fa.Diagnose.Roh);
+                            if (ausgabe != null)
+                                Protokoll.Schreibe(ProtokollStufe.Fehler, "  Vollstaendige ffmpeg-Ausgabe: " + ausgabe);
                             Protokoll.Schreibe(ProtokollStufe.Fehler, "  Umwandlung " + Sekunden(remuxMs)
                                 + (pruefMs > 0 ? ", Pruefung " + Sekunden(pruefMs) : ""));
                         }
@@ -2421,6 +2424,7 @@ $BTNSTYLE$
             public string Grund;
             public string Spur;
             public List<string> Zeilen = new List<string>();
+            public string Roh;          // vollstaendige ffmpeg-Ausgabe fuer die Analysedatei
         }
 
         // Ausnahme mit vollstaendiger ffmpeg-Diagnose (Datei, Spur, Meldungen, Exitcode).
@@ -2491,6 +2495,7 @@ $BTNSTYLE$
                 }
             }
             for (int i = 0; i < roh.Count && d.Zeilen.Count < MaxFehlerzeilen; i++) d.Zeilen.Add(roh[i]);
+            d.Roh = stderr != null && stderr.Length > 262144 ? stderr.Substring(0, 262144) + "\n... (gekuerzt)" : stderr;
             string alle = string.Join("\n", roh).ToLowerInvariant();
 
             // Betroffene Spur aus "stream #N" ableiten (Index der Quelle).
@@ -3725,6 +3730,10 @@ $BTNSTYLE$
 
         private static readonly object Sperre = new object();
         private static readonly List<ProtokollZeile> Puffer = new List<ProtokollZeile>();
+        // Bis zu diesem Index wurde bereits in eine Logdatei geschrieben. Der Puffer bleibt fuer
+        // das Protokollfenster erhalten (vorher wurde er beim Speichern geleert und das Fenster
+        // war nach einem Lauf leer).
+        private static int GespeichertBis;
 
         // Text, falls der Ordner nicht beschreibbar ist; null = alles in Ordnung.
         public static string Fehler { get; private set; }
@@ -3739,7 +3748,7 @@ $BTNSTYLE$
         // Eine Sitzung beginnt: nur der Puffer wird gefuehrt, Dateien entstehen beim Abschluss.
         public static void Starten()
         {
-            lock (Sperre) { Puffer.Clear(); }
+            lock (Sperre) { Puffer.Clear(); GespeichertBis = 0; }
             Fehler = null;
         }
 
@@ -3760,7 +3769,12 @@ $BTNSTYLE$
             lock (Sperre)
             {
                 Puffer.Add(z);
-                if (Puffer.Count > PufferGroesse) Puffer.RemoveRange(0, Puffer.Count - PufferGroesse);
+                if (Puffer.Count > PufferGroesse)
+                {
+                    int weg = Puffer.Count - PufferGroesse;
+                    Puffer.RemoveRange(0, weg);
+                    if (GespeichertBis > 0) GespeichertBis = Math.Max(0, GespeichertBis - weg);
+                }
             }
 
             Action<ProtokollZeile> neu = NeueZeile;
@@ -3776,7 +3790,7 @@ $BTNSTYLE$
             lock (Sperre)
             {
                 zeilen = new List<ProtokollZeile>(Puffer);
-                Puffer.Clear();
+                if (GespeichertBis > 0) zeilen.RemoveRange(0, Math.Min(GespeichertBis, zeilen.Count));
             }
             if (zeilen.Count == 0) return null;
 
@@ -3808,6 +3822,9 @@ $BTNSTYLE$
                 }
                 Fehler = null;
                 Aufraeumen(ordner, ergebnis);
+                // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im Puffer,
+                // damit das Protokollfenster auch nach dem Lauf den gesamten Inhalt zeigt.
+                lock (Sperre) { GespeichertBis = Puffer.Count; }
                 // Bestaetigung nur anzeigen, nicht in den Puffer: sonst entstuenden beim
                 // naechsten Abschluss leere Folgedateien.
                 ProtokollZeile z = new ProtokollZeile();
@@ -3825,6 +3842,28 @@ $BTNSTYLE$
                     + " - Eintraege bleiben nur im Fenster.");
                 return null;
             }
+        }
+
+        // Vollstaendige ffmpeg-Ausgabe einer fehlgeschlagenen Umwandlung als Analysedatei im
+        // Ordner log ablegen (neben dem Protokoll, keine temporaeren Dateien).
+        public static string SpeichereFfmpegAusgabe(string dateiname, string ausgabe)
+        {
+            if (string.IsNullOrEmpty(ausgabe)) return null;
+            try
+            {
+                string ordner = Path.Combine(Helfer.ProgrammOrdner(), "log");
+                if (!Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
+                StringBuilder sauber = new StringBuilder();
+                foreach (char c in (dateiname ?? "datei"))
+                {
+                    if (char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.') sauber.Append(c);
+                    else sauber.Append('_');
+                }
+                string name = "ffmpeg_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + "_" + sauber + ".txt";
+                string pfad = SchreibeEindeutig(ordner, name, ausgabe);
+                return pfad;
+            }
+            catch { return null; }
         }
 
         // CreateNew ist atomar: vorhandene Dateien werden nie ueberschrieben, gleichzeitig
