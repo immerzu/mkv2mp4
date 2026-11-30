@@ -374,6 +374,20 @@ namespace Mkv2Mp4
         public static string KeinVideo { get { return W("keine Videospur", "no video track"); } }
         public static string ProbeFehlt { get { return W("ffprobe konnte die Datei nicht lesen", "ffprobe could not read the file"); } }
         public static string FfmpegCode(int code) { return W("ffmpeg endete mit Code ", "ffmpeg exited with code ") + code; }
+
+        // Verstaendliche Gruende aus den ffmpeg-Meldungen (nur was die Meldungen hergeben).
+        public static string FehlerAac { get { return W("Ungültige AAC-Audiodaten – MP4-Erstellung fehlgeschlagen.", "Invalid AAC audio data – MP4 creation failed."); } }
+        public static string FehlerTs { get { return W("Beschädigter MPEG-TS-Datenstrom – ffmpeg fand keine gültigen Pakete.", "Damaged MPEG-TS stream – ffmpeg found no valid packets."); } }
+        public static string FehlerUngueltigeDaten { get { return W("Ungültige Daten in der Quelldatei – ffmpeg konnte nicht weiterverarbeiten.", "Invalid data in the source file – ffmpeg could not continue."); } }
+        public static string FehlerKeinPlatz { get { return W("Kein Speicherplatz am Ziel.", "No space left on the target."); } }
+        public static string FehlerRechte { get { return W("Keine Schreibrechte am Ziel.", "No write permission on the target."); } }
+        public static string FehlerUnvollstaendig { get { return W("Quelldatei ist unvollständig (moov fehlt).", "Source file is incomplete (moov missing)."); } }
+        public static string FehlerQuelleFehlt { get { return W("Quelldatei nicht gefunden.", "Source file not found."); } }
+        public static string FehlerOhneMeldung { get { return W("ffmpeg brach ohne eigene Meldung ab.", "ffmpeg stopped without a message."); } }
+        public static string FehlerMp4Fehlt { get { return W("MP4 wurde nicht erzeugt.", "MP4 was not created."); } }
+        public static string FehlerZeile(string datei, string grund) { return W("Fehler: ", "Error: ") + datei + ": " + grund; }
+        public static string FehlendeProgramme { get { return W("ffmpeg/ffprobe nicht gefunden – Umwandlung nicht möglich.", "ffmpeg/ffprobe not found – cannot convert."); } }
+        public static string FfprobeFehler(string datei, string grund) { return W("Quelle nicht lesbar (" + datei + "): ", "Source not readable (" + datei + "): ") + grund; }
         public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
         public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
         public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
@@ -1952,7 +1966,11 @@ $BTNSTYLE$
             if (_laeuft || _jobs.Count == 0) return;
             if (_ffmpeg == null || _ffprobe == null)
             {
-                SetzeStatus(Texte.FfmpegFehlt, Helfer.Rot);
+                string fehlt = _ffmpeg == null && _ffprobe == null ? "ffmpeg und ffprobe"
+                    : (_ffmpeg == null ? "ffmpeg" : "ffprobe");
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Fehlende Programme: " + fehlt
+                    + " nicht gefunden (PATH und Programmordner geprueft).");
+                SetzeStatus(Texte.FehlendeProgramme, Helfer.Rot);
                 return;
             }
 
@@ -2102,7 +2120,8 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
 
-                int code = StarteFfmpeg(j, lauf);
+                string stderr;
+                int code = StarteFfmpeg(j, lauf, out stderr);
                 remuxMs = uhr.ElapsedMilliseconds;
                 if (_abbrechen)
                 {
@@ -2116,7 +2135,7 @@ $BTNSTYLE$
                     return;
                 }
                 if (code != 0 || !File.Exists(j.Ziel))
-                    throw new InvalidOperationException(Texte.FfmpegCode(code));
+                    throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
 
                 // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
                 j.Prozent = Math.Max(j.Prozent, 50);
@@ -2144,14 +2163,30 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = ex.Message; j.Hinweis = ex.Message; }
+                FfmpegAbbruch fa = ex as FfmpegAbbruch;
+                string grund = fa != null ? fa.Diagnose.Grund : ex.Message;
+                if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = grund; j.Hinweis = grund; }
                 if (lauf == _laufId)
                 {
                     Aufraeumen(j);
                     if (!_abbrechen)
-                        Protokoll.Schreibe(ProtokollStufe.Fehler, "Fehler bei '" + j.Name + "': " + ex.Message
-                            + " (Umwandlung " + Sekunden(remuxMs)
-                            + (pruefMs > 0 ? ", Pruefung " + Sekunden(pruefMs) : "") + ")");
+                    {
+                        if (fa != null)
+                        {
+                            ProtokolliereFfmpegFehler(j, fa.Diagnose, fa.Code);
+                            Protokoll.Schreibe(ProtokollStufe.Fehler, "  Umwandlung " + Sekunden(remuxMs)
+                                + (pruefMs > 0 ? ", Pruefung " + Sekunden(pruefMs) : ""));
+                        }
+                        else
+                        {
+                            Protokoll.Schreibe(ProtokollStufe.Fehler, "Fehler bei '" + j.Name + "': " + ex.Message
+                                + " (Umwandlung " + Sekunden(remuxMs)
+                                + (pruefMs > 0 ? ", Pruefung " + Sekunden(pruefMs) : "") + ")");
+                        }
+                        // Grund sofort in der unteren Laufschrift zeigen (Datei + Ursache).
+                        string meldung = Texte.FehlerZeile(j.Name, grund);
+                        Dispatcher.Invoke(new Action(delegate { SetzeStatus(meldung, Helfer.Rot); }));
+                    }
                 }
             }
             finally
@@ -2236,7 +2271,8 @@ $BTNSTYLE$
                     continue;
                 }
                 string ziel = UntertitelZiel(j, s, format, belegt);
-                if (ExtrahiereUntertitel(j, s, format, ziel, lauf))
+                string utGrund;
+                if (ExtrahiereUntertitel(j, s, format, ziel, lauf, out utGrund))
                 {
                     ok++;
                     Protokoll.Schreibe(ProtokollStufe.Erfolg, "Untertitel gespeichert: " + Path.GetFileName(ziel)
@@ -2246,14 +2282,16 @@ $BTNSTYLE$
                 {
                     fehler++;
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "Untertitel fehlgeschlagen: " + j.Name + " "
-                        + s.Bezeichnung + " (" + s.Codec + ")");
+                        + s.Bezeichnung + " (" + s.Codec + ")"
+                        + (string.IsNullOrEmpty(utGrund) ? "" : ": " + utGrund));
                 }
             }
             if (ok > 0 || fehler > 0) j.UtHinweis = Texte.UtErgebnis(ok, fehler);
         }
 
-        private bool ExtrahiereUntertitel(Job j, Spur s, string format, string ziel, int lauf)
+        private bool ExtrahiereUntertitel(Job j, Spur s, string format, string ziel, int lauf, out string grund)
         {
+            grund = null;
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg,
                 "-nostdin -hide_banner -loglevel error -i " + Helfer.Q(j.Quelle)
                 + " -map 0:s:" + s.TypNr + " -c copy -f " + format + " -y " + Helfer.Q(ziel));
@@ -2266,7 +2304,7 @@ $BTNSTYLE$
             {
                 p = Process.Start(psi);
                 lock (_prozessLock) { _prozesse.Add(p); }
-                p.StandardError.ReadToEnd();
+                string err = p.StandardError.ReadToEnd();
                 p.WaitForExit();
                 if (_abbrechen || lauf != _laufId)
                 {
@@ -2275,13 +2313,20 @@ $BTNSTYLE$
                 }
                 if (p.ExitCode != 0 || !File.Exists(ziel) || new FileInfo(ziel).Length == 0)
                 {
+                    string erste = ErsteZeile(err);
+                    grund = p.ExitCode != 0
+                        ? (string.IsNullOrEmpty(erste) ? Texte.FehlerOhneMeldung : erste) + " (Exitcode " + CodeText(p.ExitCode) + ")"
+                        : Texte.FehlerMp4Fehlt;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
                     try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
                     return false;
                 }
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                grund = ex.Message;
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + ex.Message);
                 try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
                 return false;
             }
@@ -2368,7 +2413,128 @@ $BTNSTYLE$
             catch { return false; }
         }
 
-        private int StarteFfmpeg(Job j, int lauf)
+        // ------------------------------------------------------------ Fehlerdiagnose
+        // Ergebnis einer ffmpeg-Auswertung: verstaendlicher Grund, betroffene Spur und die
+        // Originalmeldungen (gekappt, damit Protokoll und Speicher begrenzt bleiben).
+        private sealed class FfmpegDiagnose
+        {
+            public string Grund;
+            public string Spur;
+            public List<string> Zeilen = new List<string>();
+        }
+
+        // Ausnahme mit vollstaendiger ffmpeg-Diagnose (Datei, Spur, Meldungen, Exitcode).
+        private sealed class FfmpegAbbruch : Exception
+        {
+            public readonly FfmpegDiagnose Diagnose;
+            public readonly int Code;
+            public FfmpegAbbruch(FfmpegDiagnose d, int code) : base(d.Grund) { Diagnose = d; Code = code; }
+        }
+
+        private const int MaxFehlerzeilen = 5;
+        private const int MaxZeilenLaenge = 300;
+
+        // Bekannte AVERROR-Namen zu den Exitcodes von ffmpeg 6/7. Unbekannte Codes bleiben ohne
+        // Namen (keine willkuerliche Zuordnung).
+        private static string AVERRORName(int code)
+        {
+            switch (code)
+            {
+                case -2: return "AVERROR(ENOENT)";
+                case -13: return "AVERROR(EACCES)";
+                case -28: return "AVERROR(ENOSPC)";
+                case -32: return "AVERROR(EPIPE)";
+                case -1094995529: return "AVERROR_INVALIDDATA";
+                case -541478725: return "AVERROR_EOF";
+                case -1313558101: return "AVERROR_UNKNOWN";
+                default: return null;
+            }
+        }
+
+        // Exitcode dezimal, hexadezimal und - falls bekannt - mit AVERROR-Namen.
+        private static string CodeText(int code)
+        {
+            string hex = "0x" + ((uint)code).ToString("X8", CultureInfo.InvariantCulture);
+            string name = AVERRORName(code);
+            return code + " (" + hex + (name == null ? "" : ", " + name) + ")";
+        }
+
+        // Erste aussagekraeftige Zeile einer Werkzeug-Ausgabe (gekuerzt).
+        private static string ErsteZeile(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            foreach (string z in text.Split('\n'))
+            {
+                string s = z.Trim();
+                if (s.Length == 0) continue;
+                if (s.StartsWith("Last message repeated", StringComparison.OrdinalIgnoreCase)) continue;
+                return s.Length > MaxZeilenLaenge ? s.Substring(0, MaxZeilenLaenge - 3) + "..." : s;
+            }
+            return null;
+        }
+
+        // Wertet die ffmpeg-Fehlerausgabe aus. Grundtexte werden nur aus tatsaechlichen
+        // Meldungen abgeleitet; ohne bekannte Meldung wird die Originalzeile verwendet.
+        private static FfmpegDiagnose FfmpegAuswerten(string stderr, int code, List<Spur> spuren)
+        {
+            FfmpegDiagnose d = new FfmpegDiagnose();
+            List<string> roh = new List<string>();
+            if (!string.IsNullOrEmpty(stderr))
+            {
+                foreach (string z in stderr.Split('\n'))
+                {
+                    string s = z.Trim();
+                    if (s.Length == 0) continue;
+                    if (s.StartsWith("Last message repeated", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (roh.Contains(s)) continue;
+                    roh.Add(s.Length > MaxZeilenLaenge ? s.Substring(0, MaxZeilenLaenge - 3) + "..." : s);
+                }
+            }
+            for (int i = 0; i < roh.Count && d.Zeilen.Count < MaxFehlerzeilen; i++) d.Zeilen.Add(roh[i]);
+            string alle = string.Join("\n", roh).ToLowerInvariant();
+
+            // Betroffene Spur aus "stream #N" ableiten (Index der Quelle).
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(alle, @"stream #(\d+)");
+            if (m.Success && spuren != null)
+            {
+                int idx;
+                if (int.TryParse(m.Groups[1].Value, out idx) && idx >= 0 && idx < spuren.Count)
+                {
+                    Spur s = spuren[idx];
+                    d.Spur = s.Bezeichnung + " (" + s.Codec + ")";
+                }
+            }
+
+            if (alle.Contains("error parsing adts frame header") || alle.Contains("aac_adtstoasc"))
+                d.Grund = Texte.FehlerAac;
+            else if (alle.Contains("no space left on device"))
+                d.Grund = Texte.FehlerKeinPlatz;
+            else if (alle.Contains("permission denied") || alle.Contains("read-only file system"))
+                d.Grund = Texte.FehlerRechte;
+            else if (alle.Contains("could not find sync byte") || alle.Contains("max resync size"))
+                d.Grund = Texte.FehlerTs;
+            else if (alle.Contains("moov atom not found"))
+                d.Grund = Texte.FehlerUnvollstaendig;
+            else if (alle.Contains("no such file or directory"))
+                d.Grund = Texte.FehlerQuelleFehlt;
+            else if (alle.Contains("invalid data found when processing input"))
+                d.Grund = Texte.FehlerUngueltigeDaten;
+
+            if (d.Grund == null && d.Zeilen.Count > 0) d.Grund = d.Zeilen[d.Zeilen.Count - 1];
+            if (d.Grund == null) d.Grund = code != 0 ? Texte.FehlerOhneMeldung : Texte.FehlerMp4Fehlt;
+            return d;
+        }
+
+        // Fehlerdiagnose in das Protokoll (Fenster und Logdatei) schreiben.
+        private static void ProtokolliereFfmpegFehler(Job j, FfmpegDiagnose d, int code)
+        {
+            Protokoll.Schreibe(ProtokollStufe.Fehler, "Fehler bei '" + j.Name + "': " + d.Grund);
+            if (!string.IsNullOrEmpty(d.Spur)) Protokoll.Schreibe(ProtokollStufe.Fehler, "  Betroffene Spur: " + d.Spur);
+            Protokoll.Schreibe(ProtokollStufe.Fehler, "  Exitcode: " + CodeText(code));
+            foreach (string z in d.Zeilen) Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
+        }
+
+        private int StarteFfmpeg(Job j, int lauf, out string stderr)
         {
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
@@ -2425,13 +2591,19 @@ $BTNSTYLE$
             p.WaitForExit();
             string err = fehlerTask.Result;
             lock (_prozessLock) { _prozesse.Remove(p); }
+            stderr = err;
             return p.ExitCode;
         }
 
-        // Zentrale ffprobe-Abfrage: Exitcode und stdout, stderr wird nicht ausgewertet.
+        // Zentrale ffprobe-Abfrage: Exitcode und stdout; stderr nur fuer die Fehlerdiagnose.
         private bool Probe(string args, out string stdout)
         {
             string stderr;
+            return Probe(args, out stdout, out stderr);
+        }
+
+        private bool Probe(string args, out string stdout, out string stderr)
+        {
             return Helfer.Run(_ffprobe, "-v error " + args, out stdout, out stderr) == 0;
         }
 
@@ -2502,10 +2674,13 @@ $BTNSTYLE$
         {
             fehler = null;
             kapitel = 0;
-            string stdout;
-            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout))
+            string stdout, stderr;
+            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
             {
-                fehler = Texte.ProbeFehlt;
+                string grund = ErsteZeile(stderr);
+                fehler = string.IsNullOrEmpty(grund) ? Texte.ProbeFehlt : Texte.FfprobeFehler(Path.GetFileName(datei), grund);
+                Protokoll.Schreibe(ProtokollStufe.Fehler, fehler
+                    + (string.IsNullOrEmpty(grund) ? "" : "  ffprobe: " + grund));
                 return null;
             }
 

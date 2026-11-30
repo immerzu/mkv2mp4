@@ -77,6 +77,10 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   gefragt, ob sie überschrieben werden sollen (Ja/Nein/Abbrechen).
 - Fehler bleiben sichtbar und nennen den Grund.
 - Fehlergrund ist sichtbar: sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle.
+  Das Protokoll nennt Datei, betroffene Spur (falls aus den Meldungen ableitbar), den Exitcode
+  dezimal und hexadezimal mit AVERROR-Namen und die Originalmeldungen von ffmpeg (höchstens fünf
+  Zeilen). Der Grund wird aus den tatsächlichen Meldungen abgeleitet, z. B. „Ungültige
+  AAC-Audiodaten – MP4-Erstellung fehlgeschlagen.".
 - Untertitelspuren werden nur übernommen, wenn MP4 sie direkt aufnehmen kann (mov_text). Andere
   Untertitel (z. B. SRT/ASS/PGS) bleiben außen vor; die Datei wird trotzdem umgepackt und als
   „Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen sich solche Untertitel **einzeln** als
@@ -218,7 +222,10 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   whether to overwrite them (Yes/No/Cancel).
 - Errors stay visible and state their reason.
 - The error reason is visible: immediately in the status bar, permanently as a tooltip on the
-  status cell.
+  status cell. The log names the file, the affected track (when derivable from the messages), the
+  exit code in decimal and hex with the AVERROR name, and ffmpeg's original messages (at most five
+  lines). The reason is derived from those messages only, e.g. "Invalid AAC audio data – MP4
+  creation failed.".
 - Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
   "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
   are dropped as well and reported as "Done (1st video)".

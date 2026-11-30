@@ -530,7 +530,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   von WPF nicht angenommen werden. Der Haken ist nicht im Repo/Release.
 - Audit: Produktivcode 0 Klone.
 - Stand: Version 3.34.0.0, `1Ausgabe\mkv2mp4_v3.34.exe` (698.880 B, SHA-256
-  `4A9D0F6067E6F3CE7643AC946616B2A0EFD5A2F6055A34596EEFB00FB914B0FD`); lokaler Commit,
+  `4A9D0F6067E6F3CE7643AC946616B2A0EFD5A2F6055A34596EEFB00FB914B0FD`); **veröffentlicht**
+  (Push auf `main`, Tag `v3.34`, GitHub-Release 462288086 am 29.11.2026).
+
+### v3.35 — Aussagekräftige ffmpeg-Fehlerdiagnose (FIX-028)
+
+- **Ursache:** `StarteFfmpeg` las ffmpeg-stderr und verwarf es; gemeldet wurde nur der Zahlenwert
+  (`ffmpeg endete mit Code -1094995529`). Der Logeintrag existierte, nannte aber keine Ursache.
+- **Neu:** `FfmpegAuswerten` wertet stderr aus (max. 5 Zeilen, je 300 Zeichen, Duplikate und
+  „Last message repeated" entfernt), leitet einen verständlichen Grund nur aus tatsächlichen
+  Meldungen ab (AAC/ADTS, MPEG-TS-Sync, kein Speicherplatz, Rechte, moov, Datei fehlt, ungültige
+  Daten), ermittelt die betroffene Spur aus „stream #N" und protokolliert den Exitcode dezimal,
+  hexadezimal und mit AVERROR-Namen. Unbekannte Codes bleiben ohne Namen.
+- **Weitere Pfade:** ffprobe-Meldung im Log (Quelle nicht lesbar), Untertitel-Fehler mit Grund und
+  Exitcode, fehlende Programme als Fehlereintrag.
+- **Anzeige:** `j.Hinweis` = Kurzgrund (dauerhaft Tooltip der Statuszelle), Statuszeile/Laufschrift
+  zeigt „Fehler: <Datei>: <Grund>" beim Auftreten.
+- **Belege:** The Whisper (2026).mkv → „Ungültige AAC-Audiodaten – MP4-Erstellung fehlgeschlagen.",
+  Spur „Audio 1 (aac)", Exitcode `-1094995529 (0xBEBBB1B7, AVERROR_INVALIDDATA)`, Originalmeldungen
+  zu mpegts/ADTS/Bitstream-Filter; Quelle während des Laufs entfernt → „Quelldatei nicht gefunden.",
+  `-2 (0xFFFFFFFE, AVERROR(ENOENT))`, ffmpeg-Meldungen, Laufschrift und Tooltip geprüft;
+  3 parallele Fälle (Erfolg, fehlende Quelle, ungeeignete Datei) eindeutig je Datei zugeordnet.
+  Fehlende Programme: Code/Logpfad (praktischer Test mit ersetzter Prozessumgebung nicht möglich,
+  der Prozess startet damit nicht).
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.35.0.0, `1Ausgabe\mkv2mp4_v3.35.exe` (706.048 B, SHA-256
+  `59EB509AB2F7860C516C300B84F9E6D3BD56EA7CA2FFB2439FFFEAD150088611`); lokaler Commit,
   nicht gepusht.
 
 
