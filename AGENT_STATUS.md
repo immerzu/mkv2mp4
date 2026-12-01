@@ -660,6 +660,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.41.0.0, `1Ausgabe\mkv2mp4_v3.41.exe`; lokaler Commit, nicht gepusht.
 
+### v3.42 — Uebersprungene Zeilen und Restbalken am Laufende
+
+- **Befund:** Nach einem Lauf blieb die übersprungene Datei (Status „Vorhanden") in der Liste, und
+  der Gesamtbalken zeigte 96 % (25 fertig von 26, Vorhandene zählen 0).
+- **Fix 1:** `Abschluss` entfernt übersprungene Dateien aus der Liste (wie fertige); Zähler und
+  Protokoll behalten sie („n vorhandene MP4 aus der Liste entfernt").
+- **Fix 2:** `StatistikAktualisieren` setzt den Gesamtbalken auf 0 %, wenn kein Lauf läuft und
+  keine aktiven/wartenden Aufträge mehr existieren — nach dem Lauf bleibt kein Restbalken stehen.
+- **Beleg:** 3 Dateien (2 × Vorhanden, 1 neu) → Ende: „3 eingelesen - 1 MP4 umgewandelt",
+  Fertig 1, Liste leer, **0 %**, Restzeit leer.
+- Audit: 0 Klone.
+- Stand: Version 3.42.0.0, `1Ausgabe\mkv2mp4_v3.42.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

@@ -1885,6 +1885,9 @@ $BTNSTYLE$
             // Gesamtfortschritt = arithmetisches Mittel aller Dateifortschritte; Balken und
             // Prozentanzeige nutzen genau diesen Wert.
             int p = GesamtProzent();
+            // Kein laufender oder wartender Auftrag: Der Balken zeigt keinen Fortschritt mehr
+            // (z. B. nach dem Abschluss eines Laufs) und wird zurueckgesetzt.
+            if (!_laeuft && z.Aktiv == 0 && z.Wartend == 0) p = 0;
             _barGesamt.Value = p;
             _lblProzent.Text = Helfer.Prozent(p);
             RestzeitAktualisieren(p);
@@ -3582,6 +3585,15 @@ $BTNSTYLE$
             if (AktiveAnzahl() > 0 || _warteschlange.Count > 0) return;
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
+
+            // Uebersprungene Dateien (MP4 war schon vorhanden) verlassen am Ende die Liste wie
+            // fertige Dateien; der Zaehler und das Protokoll behalten sie.
+            List<Job> uebersprungen = new List<Job>();
+            foreach (Job j in new List<Job>(_jobs)) if (j.Status == JobStatus.Vorhanden) uebersprungen.Add(j);
+            foreach (Job j in uebersprungen) _jobs.Remove(j);
+            if (uebersprungen.Count > 0)
+                Protokoll.Schreibe(ProtokollStufe.Info, uebersprungen.Count
+                    + " vorhandene MP4 aus der Liste entfernt (bereits vorhanden, nicht umgewandelt).");
 
             Zaehlung z = Zaehlen();
             int fehler = z.Fehler, fertig = _anzahlFertig, ut = _anzahlMitUt, vid = _anzahlMitVideo;

@@ -56,6 +56,8 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   (Mauszeiger wird zur Hand, Tooltip „Protokoll öffnen"); ein zweiter Klick holt das bereits
   offene Fenster nach vorn, statt ein weiteres zu öffnen.
 - Fertige Dateien verschwinden aus der Liste; der Zähler in Titel und Kopfzeile bleibt erhalten.
+  Ebenso verlassen übersprungene Dateien (MP4 war bereits vorhanden) am Ende den Listenplatz;
+  der Gesamtbalken wird nach dem Lauf auf 0 % zurückgesetzt.
 - **Entf** in der Dateiliste entfernt alle markierten Zeilen (Mehrfachauswahl mit Strg/Umschalt)
   sofort aus der Liste — ohne Rückfrage. Laufende und in Prüfung befindliche Dateien sind
   geschützt; wartende Dateien lassen sich auch während eines Laufs entfernen. Entfernt werden nur
@@ -210,6 +212,8 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   hand, tooltip "Open log"); a second click brings the already open window to the front instead of
   opening another one.
 - Finished files disappear from the list; the counter in title bar and header keeps the totals.
+  Skipped files (MP4 already present) also leave the list at the end of a run; the overall bar is
+  reset to 0 % after the run.
 - **Del** in the file list removes all selected rows (multi-select with Ctrl/Shift) immediately —
   no confirmation. Files that are converting or being verified are protected; waiting files can be
   removed even during a run. Only list entries are removed: MKV, MP4 and subtitle files on disk
