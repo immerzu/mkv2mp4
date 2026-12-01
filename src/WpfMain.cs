@@ -2051,8 +2051,6 @@ $BTNSTYLE$
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fertig) continue;
-                // Nachgewiesener Audiofehler: nicht automatisch umwandeln (keine Reparatur).
-                if (j.AudioFehler != null) continue;
                 if (j.Spuren == null) continue;
                 if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Vorhanden)
@@ -2183,8 +2181,11 @@ $BTNSTYLE$
                 long pruefStart = uhr.ElapsedMilliseconds;
                 string pruef = PruefePakete(j, lauf);
                 pruefMs = uhr.ElapsedMilliseconds - pruefStart;
+                // Die Integritaetspruefung blockiert nicht mehr: Der Remux ist der Massstab.
+                // Abweichungen werden als Warnung protokolliert, die MP4 bleibt erhalten.
                 if (pruef != null)
-                    throw new InvalidOperationException(pruef);
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Pruefung: " + j.Name + ": " + pruef
+                        + " - MP4 bleibt erhalten (Remux war erfolgreich).");
 
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
                 j.Unbestimmt = false;
@@ -2689,20 +2690,20 @@ $BTNSTYLE$
             if (audioFehler)
             {
                 string befund = Texte.AudioBefund(fehlerStelle, spur, grund);
+                // Kein Blocker: Der Remux entscheidet. Der Befund wird nur protokolliert und als
+                // Hinweis am Job gefuehrt (Tooltip), die Datei bleibt zur Umwandlung freigegeben.
                 Dispatcher.Invoke(new Action(delegate
                 {
                     if (j.Status == JobStatus.Fertig) return;
-                    j.AudioFehler = befund;
-                    j.Status = JobStatus.Fehler;
-                    j.Fehler = befund;
                     j.Hinweis = befund;
                     StatistikAktualisieren();
                 }));
-                Protokoll.Schreibe(ProtokollStufe.Fehler, "Audio-Pruefung: " + name + ": " + befund);
-                if (!string.IsNullOrEmpty(spur)) Protokoll.Schreibe(ProtokollStufe.Fehler, "  Betroffene Spur: " + spur);
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung: " + name + ": " + befund
+                    + " - Umwandlung wird versucht (Stream Copy entscheidet).");
+                if (!string.IsNullOrEmpty(spur)) Protokoll.Schreibe(ProtokollStufe.Warnung, "  Betroffene Spur: " + spur);
                 if (letzteMeldung != null)
                     foreach (string z in FfmpegAuswerten(letzteMeldung, 0, null).Zeilen)
-                        Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
+                        Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg: " + z);
             }
             else if (grund != null)
             {

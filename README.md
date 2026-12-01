@@ -44,10 +44,11 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
 - **Audio-Schnellprüfung:** Nach dem Einlesen prüft das Programm alle Tonspuren lokal gespeicherter
   Dateien mit drei kurzen Dekodier-Stichproben (Anfang, Mitte, Ende; je 2 Sekunden, technisches
-  Limit 5 Sekunden je Datei). Blockiert wird nur, wenn schon der Muxpfad (Stream Copy mit
-  ADTS-Filter) abbricht; vereinzelte Audiodekodierfehler werden als Hinweis protokolliert, die
-  Umwandlung bleibt möglich. Netzwerkdateien (SMB/UNC, Netzlaufwerke) und Verknüpfungen werden
-  übersprungen. Eine Prüfung ohne Befund ist keine Garantie auf Fehlerfreiheit.
+  Limit 5 Sekunden je Datei). Die Prüfung blockiert **nicht**: Befunde werden als Hinweis
+  protokolliert und am Tooltip geführt; die Umwandlung wird immer versucht. Maßstab ist der Remux
+  selbst — bricht er ab, erscheint der Fehler mit Grund. Ebenso blockiert die abschließende
+  Integritätsprüfung nicht mehr: Abweichungen werden als Warnung protokolliert, die fertige MP4
+  bleibt erhalten. Netzwerkdateien (SMB/UNC, Netzlaufwerke) und Verknüpfungen werden übersprungen.
 - Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
   erscheint, bleibt kurz lesbar stehen und rollt dann hinaus, danach die nächste; rechts steht
   unverändert der Laufzustand. Quelle ist dasselbe Protokoll wie im Protokollfenster.
@@ -197,11 +198,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
 - **Fast audio check:** after loading, every audio track of locally stored files is checked with
-  three short decode samples (start, middle, end; 2 seconds each, 5-second limit per file). A file
-  is blocked only if the mux path itself (stream copy with the ADTS filter) already fails;
-  isolated audio decode errors are logged as a note and conversion stays possible. Network files
-  (SMB/UNC, mapped drives) and links are skipped. A check without findings is not a guarantee of
-  error-free audio.
+  three short decode samples (start, middle, end; 2 seconds each, 5-second limit per file). The
+  check never blocks: findings are logged as a note and shown in the tooltip; conversion is always
+  attempted. The remux itself is the standard — if it fails, the error is reported with its reason.
+  The final integrity check no longer blocks either: differences are logged as warnings and the
+  finished MP4 is kept. Network files (SMB/UNC, mapped drives) and links are skipped.
 - The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
   a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
   same log as the log window.

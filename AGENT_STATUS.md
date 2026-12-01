@@ -644,6 +644,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.40.0.0, `1Ausgabe\mkv2mp4_v3.40.exe`; lokaler Commit, nicht gepusht.
 
+### v3.41 — Grundregel: Abspielbares wird umgewandelt
+
+- **Vorgabe des Nutzers:** Eine MKV, die sich mit Bild und Ton abspielen lässt, muss umgewandelt
+  werden. Prüfungen dürfen die Umwandlung nicht verhindern.
+- **Änderung 1:** Die Audio-Schnellprüfung blockiert nicht mehr. Ein Befund wird als Warnung
+  protokolliert und als Hinweis am Job (Tooltip) geführt; `Starten` überspringt keine Datei mehr
+  wegen `AudioFehler`. Maßstab ist der Remux: Bricht er ab (wie bei Balls Up/Bad Apples,
+  `sample rate not set`, Exit −22), erscheint der Fehler mit Grund.
+- **Änderung 2:** Die abschließende Integritätsprüfung (`PruefePakete`) wirft keinen Fehler mehr.
+  Abweichungen (Dauer, Paketzahl, Spuren) werden als Warnung protokolliert, die fertige MP4 bleibt
+  erhalten.
+- **Beleg:** Burning Bright (MPEG-TS, gebündelte Pakete) → „Fertig (Umwandlung 8.1 s,
+  Prüfung 3.7 s)", MP4 1358 MB; gut1.mkv → Fertig; Lauf „2 von 2 Datei(en) fertig", 100 %.
+- Audit: 0 Klone.
+- Stand: Version 3.41.0.0, `1Ausgabe\mkv2mp4_v3.41.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
