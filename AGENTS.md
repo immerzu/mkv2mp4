@@ -34,13 +34,16 @@ pwsh -NoProfile -File .\build.ps1
 **Nach jeder Version:** committen, pushen, Release anlegen und EXE anhängen:
 
 ```powershell
-gh release create v<version> --title "v<version>" --notes "" --target main
+gh release create v<version> --title "v<version>" --notes-file RELEASE_NOTES.md --target main
 gh release upload v<version> dist\mkv2mp4_v<version>.exe
 ```
 
-Release-Titel ist **nur** `v<version>` (die Release-Liste zeigt ausschließlich Versionsnummern),
-der Body bleibt leer. Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und
-wird ausschließlich am Release gehandelt.
+Release-Titel ist **nur** `v<version>` (die Release-Liste zeigt ausschließlich Versionsnummern).
+Der Body ist die Produktbeschreibung aus `RELEASE_NOTES.md`: **Englisch als Hauptsprache**, danach
+`# Deutsch` und `# Русский` als gleichwertige Abschnitte. Änderungen am Funktionsumfang werden dort
+mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-file
+RELEASE_NOTES.md` nachgezogen. Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen)
+und wird ausschließlich am Release gehandelt.
 
 ## Release-Ablage
 
