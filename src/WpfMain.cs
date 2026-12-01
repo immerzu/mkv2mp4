@@ -1999,8 +1999,18 @@ $BTNSTYLE$
             }
 
             // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
+            // Der Status kann veraltet sein (MP4 zwischen Einlesen und Start entfernt) - dann
+            // wird die Datei wieder als Bereit gefuehrt und neu erzeugt.
             List<Job> vorhanden = new List<Job>();
-            foreach (Job j in _jobs) if (j.Status == JobStatus.Vorhanden) vorhanden.Add(j);
+            foreach (Job j in _jobs)
+            {
+                if (j.Status != JobStatus.Vorhanden) continue;
+                if (File.Exists(j.Ziel)) { vorhanden.Add(j); continue; }
+                j.Status = JobStatus.Bereit;
+                j.Prozent = 0;
+                Protokoll.Schreibe(ProtokollStufe.Info,
+                    "Vorhandene MP4 nicht mehr da - wird erneut erzeugt: " + j.Name);
+            }
 
             bool ueberschreiben = false;
             if (vorhanden.Count > 0)
