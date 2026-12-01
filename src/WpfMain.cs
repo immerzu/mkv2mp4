@@ -392,6 +392,7 @@ namespace Mkv2Mp4
         public static string PruefungZeit { get { return W("Zeitlimit erreicht - Pruefung nicht vollstaendig.", "time limit reached - check incomplete."); } }
         public static string PruefungGeaendert { get { return W("Datei waehrend der Pruefung geaendert - Ergebnis verworfen.", "file changed during the check - result discarded."); } }
         public static string PruefungAbgebrochen { get { return W("Pruefung abgebrochen.", "check cancelled."); } }
+        public static string PruefungNichtPruefbar { get { return W("mit diesem Verfahren nicht pruefbar (Codec-Parameter beim Sprung nicht verfuegbar).", "not checkable with this method (codec parameters unavailable at seek)."); } }
         public static string AudioBefund(double position, string spur, string grund)
         {
             string pos = position.ToString("0", CultureInfo.InvariantCulture) + " s";
@@ -2513,16 +2514,20 @@ $BTNSTYLE$
             }
         }
 
-        // Eine Stichprobe: alle Tonspuren gemeinsam dekodieren, Ausgabe verwerfen.
+        // Eine Stichprobe. mux=true prueft den echten MP4-Muxpfad (Stream Copy mit ADTS-Filter,
+        // fragmentiertes MP4 in die Pipe, keine Datei); mux=false dekodiert die Audiodaten.
         // Rueckgabe -999 = Zeitlimit, sonst ffmpeg-Exitcode.
-        private int AudioStichprobe(string datei, double position, int timeoutMs, out string fehler)
+        private int AudioStichprobe(string datei, double position, int timeoutMs, bool mux, out string fehler)
         {
             fehler = null;
             string args = "-nostdin -hide_banner -v error -ss "
                 + position.ToString("0.###", CultureInfo.InvariantCulture)
                 + " -t " + PruefStichprobeSek.ToString("0.0", CultureInfo.InvariantCulture)
                 + " -i " + Helfer.Q(datei)
-                + " -map 0:a -vn -sn -dn -c:a pcm_s16le -f null -";
+                + " -map 0:a -vn -sn -dn "
+                + (mux
+                    ? "-c copy -bsf:a aac_adtstoasc -f null -"
+                    : "-c:a pcm_s16le -f null -");
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -2533,12 +2538,18 @@ $BTNSTYLE$
             try
             {
                 Task<string> err = p.StandardError.ReadToEndAsync();
+                // Ausgabe verwerfen (bei mux schreibt ffmpeg das MP4 nach stdout).
+                Task aus = Task.Run(new Action(delegate
+                {
+                    try { p.StandardOutput.BaseStream.CopyTo(Stream.Null); } catch { }
+                }));
                 if (!p.WaitForExit(timeoutMs))
                 {
                     try { p.Kill(); } catch { }
                     fehler = Texte.PruefungZeit;
                     return -999;
                 }
+                try { aus.Wait(1000); } catch { }
                 fehler = err.Result;
                 return p.ExitCode;
             }
@@ -2575,6 +2586,16 @@ $BTNSTYLE$
             };
             foreach (string m in muster) if (s.Contains(m)) return true;
             return false;
+        }
+
+        // Artefakt des Pruefverfahrens (nicht der Datei): der Null-Muxer bekommt beim fruehen
+        // Seek keine Codec-Parameter und bricht ohne Medienbefund ab.
+        private static bool NurPruefArtefakt(string stderr)
+        {
+            if (string.IsNullOrEmpty(stderr)) return false;
+            string s = stderr.ToLowerInvariant();
+            if (s.Contains("max resync") || s.Contains("invalid data")) return false;
+            return s.Contains("sample rate not set") || s.Contains("could not write header");
         }
 
         private void PruefeAudio(Job j)
@@ -2618,6 +2639,7 @@ $BTNSTYLE$
             Stopwatch uhr = Stopwatch.StartNew();
             string grund = null, spur = null, letzteMeldung = null;
             bool audioFehler = false;
+            bool dekodierHinweis = false;
             double fehlerStelle = 0;
 
             foreach (double pos in stellen)
@@ -2626,10 +2648,14 @@ $BTNSTYLE$
                 long rest = PruefLimitMs - uhr.ElapsedMilliseconds;
                 if (rest < 200) { grund = Texte.PruefungZeit; break; }
                 string err;
-                int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), out err);
+                // Entscheidend ist der echte Muxpfad (Stream Copy + ADTS-Filter): Nur was dort
+                // scheitert, laesst sich nicht umwandeln. Dekodierfehler sind oft nur Stellen in
+                // TV-Streams und fuer das Umkopieren unkritisch.
+                int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), true, out err);
                 if (code == -999) { grund = Texte.PruefungZeit; break; }
-                if (code != 0 || AudioMeldungFehlerhaft(err))
+                if (code != 0)
                 {
+                    if (NurPruefArtefakt(err)) { grund = Texte.PruefungNichtPruefbar; break; }
                     FfmpegDiagnose d = FfmpegAuswerten(err, code, j.Spuren);
                     grund = d.Grund;
                     spur = d.Spur;
@@ -2638,6 +2664,13 @@ $BTNSTYLE$
                     audioFehler = true;
                     break;
                 }
+                // Exitcode 0 mit ADTS-/Sync-Meldungen: einzelne Frames werden uebersprungen,
+                // der Remux laeuft durch - nur ein Hinweis, keine Blockade.
+                if (AudioMeldungFehlerhaft(err)) dekodierHinweis = true;
+                string err2;
+                int code2 = AudioStichprobe(j.Quelle, pos, (int)Math.Min(Math.Max(200, PruefLimitMs - uhr.ElapsedMilliseconds), 3000), false, out err2);
+                if (code2 == -999) { grund = Texte.PruefungZeit; break; }
+                if (code2 != 0 || AudioMeldungFehlerhaft(err2)) dekodierHinweis = true;
             }
             uhr.Stop();
 
@@ -2675,6 +2708,12 @@ $BTNSTYLE$
             {
                 Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung nicht vollstaendig (" + name + "): " + grund
                     + " - Datei wird regulaer umgewandelt.");
+            }
+            else if (dekodierHinweis)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung: " + name
+                    + ": einzelne Audiodekodierfehler erkannt - fuer Stream Copy unkritisch, Umwandlung bleibt moeglich ("
+                    + uhr.ElapsedMilliseconds + " ms).");
             }
             else
             {

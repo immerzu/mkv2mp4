@@ -601,6 +601,27 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: Produktivcode 0 Klone.
 - Stand: Version 3.37.0.0, `1Ausgabe\mkv2mp4_v3.37.exe`; lokaler Commit, nicht gepusht.
 
+### v3.38 — Audio-Schnellprüfung: keine Fehlalarme mehr (Korrektur zu FEATURE-029)
+
+- **Analyse der sechs Dateien (E:\Downloads\!rar):** Alle sind MPEG-TS mit AAC und timed_id3.
+  Die Dekodier-Stichproben treffen bei vier Dateien einzelne beschädigte AAC-Frames
+  (decode_pce, scalefactor bands, reserved bit, „Decode error rate"). Ein echter Remux derselben
+  Datei läuft jedoch fehlerfrei: Memories of Murder → `-c copy` nach %TEMP% **Exit 0**, 4,47 GB
+  in 9 s, stderr leer. Die v3.37-Blockade war damit falsch: Einzelne Decodierfehler sind für
+  Stream Copy unkritisch.
+- **Korrektur:** Der Muxpfad (`-c copy -bsf:a aac_adtstoasc -f null -`) ist das Kriterium.
+  Blockiert (rot) wird nur bei Exitcode ≠ 0. Exitcode 0 mit ADTS-/Sync-Meldungen → Hinweis im
+  Protokoll („einzelne Audiodekodierfehler, für Stream Copy unkritisch, Umwandlung bleibt
+  möglich"). „sample rate not set"/„Could not write header" beim frühen Sprung gilt als
+  Prüf-Artefakt („nicht prüfbar"), nicht als Medienfehler. Decodier-Stichproben bleiben als
+  Zusatzhinweis erhalten.
+- **Belege (6 Originaldateien):** 2 × „ohne Auffälligkeiten" (Augen der Angst 252 ms, Shakma
+  320 ms), 3 × Hinweis (Linn Wyler 223 ms, Marty Supreme 226 ms, Memories of Murder 303 ms),
+  1 × nicht prüfbar (Bad Apples), keine rote Markierung; Remux einer betroffenen Datei vorher
+  mit Exit 0 belegt.
+- Audit: 0 Klone.
+- Stand: Version 3.38.0.0, `1Ausgabe\mkv2mp4_v3.38.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
