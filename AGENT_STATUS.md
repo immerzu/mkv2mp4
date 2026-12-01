@@ -622,6 +622,28 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.38.0.0, `1Ausgabe\mkv2mp4_v3.38.exe`; lokaler Commit, nicht gepusht.
 
+### v3.39 — veralteter Status „Vorhanden" behoben
+
+- **Ursache:** Drei Dateien standen auf „Vorhanden", obwohl ihre MP4 nicht mehr existierte; `Starten`
+  übersprang sie, der Start bewirkte nichts (sah wie ein Hänger aus).
+- **Fix:** `Starten` prüft jede Zeile mit Status „Vorhanden" gegen `File.Exists`; fehlt das Ziel,
+  wird sie auf „Bereit" gesetzt, protokolliert und neu erzeugt. Test: 3 × Vorhanden, MP4 gelöscht,
+  Start → 3/3 100 %.
+- Stand: Version 3.39.0.0, `1Ausgabe\mkv2mp4_v3.39.exe`; lokaler Commit, nicht gepusht.
+
+### v3.40 — Paketvergleich irrtuemlich als Fehler (Burning Bright)
+
+- **Ursache:** `PruefePakete` verlangte identische Paketzahlen. Die Datei ist MPEG-TS mit
+  gebuendelten Frames (87928 Quellpakete), beim Remux entstehen einzelne Pakete (127964 =
+  25 fps × 5123 s). Dauer und Streams stimmten, die MP4 war in Ordnung; die Meldung
+  „Pakete weichen ab (Video 1): 87928 → 127964" war ein Fehlalarm, der die MP4 loeschte.
+- **Fix:** Nur **weniger** Pakete im Ziel gelten als Verlust; mehr Pakete werden als Buendelung
+  protokolliert („Dauer gleich, kein Verlust"). Die Dauerpruefung (± 1 s) bleibt unveraendert.
+- **Beleg:** Datei mit v3.40 umgewandelt → 100 %, MP4 1358 MB, Pruefung bestanden; Gegenprobe
+  `ffprobe`: Quelle 87928 Pakete / 5123 s, Ziel 127964 Pakete (25 fps), Dauer identisch.
+- Audit: 0 Klone.
+- Stand: Version 3.40.0.0, `1Ausgabe\mkv2mp4_v3.40.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

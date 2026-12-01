@@ -3315,7 +3315,13 @@ $BTNSTYLE$
                 long p1, p2;
                 if (!quellPakete.TryGetValue(qIdx, out p1)) return Texte.QuellePruefung;
                 if (!zielPakete.TryGetValue(zIdx, out p2)) return Texte.ZielPruefung;
-                if (p1 != p2) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
+                // MPEG-TS buendelt mehrere Frames je Paket; beim Remux entstehen daraus einzelne
+                // Pakete. Ein Ziel mit MEHR Paketen ist daher kein Verlust (Dauer wurde oben
+                // bereits geprueft). Nur weniger Pakete im Ziel sind ein Fehler.
+                if (p2 < p1) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
+                if (p2 > p1)
+                    Protokoll.Schreibe(ProtokollStufe.Info, "Pakete gebuendelt (" + s.Bezeichnung + "): "
+                        + p1 + " -> " + p2 + " - Dauer gleich, kein Verlust.");
             }
             return null;
         }
