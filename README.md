@@ -42,6 +42,12 @@ Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-enc
   Datenspuren (z. B. timed_id3) erscheinen als Hinweis, nur echte Spurprobleme als
   Warnung. Keine Telemetrie, keine Daten außerhalb des Programmordners.
 - Status je Datei: wartet, aktiv, fertig, vorhanden, Fehler.
+- **Audio-Schnellprüfung:** Nach dem Einlesen prüft das Programm alle Tonspuren lokal gespeicherter
+  Dateien mit drei kurzen Dekodier-Stichproben (Anfang, Mitte, Ende; je 2 Sekunden, technisches
+  Limit 5 Sekunden je Datei). Ein Befund wird rot markiert, im Tooltip und im Protokoll mit Spur,
+  Position und ffmpeg-Meldung genannt und von der Umwandlung ausgeschlossen. Netzwerkdateien
+  (SMB/UNC, Netzlaufwerke) und Verknüpfungen werden übersprungen. Eine Prüfung ohne Befund ist
+  keine Garantie auf Fehlerfreiheit.
 - Die untere Statusleiste zeigt links ein Live-Protokoll als vertikale Laufschrift: eine Zeile
   erscheint, bleibt kurz lesbar stehen und rollt dann hinaus, danach die nächste; rechts steht
   unverändert der Laufzustand. Quelle ist dasselbe Protokoll wie im Protokollfenster.
@@ -190,6 +196,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
   No telemetry, no data outside the program folder.
 - Per-file status: waiting, active, done, present, error.
+- **Fast audio check:** after loading, every audio track of locally stored files is checked with
+  three short decode samples (start, middle, end; 2 seconds each, 5-second limit per file). A hit
+  is marked red, named in the tooltip and the log with track, position and ffmpeg message, and
+  excluded from conversion. Network files (SMB/UNC, mapped drives) and links are skipped. A check
+  without findings is not a guarantee of error-free audio.
 - The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
   a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
   same log as the log window.

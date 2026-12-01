@@ -575,6 +575,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `F0997DDD2D46213AC997E4A1D77AE1533F44ADF4E04FE4399602ACB848E50443`); lokaler Commit
   `2a46e57dd9bd2f34534cca111890087bbe9fbf1c`, nicht gepusht.
 
+### v3.37 — Automatische Audio-Schnellprüfung (FEATURE-029)
+
+- **Verfahren:** Nach dem Einlesen (und beim Hinzufügen) prüft `PruefeAudio` alle Tonspuren
+  gemeinsam je Stichprobe mit `ffmpeg -ss <pos> -t 2 -i <datei> -map 0:a -vn -sn -dn
+  -c:a pcm_s16le -f null -` (echte Dekodierung, keine Prüfdatei). Positionen 0, Dauer/2 und
+  Dauer−2; Gesamtlimit 5 s je Datei, je Stichprobe höchstens 3 s, Prozess-Timeout mit Kill.
+  Ergebnis zählt nicht als Konvertierungsfortschritt.
+- **Erkennung:** Exitcode ≠ 0 **oder** eindeutige Fehlermuster in stderr (ADTS, „Invalid data",
+  „could not find sync byte", „max resync size", „read_timestamp", „corrupt packet" …); Grund,
+  Spur und Position aus FIX-028. Datei wird rot (Status Fehler, Tooltip) und beim Start
+  übersprungen. Keine Auffälligkeit: Hinweis „keine Garantie auf Fehlerfreiheit". Ohne Tonspur:
+  eigener Hinweis. Zeitlimit/Änderung: „nicht vollständig", keine rote Markierung.
+- **Nur lokal:** `IstLokaleDatei` prüft UNC, `DriveType` (Fixed/Removable) und Reparse-Point;
+  bei Unsicherheit wird übersprungen. Netzwerkverarbeitung unverändert.
+- **Parallelität/Abbruch:** zwei Arbeiter, gemeinsame Warteschlange; Abbruch/Neues Einlesen/
+  Schließen beenden Prüfprozesse (`AudioPruefungBeenden`).
+- **Belege:** gut1 (1 Tonspur) 122 ms, gut3 (3 Tonspuren) 125 ms, 4K/127 MB drei Stichproben
+  zusammen 289 ms; beschädigte TS-Audiospur bei 30 s erkannt („Beschädigter MPEG-TS-Datenstrom",
+  Spur/Exitcode/ffmpeg-Zeilen im Protokoll), Status Fehler, von der Umwandlung ausgeschlossen;
+  Datei ohne Tonspur → Hinweis; Z:-Datei → „übersprungen (kein lokaler Datenträger)"; Stapel mit
+  4 Dateien 2 parallel; reguläre Konvertierung der übrigen 3 mit vollständiger Prüfung („Fertig").
+  Zusätzlich gehärtet: `ErzeugeJob` stürzte bei inzwischen gelöschter Datei ab (`FileInfo.Length`)
+  — existiert die Datei nicht mehr, wird sie übersprungen.
+- Audit: Produktivcode 0 Klone.
+- Stand: Version 3.37.0.0, `1Ausgabe\mkv2mp4_v3.37.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 

@@ -388,6 +388,16 @@ namespace Mkv2Mp4
         public static string FehlerZeile(string datei, string grund) { return W("Fehler: ", "Error: ") + datei + ": " + grund; }
         public static string FehlendeProgramme { get { return W("ffmpeg/ffprobe nicht gefunden – Umwandlung nicht möglich.", "ffmpeg/ffprobe not found – cannot convert."); } }
         public static string FfprobeFehler(string datei, string grund) { return W("Quelle nicht lesbar (" + datei + "): ", "Source not readable (" + datei + "): ") + grund; }
+        // Audio-Schnellpruefung (FEATURE-029)
+        public static string PruefungZeit { get { return W("Zeitlimit erreicht - Pruefung nicht vollstaendig.", "time limit reached - check incomplete."); } }
+        public static string PruefungGeaendert { get { return W("Datei waehrend der Pruefung geaendert - Ergebnis verworfen.", "file changed during the check - result discarded."); } }
+        public static string PruefungAbgebrochen { get { return W("Pruefung abgebrochen.", "check cancelled."); } }
+        public static string AudioBefund(double position, string spur, string grund)
+        {
+            string pos = position.ToString("0", CultureInfo.InvariantCulture) + " s";
+            return W("Audiofehler bei ", "Audio error at ") + pos
+                + (string.IsNullOrEmpty(spur) ? "" : " (" + spur + ")") + ": " + grund;
+        }
         public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
         public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
         public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
@@ -510,6 +520,11 @@ namespace Mkv2Mp4
             get { return _fehler; }
             set { _fehler = value; Melde("Fehler"); }
         }
+
+        // Ergebnis der automatischen Audio-Schnellpruefung (FEATURE-029). Null = keine
+        // Auffaelligkeit bzw. nicht geprueft; Grund wird als Tooltip und im Protokoll gefuehrt.
+        public string AudioFehler { get; set; }
+        public bool AudioPruefungOffen { get; set; }
 
         // Grund für den Tooltip: Fehlermeldung oder Hinweis auf verworfene Spuren.
         public string Hinweis
@@ -1347,7 +1362,7 @@ $BTNSTYLE$
         private Job ErzeugeJob(string f)
         {
             FileInfo fi;
-            try { fi = new FileInfo(f); } catch { return null; }
+            try { fi = new FileInfo(f); if (!fi.Exists) return null; } catch { return null; }
 
             Job j = new Job();
             j.Quelle = f;
@@ -1399,6 +1414,7 @@ $BTNSTYLE$
             }
 
             int neu = 0;
+            List<Job> hinzu = new List<Job>();
             foreach (string f in dateien)
             {
                 if (!string.Equals(Path.GetExtension(f), ".mkv", StringComparison.OrdinalIgnoreCase)) continue;
@@ -1412,6 +1428,7 @@ $BTNSTYLE$
                 if (j == null) continue;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
+                hinzu.Add(j);
                 _bytesGesamt += j.Groesse;
                 ProtokollDatei(j);
                 neu++;
@@ -1437,6 +1454,8 @@ $BTNSTYLE$
             if (neu > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
             if (_laeuft && !_pausiert) StarteNaechsten();
+            _pruefungStopp = false;
+            AudioPruefungEinreihen(hinzu);
         }
 
         // Entf in der fokussierten Dateiliste: markierte, nicht laufende Dateien aus der Liste
@@ -1565,6 +1584,8 @@ $BTNSTYLE$
             }
             int uebersprungen = hindernisse.Count;
 
+            AudioPruefungBeenden();
+            _pruefungStopp = false;
             _jobs.Clear();
             _alleJobs.Clear();
             _anzahlGesamt = 0;
@@ -1589,6 +1610,7 @@ $BTNSTYLE$
 
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
+            AudioPruefungEinreihen(_jobs);
             string status = _anzahlGesamt == 0 ? Texte.KeineMkv : Texte.Eingelesen(_anzahlGesamt);
             if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
             SetzeStatus(status, _anzahlGesamt == 0 ? Helfer.Grau : Helfer.TextGrau);
@@ -2017,6 +2039,8 @@ $BTNSTYLE$
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fertig) continue;
+                // Nachgewiesener Audiofehler: nicht automatisch umwandeln (keine Reparatur).
+                if (j.AudioFehler != null) continue;
                 if (j.Spuren == null) continue;
                 if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Vorhanden)
@@ -2414,6 +2438,259 @@ $BTNSTYLE$
                 return new DriveInfo(wurzel).DriveType == DriveType.Network;
             }
             catch { return false; }
+        }
+
+        // ------------------------------------------------------------ Audio-Schnellpruefung
+        // Prueft alle Tonspuren lokal gespeicherter Dateien mit kurzen Dekodier-Stichproben
+        // (Anfang, Mitte, Ende; je 2 s). Keine Pruefdateien, keine vollstaendige Dekodierung,
+        // keine Auswirkung auf den Konvertierungsfortschritt.
+        private readonly Queue<Job> _pruefWarteschlange = new Queue<Job>();
+        private readonly object _pruefLock = new object();
+        private readonly List<Process> _pruefProzesse = new List<Process>();
+        private int _pruefAktiv;                         // laufende Arbeiter (nicht Dateien)
+        private volatile bool _pruefungStopp;
+        private const int PruefParallel = 2;
+        private const int PruefLimitMs = 5000;
+        private const double PruefStichprobeSek = 2.0;
+
+        // Nur interne/externe lokale Datentraeger. UNC, Netzlaufwerke und Verknuepfungen
+        // (deren Ziel ein Netzwerk sein kann) werden uebersprungen.
+        private static bool IstLokaleDatei(string pfad)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(pfad) || pfad.StartsWith(@"\\")) return false;
+                string wurzel = Path.GetPathRoot(pfad);
+                if (string.IsNullOrEmpty(wurzel) || wurzel.Length < 2) return false;
+                DriveInfo d = new DriveInfo(wurzel);
+                if (d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) return false;
+                FileAttributes a = File.GetAttributes(pfad);
+                if ((a & FileAttributes.ReparsePoint) != 0) return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private void AudioPruefungEinreihen(IEnumerable<Job> jobs)
+        {
+            if (jobs == null) return;
+            List<Job> liste = new List<Job>();
+            foreach (Job j in jobs)
+                if (j != null && j.Status != JobStatus.Fertig && j.Status != JobStatus.Fehler && j.Spuren != null)
+                    liste.Add(j);
+            if (liste.Count == 0) return;
+            lock (_pruefLock) { foreach (Job j in liste) _pruefWarteschlange.Enqueue(j); }
+            PruefArbeiterStarten();
+        }
+
+        private void PruefArbeiterStarten()
+        {
+            lock (_pruefLock)
+            {
+                while (_pruefAktiv < PruefParallel && _pruefWarteschlange.Count > 0)
+                {
+                    _pruefAktiv++;
+                    Task.Run(new Action(PruefArbeiter));
+                }
+            }
+        }
+
+        private void PruefArbeiter()
+        {
+            while (true)
+            {
+                Job j;
+                lock (_pruefLock)
+                {
+                    if (_pruefungStopp || _pruefWarteschlange.Count == 0) { _pruefAktiv--; return; }
+                    j = _pruefWarteschlange.Dequeue();
+                }
+                try { PruefeAudio(j); }
+                catch (Exception ex)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung nicht moeglich (" + j.Name + "): " + ex.Message);
+                }
+            }
+        }
+
+        // Eine Stichprobe: alle Tonspuren gemeinsam dekodieren, Ausgabe verwerfen.
+        // Rueckgabe -999 = Zeitlimit, sonst ffmpeg-Exitcode.
+        private int AudioStichprobe(string datei, double position, int timeoutMs, out string fehler)
+        {
+            fehler = null;
+            string args = "-nostdin -hide_banner -v error -ss "
+                + position.ToString("0.###", CultureInfo.InvariantCulture)
+                + " -t " + PruefStichprobeSek.ToString("0.0", CultureInfo.InvariantCulture)
+                + " -i " + Helfer.Q(datei)
+                + " -map 0:a -vn -sn -dn -c:a pcm_s16le -f null -";
+            ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            Process p = Process.Start(psi);
+            lock (_pruefProzesse) { _pruefProzesse.Add(p); }
+            try
+            {
+                Task<string> err = p.StandardError.ReadToEndAsync();
+                if (!p.WaitForExit(timeoutMs))
+                {
+                    try { p.Kill(); } catch { }
+                    fehler = Texte.PruefungZeit;
+                    return -999;
+                }
+                fehler = err.Result;
+                return p.ExitCode;
+            }
+            finally
+            {
+                lock (_pruefProzesse) { _pruefProzesse.Remove(p); }
+                try { p.Dispose(); } catch { }
+            }
+        }
+
+        // Eindeutige Audio-/Datenfehler in der ffmpeg-Ausgabe. ffmpeg liefert bei manchen
+        // Schaeden Exitcode 0 und meldet den Fehler nur auf stderr - deshalb wird beides geprueft.
+        private static bool AudioMeldungFehlerhaft(string stderr)
+        {
+            if (string.IsNullOrEmpty(stderr)) return false;
+            string s = stderr.ToLowerInvariant();
+            string[] muster = {
+                "error parsing adts frame header",
+                "invalid data found when processing input",
+                "error while decoding",
+                "decode_slice_header error",
+                "frame crc mismatch",
+                "corrupt input packet",
+                "packet corrupt",
+                "invalid audio frame",
+                "invalid frame size",
+                "could not find sync byte",
+                "max resync size reached",
+                "read_timestamp() failed",
+                "channel element",
+                "sample rate index",
+                "header missing",
+                "truncated"
+            };
+            foreach (string m in muster) if (s.Contains(m)) return true;
+            return false;
+        }
+
+        private void PruefeAudio(Job j)
+        {
+            if (_pruefungStopp || j.Spuren == null) return;
+            if (_ffmpeg == null) return;
+            int tonspuren = 0;
+            foreach (Spur s in j.Spuren) if (s.Typ == "audio") tonspuren++;
+            if (tonspuren == 0)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Info, "Audio-Pruefung: " + j.Name + " - keine Tonspur, nichts zu pruefen.");
+                return;
+            }
+            if (!IstLokaleDatei(j.Quelle))
+            {
+                Protokoll.Schreibe(ProtokollStufe.Info, "Audio-Pruefung uebersprungen (kein lokaler Datentraeger): " + j.Name);
+                return;
+            }
+
+            long groesse = -1;
+            DateTime mtime = DateTime.MinValue;
+            try { FileInfo fi = new FileInfo(j.Quelle); groesse = fi.Length; mtime = fi.LastWriteTimeUtc; } catch { }
+
+            double dauer = j.Dauer;
+            if (dauer < 1.0) { try { if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0; } catch { dauer = 0; } }
+
+            List<double> stellen = new List<double>();
+            if (dauer >= 1.0)
+            {
+                stellen.Add(0);
+                if (dauer > 4) stellen.Add(dauer / 2.0);
+                if (dauer > 2) stellen.Add(Math.Max(0, dauer - PruefStichprobeSek));
+            }
+            if (stellen.Count == 0)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung nicht vollstaendig (" + j.Name
+                    + "): Dauer unbekannt.");
+                return;
+            }
+
+            Stopwatch uhr = Stopwatch.StartNew();
+            string grund = null, spur = null, letzteMeldung = null;
+            bool audioFehler = false;
+            double fehlerStelle = 0;
+
+            foreach (double pos in stellen)
+            {
+                if (_pruefungStopp) { grund = Texte.PruefungAbgebrochen; break; }
+                long rest = PruefLimitMs - uhr.ElapsedMilliseconds;
+                if (rest < 200) { grund = Texte.PruefungZeit; break; }
+                string err;
+                int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), out err);
+                if (code == -999) { grund = Texte.PruefungZeit; break; }
+                if (code != 0 || AudioMeldungFehlerhaft(err))
+                {
+                    FfmpegDiagnose d = FfmpegAuswerten(err, code, j.Spuren);
+                    grund = d.Grund;
+                    spur = d.Spur;
+                    letzteMeldung = err;
+                    fehlerStelle = pos;
+                    audioFehler = true;
+                    break;
+                }
+            }
+            uhr.Stop();
+
+            // Zwischenzeitlich veraenderte Quelle: Ergebnis nicht verwerten.
+            if (!audioFehler)
+            {
+                try
+                {
+                    FileInfo fi = new FileInfo(j.Quelle);
+                    if (groesse >= 0 && (fi.Length != groesse || fi.LastWriteTimeUtc != mtime)) grund = Texte.PruefungGeaendert;
+                }
+                catch { grund = Texte.PruefungGeaendert; }
+            }
+
+            string name = j.Name;
+            if (audioFehler)
+            {
+                string befund = Texte.AudioBefund(fehlerStelle, spur, grund);
+                Dispatcher.Invoke(new Action(delegate
+                {
+                    if (j.Status == JobStatus.Fertig) return;
+                    j.AudioFehler = befund;
+                    j.Status = JobStatus.Fehler;
+                    j.Fehler = befund;
+                    j.Hinweis = befund;
+                    StatistikAktualisieren();
+                }));
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Audio-Pruefung: " + name + ": " + befund);
+                if (!string.IsNullOrEmpty(spur)) Protokoll.Schreibe(ProtokollStufe.Fehler, "  Betroffene Spur: " + spur);
+                if (letzteMeldung != null)
+                    foreach (string z in FfmpegAuswerten(letzteMeldung, 0, null).Zeilen)
+                        Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
+            }
+            else if (grund != null)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung nicht vollstaendig (" + name + "): " + grund
+                    + " - Datei wird regulaer umgewandelt.");
+            }
+            else
+            {
+                Protokoll.Schreibe(ProtokollStufe.Info, "Audio-Pruefung ohne Auffaelligkeiten (" + name + ", "
+                    + stellen.Count + " Stichprobe(n), " + uhr.ElapsedMilliseconds + " ms) - keine Garantie auf Fehlerfreiheit.");
+            }
+        }
+
+        // Laufende Pruefungen beenden (Abbruch, neues Einlesen, Programmende).
+        private void AudioPruefungBeenden()
+        {
+            _pruefungStopp = true;
+            lock (_pruefLock) { _pruefWarteschlange.Clear(); }
+            List<Process> prozesse;
+            lock (_pruefProzesse) { prozesse = new List<Process>(_pruefProzesse); }
+            foreach (Process p in prozesse) { try { p.Kill(); } catch { } }
         }
 
         // ------------------------------------------------------------ Fehlerdiagnose
@@ -3186,6 +3463,7 @@ $BTNSTYLE$
         {
             if (!_laeuft) return;
             _abbrechen = true;
+            AudioPruefungBeenden();
             _laufId++;                      // alle Meldungen des alten Laufs entwerten
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
             _fertigBytes = 0;
@@ -3424,6 +3702,7 @@ $BTNSTYLE$
         private void OnClosing(object sender, CancelEventArgs e)
         {
             if (_toast != null) _toast.IsOpen = false;
+            AudioPruefungBeenden();
             if (_laeuft)
             {
                 e.Cancel = true;
