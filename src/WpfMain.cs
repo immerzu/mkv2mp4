@@ -383,6 +383,7 @@ namespace Mkv2Mp4
         public static string FehlerRechte { get { return W("Keine Schreibrechte am Ziel.", "No write permission on the target."); } }
         public static string FehlerUnvollstaendig { get { return W("Quelldatei ist unvollständig (moov fehlt).", "Source file is incomplete (moov missing)."); } }
         public static string FehlerQuelleFehlt { get { return W("Quelldatei nicht gefunden.", "Source file not found."); } }
+        public static string FehlerAudioParameter { get { return W("Audiospur ohne gueltige Parameter (Abtastrate/Kanaele fehlen) - MP4 nicht erstellbar.", "audio track without valid parameters (sample rate/channels missing) - MP4 cannot be created."); } }
         public static string FehlerOhneMeldung { get { return W("ffmpeg brach ohne eigene Meldung ab.", "ffmpeg stopped without a message."); } }
         public static string FehlerMp4Fehlt { get { return W("MP4 wurde nicht erzeugt.", "MP4 was not created."); } }
         public static string FehlerZeile(string datei, string grund) { return W("Fehler: ", "Error: ") + datei + ": " + grund; }
@@ -2588,16 +2589,6 @@ $BTNSTYLE$
             return false;
         }
 
-        // Artefakt des Pruefverfahrens (nicht der Datei): der Null-Muxer bekommt beim fruehen
-        // Seek keine Codec-Parameter und bricht ohne Medienbefund ab.
-        private static bool NurPruefArtefakt(string stderr)
-        {
-            if (string.IsNullOrEmpty(stderr)) return false;
-            string s = stderr.ToLowerInvariant();
-            if (s.Contains("max resync") || s.Contains("invalid data")) return false;
-            return s.Contains("sample rate not set") || s.Contains("could not write header");
-        }
-
         private void PruefeAudio(Job j)
         {
             if (_pruefungStopp || j.Spuren == null) return;
@@ -2655,7 +2646,6 @@ $BTNSTYLE$
                 if (code == -999) { grund = Texte.PruefungZeit; break; }
                 if (code != 0)
                 {
-                    if (NurPruefArtefakt(err)) { grund = Texte.PruefungNichtPruefbar; break; }
                     FfmpegDiagnose d = FfmpegAuswerten(err, code, j.Spuren);
                     grund = d.Grund;
                     spur = d.Spur;
@@ -2828,6 +2818,8 @@ $BTNSTYLE$
 
             if (alle.Contains("error parsing adts frame header") || alle.Contains("aac_adtstoasc"))
                 d.Grund = Texte.FehlerAac;
+            else if (alle.Contains("sample rate not set"))
+                d.Grund = Texte.FehlerAudioParameter;
             else if (alle.Contains("no space left on device"))
                 d.Grund = Texte.FehlerKeinPlatz;
             else if (alle.Contains("permission denied") || alle.Contains("read-only file system"))
