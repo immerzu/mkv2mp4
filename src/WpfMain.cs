@@ -2037,6 +2037,15 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ueberschreiben ? ProtokollStufe.Warnung : ProtokollStufe.Info,
                     "Ueberschreiben: " + vorhanden.Count + " vorhandene MP4 - "
                     + (ueberschreiben ? "ueberschreiben bestaetigt" : "behalten"));
+                // Behalten: Diese Eintraege sind abgearbeitet und verlassen sofort die Liste;
+                // sie werden nicht weiter angezeigt oder bearbeitet.
+                if (!ueberschreiben)
+                {
+                    foreach (Job j in vorhanden) _jobs.Remove(j);
+                    Protokoll.Schreibe(ProtokollStufe.Info, vorhanden.Count
+                        + " vorhandene MP4 aus der Liste entfernt (nicht umgewandelt).");
+                    StatistikAktualisieren();
+                }
             }
 
             _warteschlange.Clear();

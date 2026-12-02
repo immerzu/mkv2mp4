@@ -673,6 +673,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.42.0.0, `1Ausgabe\mkv2mp4_v3.42.exe`; lokaler Commit, nicht gepusht.
 
+### v3.43 — vorhandene MP4 verschwinden sofort aus der Liste
+
+- **Befund:** Bei 198 eingelesenen Dateien blieben die übersprungenen (Status „Vorhanden") bis zum
+  Laufende in der Liste und waren weiter bedienbar (Entf, Kontextmenue).
+- **Fix:** Nach der Überschreib-Abfrage mit „behalten" werden diese Einträge sofort aus `_jobs`
+  entfernt (Protokoll: „n vorhandene MP4 aus der Liste entfernt (nicht umgewandelt)"), die
+  Statistik aktualisiert. Sie werden nicht mehr angezeigt oder bearbeitet.
+- **Beleg:** 3 Dateien, alle mit vorhandener MP4 → nach „Start" **0 Zeilen** in der Liste,
+  0 %, Zähler „3 eingelesen - 0 MP4 umgewandelt".
+- **Analyse der zwei Fehlerdateien (V H S Beyond, The Runner, Z:):** echte Defekte, kein
+  Fehlalarm — AAC-Spur mit `sample_rate=0`/`channels=0` (ADTS `FFF1 4C00`, channel_config=0),
+  241.433 bzw. 322.093 Audiopakete, **alle** vom Decoder abgelehnt (`Invalid data`, 100 %).
+  Remux nach MP4, MKV und ADTS-Dump scheitern mit `sample rate not set` (Exit −22), Neukodierung
+  mit Exit 69. Ohne Reparatur/neue Quelle nicht umwandelbar; das Programm meldet den Grund korrekt.
+- Audit: 0 Klone.
+- Stand: Version 3.43.0.0, `1Ausgabe\mkv2mp4_v3.43.exe`; lokaler Commit, nicht gepusht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
