@@ -1217,6 +1217,7 @@ $BTNSTYLE$
 
 
 
+
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
                 if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
@@ -1627,6 +1628,7 @@ $BTNSTYLE$
             }
 
             int id = ++_einleseId;
+            _einleseLaeuft = true;
             AudioPruefungBeenden();
             _pruefungStopp = false;
             SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
@@ -2172,6 +2174,10 @@ $BTNSTYLE$
             {
                 if (j.Status == JobStatus.Fertig) continue;
                 if (j.Spuren == null) continue;
+                // Freigabe und Dateimerkmale gelten nur fuer den aktuellen Lauf.
+                j.Ueberschreiben = false;
+                j.ZielAltGroesse = 0;
+                j.ZielAltMtime = DateTime.MinValue;
                 if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Vorhanden)
                 {
@@ -3067,7 +3073,7 @@ $BTNSTYLE$
             long letzterTotalSize = 0;
             while ((line = p.StandardOutput.ReadLine()) != null)
             {
-                if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
+                if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
                 int eq = line.IndexOf('=');
                 if (eq <= 0) continue;
                 double wert;
@@ -3506,16 +3512,43 @@ $BTNSTYLE$
             }
             return null;
         }
+        // Beendet einen Prozess samt Kindern (cmd.exe startet z. B. ping; das Kind haelt sonst die
+        // stdout-Pipe offen und das Lesen blockiert weiter).
+        private static void ProzessBaumBeenden(Process p)
+        {
+            try
+            {
+                if (p.HasExited) return;
+                int pid;
+                try { pid = p.Id; } catch { return; }
+                // Zuerst den Baum (taskkill /T), sonst haelt ein Kind die stdout-Pipe offen.
+                try
+                {
+                    ProcessStartInfo tsi = new ProcessStartInfo("taskkill", "/F /T /PID " + pid);
+                    tsi.UseShellExecute = false;
+                    tsi.CreateNoWindow = true;
+                    using (Process t = Process.Start(tsi)) { try { t.WaitForExit(3000); } catch { } }
+                }
+                catch { }
+                try { if (!p.HasExited) p.Kill(); } catch { }
+            }
+            catch { }
+        }
+
         // Liest die Pakete einer Datei als Strom und meldet den Fortschritt ueber die Dateiposition.
-        private bool ZaehlePakete(Job j, string datei, double von, double bis, int lauf, out Dictionary<int, long> pakete)
+        // exeOverride/argsOverride/limitOverride dienen nur dem Test mit einem kontrollierten
+        // Prozess; der Produktivpfad nutzt immer ffprobe mit groessenabhaengigem Limit.
+        private bool ZaehlePakete(Job j, string datei, double von, double bis, int lauf, out Dictionary<int, long> pakete,
+            string exeOverride = null, string argsOverride = null, long? limitOverride = null)
         {
             pakete = new Dictionary<int, long>();
             long groesse = 0;
             try { groesse = new FileInfo(datei).Length; } catch { }
-            if (groesse <= 0) return false;
+            if (exeOverride == null && groesse <= 0) return false;
 
-            ProcessStartInfo psi = new ProcessStartInfo(_ffprobe,
-                "-v error -show_packets -show_entries packet=stream_index,pos -of compact=p=0:nk=0 " + Helfer.Q(datei));
+            string exe = exeOverride ?? _ffprobe;
+            string args = argsOverride ?? ("-v error -show_packets -show_entries packet=stream_index,pos -of compact=p=0:nk=0 " + Helfer.Q(datei));
+            ProcessStartInfo psi = new ProcessStartInfo(exe, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
@@ -3528,16 +3561,17 @@ $BTNSTYLE$
             // und Netzlaufwerke brauchen laenger). Ein Waechter beendet den Prozess auch dann,
             // wenn stdout blockiert und keine Zeile mehr kommt.
             DateTime start = DateTime.UtcNow;
-            long limitMs = 30000 + (groesse / 1000000) * 300;
+            long limitMs = limitOverride ?? (30000 + (groesse / 1000000) * 300);
             bool zeitAbgelaufen = false;
+            int waechterAusgeloest = 0;
             System.Threading.Timer waechter = new System.Threading.Timer(delegate
             {
                 try
                 {
                     if (!p.HasExited)
                     {
-                        zeitAbgelaufen = true;
-                        p.Kill();
+                        System.Threading.Interlocked.Exchange(ref waechterAusgeloest, 1);
+                        ProzessBaumBeenden(p);
                     }
                 }
                 catch { }
@@ -3549,12 +3583,11 @@ $BTNSTYLE$
                 string line;
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
-                    if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
+                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
                     if ((DateTime.UtcNow - start).TotalMilliseconds > limitMs)
                     {
-                        try { p.Kill(); } catch { }
-                        Protokoll.Schreibe(ProtokollStufe.Warnung, "Paketzaehlung nach Zeitlimit beendet: "
-                            + Path.GetFileName(datei));
+                        ProzessBaumBeenden(p);
+                        zeitAbgelaufen = true;
                         break;
                     }
 
@@ -3586,12 +3619,27 @@ $BTNSTYLE$
                     }
                 }
                 waechter.Dispose();
+                if (waechterAusgeloest != 0) zeitAbgelaufen = true;
                 if (!p.WaitForExit(5000))
                 {
-                    try { p.Kill(); } catch { }
+                    ProzessBaumBeenden(p);
                     zeitAbgelaufen = true;
                 }
-                try { string rest = fehler.Result; } catch { }
+                try { if (!fehler.Wait(2000)) { ProzessBaumBeenden(p); zeitAbgelaufen = true; } } catch { }
+                // Exitcode auswerten: ein Fehler von ffprobe ist keine vollstaendige Pruefung.
+                if (!zeitAbgelaufen)
+                {
+                    try
+                    {
+                        if (p.ExitCode != 0)
+                        {
+                            Protokoll.Schreibe(ProtokollStufe.Warnung, "Paketzaehlung fehlgeschlagen (Exitcode "
+                                + p.ExitCode + "): " + Path.GetFileName(datei));
+                            return false;
+                        }
+                    }
+                    catch { return false; }
+                }
             }
             finally
             {
@@ -3605,6 +3653,7 @@ $BTNSTYLE$
                     + Path.GetFileName(datei));
                 return false;
             }
+            if (_abbrechen || lauf != _laufId) return false;
             if (pakete.Count == 0) return false;
             return true;
         }
@@ -4413,8 +4462,24 @@ $BTNSTYLE$
                     if (char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.') sauber.Append(c);
                     else sauber.Append('_');
                 }
+                // Groessenbegrenzung je Datei: hoechstens 5 MB UTF-8, mit eindeutigem Hinweis.
+                const int MaxDiagBytes = 5 * 1024 * 1024;
+                string text = ausgabe;
+                string hinweis = "\n... (Diagnose gekuerzt: maximal 5 MB je Datei)";
+                if (Encoding.UTF8.GetByteCount(text) > MaxDiagBytes)
+                {
+                    int unten = 0, oben = text.Length;
+                    while (unten < oben)
+                    {
+                        int mitte = (unten + oben + 1) / 2;
+                        if (Encoding.UTF8.GetByteCount(text.Substring(0, mitte)) + Encoding.UTF8.GetByteCount(hinweis) <= MaxDiagBytes)
+                            unten = mitte;
+                        else oben = mitte - 1;
+                    }
+                    text = text.Substring(0, unten) + hinweis;
+                }
                 string name = "ffmpeg_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + "_" + sauber + ".txt";
-                string pfad = SchreibeEindeutig(ordner, name, ausgabe);
+                string pfad = SchreibeEindeutig(ordner, name, text);
                 return pfad;
             }
             catch { return null; }

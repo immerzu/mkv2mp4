@@ -727,6 +727,20 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Auditbericht: „Keine P0" korrigiert (AUD-001 ist P0, behoben).
 - Stand: Version 3.45.0.0, `1Ausgabe\mkv2mp4_v3.45.exe`; lokaler Commit.
 
+### v3.46 — Abschliessende Restkorrekturen (FIX-032)
+
+- **AUD-003:** `_einleseLaeuft` wird in `Einlesen` aktiviert (fehlte) und bei Abschluss/Fehler
+  zurueckgesetzt; `Starten` ist waehrend des Einlesens gesperrt. Nachweis: 150 Dateien, Start
+  waehrend des Einlesens -> Aktiv 0/3; nach Abschluss -> 3/3.
+- **AUD-002:** `ZaehlePakete` beendet den Prozessbaum (taskkill /F /T vor Kill); Timeout,
+  Abbruch und Exitcode != 0 liefern `false`. Nachweis: haengender Prozess -> 978 ms, ok=false;
+  Paket + Exitcode 3 -> ok=false.
+- **AUD-001:** Ueberschreibfreigabe und Dateimerkmale werden vor jedem Lauf zurueckgesetzt.
+- **AUD-004:** `ffmpeg_*.txt` auf 5 MB UTF-8 begrenzt (mit Hinweis), Rotation 20 bleibt.
+  Nachweis: 6-MB-Ausgabe -> 5.242.880 B.
+- Audit: 0 Klone.
+- Stand: Version 3.46.0.0, `1Ausgabe\mkv2mp4_v3.46.exe`; lokaler Commit, gepusht.
+
 ### AUDIT-001 (2026-12-02)
 
 - Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,
