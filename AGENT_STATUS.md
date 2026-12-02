@@ -690,6 +690,17 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.43.0.0, `1Ausgabe\mkv2mp4_v3.43.exe`; lokaler Commit, nicht gepusht.
 
+### AUDIT-001 (2026-12-02)
+
+- Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,
+  keine Versionsanhebung.
+- Dokumente: `MKV-MP4-AUDIT-001-CHECKLISTE.md` (alle Bereiche A01–A10) und
+  `MKV-MP4-AUDIT-001.md` (Bericht, Befundregister, Messwerte, Quellen).
+- Ergebnis: 8 Befunde — 1 × P1 (Überschreiben + Abbruch löscht vorhandene MP4, praktisch belegt),
+  4 × P2 (ffprobe ohne Timeout, Einlesen im UI-Thread, `ffmpeg_*.txt` ohne Rotation, 6 Prozesse je
+  Audio-Prüfung), 3 × P3 (totes Feld, README-Fortschritt, Status „Bereit"). Duplikations-Audit:
+  0 Klone. Empfohlene Reihenfolge im Bericht.
+
 
 ### v3.14 - Prozess lief nach dem Schließen weiter
 
