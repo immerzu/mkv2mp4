@@ -1,4 +1,4 @@
-# AGENT_STATUS — mkv2mp4
+﻿# AGENT_STATUS — mkv2mp4
 
 ## Deutsch
 
@@ -709,6 +709,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `MKV-MP4-FIX-030-CHECKLISTE.md` angelegt.
 - Audit: 0 Klone.
 - Stand: Version 3.44.0.0, `1Ausgabe\mkv2mp4_v3.44.exe`; lokaler Commit.
+
+### v3.45 — Restkorrekturen aus dem Review von v3.44 (FIX-031)
+
+- **AUD-001:** Überschreibfreigabe an die beim Start vorgefundene Zieldatei gebunden (Größe/mtime),
+  zwischenzeitlich neue MP4 wird nicht ersetzt (Meldung, Ausgabe verworfen); Temp-/Sicherungsnamen
+  mit PID + GUID, Sicherungen nie überschrieben; Abbruch/Lauf-ID vor dem Bereitstellen geprüft;
+  `TempLoeschen` meldet Fehler. Nachweis: nachträglich erzeugte MP4 SHA-identisch, Überschreiben
+  lokal und auf Z: erfolgreich.
+- **AUD-002:** Wächter-Timer in `ZaehlePakete` (beendet ffprobe auch bei blockierendem stdout),
+  `WaitForExit(5000)`, Timeout = „nicht vollständig"; `Helfer.Run` mit `timeoutMs`. Nachweis:
+  hängender Prozess ohne stdout → Rückkehr nach 1505 ms, `code=-1`.
+- **AUD-003:** `_einleseLaeuft` sperrt `Starten`; `_einleseId` verhindert Übernahme veralteter
+  Läufe; `DateienHinzufuegen` analysiert im Hintergrund. 150 Dateien: Zähler 150, keine Blockade.
+- **AUD-004:** Diagnose-Rotation unabhängig von der Log-Rotation, Endung `.txt` bei Kollision,
+  Löschfehler protokolliert. Nachweis: 5 Logs + 45 Diagnosedateien → 20.
+- Auditbericht: „Keine P0" korrigiert (AUD-001 ist P0, behoben).
+- Stand: Version 3.45.0.0, `1Ausgabe\mkv2mp4_v3.45.exe`; lokaler Commit.
 
 ### AUDIT-001 (2026-12-02)
 

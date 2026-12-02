@@ -479,6 +479,11 @@ namespace Mkv2Mp4
         public string Ziel { get; set; }
         // Temporaere Ausgabedatei im Zielordner (wird erst nach erfolgreicher Pruefung zum Ziel).
         public string Temp { get; set; }
+        // Ueberschreibfreigabe fuer genau diese Datei (beim Start bestaetigt) und die beim Start
+        // vorgefundene Zieldatei, damit eine zwischenzeitlich neue MP4 nicht ersetzt wird.
+        public bool Ueberschreiben { get; set; }
+        public long ZielAltGroesse { get; set; }
+        public DateTime ZielAltMtime { get; set; }
         public long Groesse { get; set; }
         public double Dauer { get; set; }
         public int Slot { get; set; }
@@ -723,6 +728,12 @@ namespace Mkv2Mp4
 
         public static int Run(string exe, string args, out string stdout, out string stderr)
         {
+            return Run(exe, args, 60000, out stdout, out stderr);
+        }
+
+        // Wie Run, aber mit eigenem Zeitlimit (haengende Werkzeuge werden beendet).
+        public static int Run(string exe, string args, int timeoutMs, out string stdout, out string stderr)
+        {
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -734,12 +745,12 @@ namespace Mkv2Mp4
             {
                 Task<string> o = p.StandardOutput.ReadToEndAsync();
                 Task<string> e = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(60000))
+                if (!p.WaitForExit(timeoutMs))
                 {
                     try { p.Kill(); } catch { }
                     try { p.WaitForExit(3000); } catch { }
                     stdout = "";
-                    stderr = "Zeitlimit 60000 ms ueberschritten - Prozess beendet.";
+                    stderr = "Zeitlimit " + timeoutMs + " ms ueberschritten - Prozess beendet.";
                     return -1;
                 }
                 stdout = o.Result;
@@ -1205,6 +1216,7 @@ $BTNSTYLE$
                     DateienHinzufuegen(_startDateien);
 
 
+
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
                 if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
@@ -1408,7 +1420,8 @@ $BTNSTYLE$
         }
 
         // Ergaenzt die Liste um ausgewaehlte Dateien (keine Duplikate, bestehende bleiben).
-        // Waehrend eines Laufs werden neue Dateien direkt in die Warteschlange gehaengt.
+        // Die Analyse (ffprobe) laeuft im Hintergrund, damit Drag & Drop und Mehrfachauswahl die
+        // Oberflaeche nicht blockieren. Waehrend eines Laufs wandern neue Dateien in die Schlange.
         private void DateienHinzufuegen(string[] dateien)
         {
             if (dateien == null || dateien.Length == 0) return;
@@ -1420,19 +1433,53 @@ $BTNSTYLE$
                 if (!string.IsNullOrEmpty(quellOrdner)) _txtQuelle.Text = quellOrdner;
             }
 
-            int neu = 0;
-            List<Job> hinzu = new List<Job>();
+            List<string> kandidaten = new List<string>();
             foreach (string f in dateien)
             {
                 if (!string.Equals(Path.GetExtension(f), ".mkv", StringComparison.OrdinalIgnoreCase)) continue;
-                // Auch bereits fertige/ausgeblendete Dateien zaehlen als Duplikat.
                 bool schonDa = false;
                 foreach (Job vorhanden in _alleJobs)
                     if (string.Equals(vorhanden.Quelle, f, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
                 if (schonDa) continue;
+                kandidaten.Add(f);
+            }
+            if (kandidaten.Count == 0)
+            {
+                SetzeStatus(Texte.NichtsHinzugefuegt, Helfer.Grau);
+                return;
+            }
 
-                Job j = ErzeugeJob(f);
-                if (j == null) continue;
+            int id = _einleseId;
+            Task.Run(new Action(delegate
+            {
+                List<Job> erzeugt = new List<Job>();
+                foreach (string f in kandidaten)
+                {
+                    if (id != _einleseId) return;
+                    Job j = ErzeugeJob(f);
+                    if (j != null) erzeugt.Add(j);
+                }
+                if (id != _einleseId) return;
+                Dispatcher.Invoke(new Action(delegate
+                {
+                    if (id != _einleseId) return;
+                    HinzugefuegtUebernehmen(erzeugt);
+                }));
+            }));
+        }
+
+        // Uebernimmt die im Hintergrund analysierten Dateien in die Liste (UI-Thread).
+        private void HinzugefuegtUebernehmen(List<Job> erzeugt)
+        {
+            int neu = 0;
+            List<Job> hinzu = new List<Job>();
+            foreach (Job j in erzeugt)
+            {
+                bool schonDa = false;
+                foreach (Job vorhanden in _alleJobs)
+                    if (string.Equals(vorhanden.Quelle, j.Quelle, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
+                if (schonDa) continue;
+
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 hinzu.Add(j);
@@ -1564,6 +1611,7 @@ $BTNSTYLE$
 
         private int _einleseId;
         private bool _startNachEinlesen;
+        private bool _einleseLaeuft;
 
         // Startet das Einlesen im Hintergrund: Suche und ffprobe-Analyse laufen ausserhalb des
         // UI-Threads, die Oberflaeche bleibt bedienbar. Ein neues Einlesen entwertet das alte.
@@ -1602,6 +1650,7 @@ $BTNSTYLE$
                 Dispatcher.Invoke(new Action(delegate
                 {
                     if (id != _einleseId) return;
+                    _einleseLaeuft = false;
                     SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                     Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
                 }));
@@ -1630,6 +1679,7 @@ $BTNSTYLE$
         // Uebernimmt die im Hintergrund erzeugten Jobs in die sichtbare Liste (UI-Thread).
         private void EinlesenUebernehmen(List<Job> jobs, int uebersprungen, bool mitMeldung)
         {
+            _einleseLaeuft = false;
             _jobs.Clear();
             _alleJobs.Clear();
             _anzahlGesamt = 0;
@@ -2035,6 +2085,12 @@ $BTNSTYLE$
         private void Starten()
         {
             if (_laeuft || _jobs.Count == 0) return;
+            if (_einleseLaeuft)
+            {
+                // Noch kein Start, solange das Einlesen laeuft (sonst unvollstaendige Liste).
+                SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
+                return;
+            }
             if (_ffmpeg == null || _ffprobe == null)
             {
                 string fehlt = _ffmpeg == null && _ffprobe == null ? "ffmpeg und ffprobe"
@@ -2120,7 +2176,15 @@ $BTNSTYLE$
                 if (j.Status == JobStatus.Vorhanden)
                 {
                     if (!ueberschreiben) continue;
-                    // Vorhandene MP4: wird erst nach erfolgreicher Pruefung ersetzt (Bereitstellen).
+                    // Freigabe gilt genau fuer diese vorgefundene Zieldatei.
+                    j.Ueberschreiben = true;
+                    try
+                    {
+                        FileInfo fi = new FileInfo(j.Ziel);
+                        j.ZielAltGroesse = fi.Length;
+                        j.ZielAltMtime = fi.LastWriteTimeUtc;
+                    }
+                    catch { j.Ueberschreiben = false; }
                 }
                 else
                 {
@@ -2218,7 +2282,7 @@ $BTNSTYLE$
 
                 // Ausgabe zunaechst in eine eigene temporaere Datei im Zielordner - die vorhandene
                 // MP4 wird erst nach erfolgreichem Remux und bestandener Pruefung ersetzt.
-                j.Temp = j.Ziel + "." + Process.GetCurrentProcess().Id + ".mkv2mp4-part";
+                j.Temp = j.Ziel + "." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
 
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
@@ -2257,6 +2321,11 @@ $BTNSTYLE$
                         + " - MP4 bleibt erhalten (Remux war erfolgreich).");
 
                 // Erst jetzt bereitstellen: atomarer Ersatz, vorhandene MP4 bleibt bei Fehler erhalten.
+                if (_abbrechen || lauf != _laufId)
+                {
+                    TempLoeschen(j);
+                    return;
+                }
                 string ersatzFehler = Bereitstellen(j, j.Temp);
                 if (ersatzFehler != null)
                     throw new InvalidOperationException(ersatzFehler);
@@ -2484,12 +2553,17 @@ $BTNSTYLE$
         private static void TempLoeschen(Job j)
         {
             if (j == null || string.IsNullOrEmpty(j.Temp)) return;
-            try { if (File.Exists(j.Temp)) File.Delete(j.Temp); } catch { }
+            try { if (File.Exists(j.Temp)) File.Delete(j.Temp); }
+            catch (Exception ex)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Temporaere Ausgabe nicht entfernt ("
+                    + j.Temp + "): " + ex.Message);
+            }
         }
 
         // Stellt die gepruefte temporaere Ausgabe am endgueltigen Ziel bereit. Eine vorhandene MP4
-        // wird atomar ersetzt (File.Replace) oder - auf Datentraegern ohne Replace - mit Rollback
-        // umbenannt. Bei jedem Fehler bleibt die vorhandene MP4 erhalten; der Fehler wird gemeldet.
+        // wird nur mit Freigabe fuer genau diese Datei und nur ersetzt, wenn sie sich seit dem
+        // Start nicht geaendert hat. Bei jedem Fehler bleibt sie erhalten (Sicherung + Meldung).
         private static string Bereitstellen(Job j, string temp)
         {
             string ziel = j.Ziel;
@@ -2502,8 +2576,21 @@ $BTNSTYLE$
                 }
             }
 
-            string sicherung = ziel + ".mkv2mp4-alt";
-            try { if (File.Exists(sicherung)) File.Delete(sicherung); } catch { }
+            // Zwischenzeitlich entstandene oder ausgetauschte Zieldatei: ohne Freigabe nicht ersetzen.
+            bool freigabe = false;
+            try
+            {
+                FileInfo jetzt = new FileInfo(ziel);
+                freigabe = j.Ueberschreiben
+                    && j.ZielAltGroesse == jetzt.Length
+                    && j.ZielAltMtime == jetzt.LastWriteTimeUtc;
+            }
+            catch { freigabe = false; }
+            if (!freigabe)
+                return "Zieldatei wurde zwischenzeitlich erstellt oder geaendert - nicht ersetzt ("
+                    + ziel + "); die erzeugte Ausgabe wird verworfen, die Zieldatei bleibt unveraendert.";
+
+            string sicherung = ziel + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-alt";
             try
             {
                 File.Replace(temp, ziel, sicherung, true);
@@ -2530,9 +2617,14 @@ $BTNSTYLE$
                 }
                 catch (Exception fallbackFehler)
                 {
-                    try { if (File.Exists(sicherung) && !File.Exists(ziel)) File.Move(sicherung, ziel); } catch { }
+                    bool wiederhergestellt = !File.Exists(ziel) && File.Exists(sicherung);
+                    if (wiederhergestellt)
+                    {
+                        try { File.Move(sicherung, ziel); wiederhergestellt = File.Exists(ziel); } catch { }
+                    }
+                    string ort = File.Exists(sicherung) ? "Sicherung erhalten: " + sicherung : "Sicherung nicht mehr vorhanden.";
                     return "Vorhandene MP4 konnte nicht sicher ersetzt werden: "
-                        + ersatzFehler.Message + " / " + fallbackFehler.Message;
+                        + ersatzFehler.Message + " / " + fallbackFehler.Message + " - " + ort;
                 }
             }
         }
@@ -3433,9 +3525,23 @@ $BTNSTYLE$
             lock (_prozessLock) { _prozesse.Add(p); }
             DateTime letzteMeldung = DateTime.MinValue;
             // Gesamtlimit fuer die Paketzaehlung: 30 s Grundzeit plus 0,3 s je MB (grosse Dateien
-            // und Netzlaufwerke brauchen laenger; ein haengender Prozess wird beendet).
+            // und Netzlaufwerke brauchen laenger). Ein Waechter beendet den Prozess auch dann,
+            // wenn stdout blockiert und keine Zeile mehr kommt.
             DateTime start = DateTime.UtcNow;
             long limitMs = 30000 + (groesse / 1000000) * 300;
+            bool zeitAbgelaufen = false;
+            System.Threading.Timer waechter = new System.Threading.Timer(delegate
+            {
+                try
+                {
+                    if (!p.HasExited)
+                    {
+                        zeitAbgelaufen = true;
+                        p.Kill();
+                    }
+                }
+                catch { }
+            }, null, (int)Math.Min(limitMs, int.MaxValue), System.Threading.Timeout.Infinite);
             long maxPos = 0;
             try
             {
@@ -3479,13 +3585,25 @@ $BTNSTYLE$
                         MeldeFortschritt(j, lauf, Helfer.Klemme(pz, 99));
                     }
                 }
-                p.WaitForExit();
-                string rest = fehler.Result;
+                waechter.Dispose();
+                if (!p.WaitForExit(5000))
+                {
+                    try { p.Kill(); } catch { }
+                    zeitAbgelaufen = true;
+                }
+                try { string rest = fehler.Result; } catch { }
             }
             finally
             {
+                try { waechter.Dispose(); } catch { }
                 lock (_prozessLock) { _prozesse.Remove(p); }
                 p.Dispose();
+            }
+            if (zeitAbgelaufen)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Paketzaehlung abgebrochen (Zeitlimit): "
+                    + Path.GetFileName(datei));
+                return false;
             }
             if (pakete.Count == 0) return false;
             return true;
@@ -4306,11 +4424,12 @@ $BTNSTYLE$
         // speichernde Instanzen bekommen automatisch _2, _3 ...
         private static string SchreibeEindeutig(string ordner, string name, string inhalt)
         {
-            string stamm = name.Substring(0, name.Length - 4);
+            string endung = name.Length > 4 ? name.Substring(name.Length - 4) : "";
+            string stamm = name.Length > 4 ? name.Substring(0, name.Length - 4) : name;
             int nummer = 1;
             while (true)
             {
-                string kandidat = Path.Combine(ordner, nummer == 1 ? name : stamm + "_" + nummer + ".log");
+                string kandidat = Path.Combine(ordner, nummer == 1 ? name : stamm + "_" + nummer + endung);
                 try
                 {
                     using (FileStream fs = new FileStream(kandidat, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
@@ -4329,6 +4448,7 @@ $BTNSTYLE$
         // Aufbewahrung: nur eigene Dateien, hoechstens 20, aelteste zuerst; die neue bleibt.
         private static void Aufraeumen(string ordner, string neu)
         {
+            // Regulaere Logdateien (mkv2mp4_*.log) begrenzen.
             try
             {
                 List<string> eigene = new List<string>();
@@ -4338,20 +4458,22 @@ $BTNSTYLE$
                     if (!Path.GetFileName(p).StartsWith("mkv2mp4_", StringComparison.OrdinalIgnoreCase)) continue;
                     eigene.Add(p);
                 }
-                if (eigene.Count <= MaxDateien - 1) return;
-                eigene.Sort(delegate(string a, string b)
+                if (eigene.Count > MaxDateien - 1)
                 {
-                    return File.GetLastWriteTime(a).CompareTo(File.GetLastWriteTime(b));
-                });
-                while (eigene.Count > MaxDateien - 1)
-                {
-                    string alt = eigene[0];
-                    try { File.Delete(alt); }
-                    catch (Exception ex)
+                    eigene.Sort(delegate(string a, string b)
                     {
-                        Schreibe(ProtokollStufe.Warnung, "Altes Protokoll nicht entfernt (" + Path.GetFileName(alt) + "): " + ex.Message);
+                        return File.GetLastWriteTime(a).CompareTo(File.GetLastWriteTime(b));
+                    });
+                    while (eigene.Count > MaxDateien - 1)
+                    {
+                        string alt = eigene[0];
+                        try { File.Delete(alt); }
+                        catch (Exception ex)
+                        {
+                            Schreibe(ProtokollStufe.Warnung, "Altes Protokoll nicht entfernt (" + Path.GetFileName(alt) + "): " + ex.Message);
+                        }
+                        eigene.RemoveAt(0);
                     }
-                    eigene.RemoveAt(0);
                 }
             }
             catch (Exception ex)
@@ -4359,7 +4481,7 @@ $BTNSTYLE$
                 Schreibe(ProtokollStufe.Warnung, "Protokollaufbewahrung fehlgeschlagen: " + ex.Message);
             }
 
-            // Auch die ffmpeg-Diagnosedateien begrenzen (hoechstens 20, aelteste zuerst).
+            // FFmpeg-Diagnosedateien (ffmpeg_*.txt) unabhaengig davon begrenzen (hoechstens 20).
             try
             {
                 List<string> diag = new List<string>();
@@ -4373,12 +4495,19 @@ $BTNSTYLE$
                     });
                     while (diag.Count > 20)
                     {
-                        try { File.Delete(diag[0]); } catch { }
+                        try { File.Delete(diag[0]); }
+                        catch (Exception ex)
+                        {
+                            Schreibe(ProtokollStufe.Warnung, "Alte Diagnosedatei nicht entfernt (" + Path.GetFileName(diag[0]) + "): " + ex.Message);
+                        }
                         diag.RemoveAt(0);
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Schreibe(ProtokollStufe.Warnung, "Diagnoseaufbewahrung fehlgeschlagen: " + ex.Message);
+            }
         }
     }
 

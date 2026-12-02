@@ -16,7 +16,7 @@ Prüfer: Agent · Prüfart: Quellcode-, Dokumentations- und praktische Prüfung 
 ## 2. Ergebnisse im Überblick
 
 Alle zehn Bereiche bearbeitet (45 Prüfpunkte: 24 bestanden, 13 mit Befund, 7 teilweise, 1 nicht prüfbar). 8 eigenständige Befunde: **1 × P0**, **4 × P2**, **3 × P3**.
-Keine P0 (kein unbeauftragter Datenverlust, kein akutes Sicherheitsrisiko).
+**1 × P0** (AUD-001: Datenverlust beim Überschreiben) — in v3.44/v3.45 behoben; kein akutes Sicherheitsrisiko.
 
 ## 3. Befundregister
 
