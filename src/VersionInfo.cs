@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
-[assembly: AssemblyVersion("3.43.0.0")]
-[assembly: AssemblyFileVersion("3.43.0.0")]
+[assembly: AssemblyVersion("3.44.0.0")]
+[assembly: AssemblyFileVersion("3.44.0.0")]
 [assembly: AssemblyProduct("mkv2mp4")]
 [assembly: AssemblyTitle("mkv2mp4")]
 [assembly: AssemblyDescription("MKV nach MP4 verlustfrei umpacken")]

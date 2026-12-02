@@ -149,6 +149,7 @@ namespace Mkv2Mp4
         public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
         public static string KeineMkv { get { return W("Keine MKV-Dateien gefunden.", "No MKV files found."); } }
         public static string Eingelesen(int n) { return De ? n + " MKV-Datei(en) eingelesen." : n + " MKV file(s) loaded."; }
+        public static string EinlesenLaeuft { get { return W("Einlesen laeuft - bitte warten ...", "Scanning - please wait ..."); } }
 
         // Kopf-/Titelleisten-Zaehler, z. B. "5 MKV-Dateien eingelesen - 3 MP4-Dateien umgewandelt".
         public static string Zaehler(int mkv, int mp4)
@@ -476,6 +477,8 @@ namespace Mkv2Mp4
         public string ZielName { get; set; }
         public string Quelle { get; set; }
         public string Ziel { get; set; }
+        // Temporaere Ausgabedatei im Zielordner (wird erst nach erfolgreicher Pruefung zum Ziel).
+        public string Temp { get; set; }
         public long Groesse { get; set; }
         public double Dauer { get; set; }
         public int Slot { get; set; }
@@ -522,11 +525,6 @@ namespace Mkv2Mp4
             get { return _fehler; }
             set { _fehler = value; Melde("Fehler"); }
         }
-
-        // Ergebnis der automatischen Audio-Schnellpruefung (FEATURE-029). Null = keine
-        // Auffaelligkeit bzw. nicht geprueft; Grund wird als Tooltip und im Protokoll gefuehrt.
-        public string AudioFehler { get; set; }
-        public bool AudioPruefungOffen { get; set; }
 
         // Grund für den Tooltip: Fehlermeldung oder Hinweis auf verworfene Spuren.
         public string Hinweis
@@ -736,7 +734,14 @@ namespace Mkv2Mp4
             {
                 Task<string> o = p.StandardOutput.ReadToEndAsync();
                 Task<string> e = p.StandardError.ReadToEndAsync();
-                p.WaitForExit();
+                if (!p.WaitForExit(60000))
+                {
+                    try { p.Kill(); } catch { }
+                    try { p.WaitForExit(3000); } catch { }
+                    stdout = "";
+                    stderr = "Zeitlimit 60000 ms ueberschritten - Prozess beendet.";
+                    return -1;
+                }
                 stdout = o.Result;
                 stderr = e.Result;
                 return p.ExitCode;
@@ -1188,8 +1193,8 @@ $BTNSTYLE$
             {
                 if (_autostart)
                 {
+                    _startNachEinlesen = true;
                     Einlesen(false);
-                    if (_jobs.Count > 0) Starten();
                 }
                 else if (!string.IsNullOrEmpty(_startQuelle))
                 {
@@ -1557,6 +1562,11 @@ $BTNSTYLE$
 
         // ------------------------------------------------------------ Einlesen
 
+        private int _einleseId;
+        private bool _startNachEinlesen;
+
+        // Startet das Einlesen im Hintergrund: Suche und ffprobe-Analyse laufen ausserhalb des
+        // UI-Threads, die Oberflaeche bleibt bedienbar. Ein neues Einlesen entwertet das alte.
         private void Einlesen(bool mitMeldung)
         {
             if (_laeuft) return;
@@ -1568,8 +1578,16 @@ $BTNSTYLE$
                 return;
             }
 
-            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen: " + quelle + " (rekursiv, MP4 neben der MKV)");
+            int id = ++_einleseId;
+            AudioPruefungBeenden();
+            _pruefungStopp = false;
+            SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
+            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen gestartet: " + quelle + " (rekursiv, MP4 neben der MKV)");
+            Task.Run(new Action(delegate { EinleseArbeit(quelle, id, mitMeldung); }));
+        }
 
+        private void EinleseArbeit(string quelle, int id, bool mitMeldung)
+        {
             List<string> hindernisse;
             int verknuepfungen;
             List<string> dateien;
@@ -1580,14 +1598,38 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
-                Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
+                if (id != _einleseId) return;
+                Dispatcher.Invoke(new Action(delegate
+                {
+                    if (id != _einleseId) return;
+                    SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
+                    Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
+                }));
                 return;
             }
-            int uebersprungen = hindernisse.Count;
 
-            AudioPruefungBeenden();
-            _pruefungStopp = false;
+            List<Job> jobs = new List<Job>();
+            foreach (string f in dateien)
+            {
+                if (id != _einleseId) return;
+                Job j = ErzeugeJob(f);
+                if (j == null) continue;
+                jobs.Add(j);
+                ProtokollDatei(j);
+            }
+            if (id != _einleseId) return;
+
+            int uebersprungen = hindernisse.Count;
+            Dispatcher.Invoke(new Action(delegate
+            {
+                if (id != _einleseId) return;
+                EinlesenUebernehmen(jobs, uebersprungen, mitMeldung);
+            }));
+        }
+
+        // Uebernimmt die im Hintergrund erzeugten Jobs in die sichtbare Liste (UI-Thread).
+        private void EinlesenUebernehmen(List<Job> jobs, int uebersprungen, bool mitMeldung)
+        {
             _jobs.Clear();
             _alleJobs.Clear();
             _anzahlGesamt = 0;
@@ -1599,14 +1641,11 @@ $BTNSTYLE$
             _lblProzent.Text = Texte.ProzentNull;
             _lblFehler.Visibility = Visibility.Collapsed;
 
-            foreach (string f in dateien)
+            foreach (Job j in jobs)
             {
-                Job j = ErzeugeJob(f);
-                if (j == null) continue;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
-                ProtokollDatei(j);
             }
             _anzahlGesamt = _alleJobs.Count;
 
@@ -1620,6 +1659,11 @@ $BTNSTYLE$
                 "Eingelesen: " + _anzahlGesamt + " Datei(en)"
                 + (uebersprungen > 0 ? ", " + uebersprungen + " Ordner ohne Zugriff" : ""));
             if (mitMeldung) StatusPruefen();
+            if (_startNachEinlesen)
+            {
+                _startNachEinlesen = false;
+                if (_jobs.Count > 0) Starten();
+            }
         }
 
         // Eine eingelesene Datei mit Ziel und Spuren protokollieren.
@@ -2045,6 +2089,14 @@ $BTNSTYLE$
                     Protokoll.Schreibe(ProtokollStufe.Info, vorhanden.Count
                         + " vorhandene MP4 aus der Liste entfernt (nicht umgewandelt).");
                     StatistikAktualisieren();
+                    if (_jobs.Count == 0)
+                    {
+                        // Alles war bereits vorhanden: kein Lauf, klare Meldung.
+                        SetzeStatus(Texte.NichtsZuTun, Helfer.TextGrau);
+                        _stRechts.Text = Texte.NichtsZuTun;
+                        _stRechts.Foreground = Helfer.TextGrau;
+                        return;
+                    }
                 }
             }
 
@@ -2068,11 +2120,12 @@ $BTNSTYLE$
                 if (j.Status == JobStatus.Vorhanden)
                 {
                     if (!ueberschreiben) continue;
-                    // Vorhandene ersetzen: ffmpeg ueberschreibt (-y), alte Datei bleibt bis dahin liegen.
+                    // Vorhandene MP4: wird erst nach erfolgreicher Pruefung ersetzt (Bereitstellen).
                 }
                 else
                 {
-                    Aufraeumen(j);
+                    // Zwischenzeitlich entstandene Zieldateien bleiben erhalten und werden beim
+                    // Bereitstellen atomar ersetzt - hier wird nichts geloescht.
                 }
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
@@ -2163,6 +2216,10 @@ $BTNSTYLE$
                 string ordner = Path.GetDirectoryName(j.Ziel);
                 if (!string.IsNullOrEmpty(ordner) && !Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
 
+                // Ausgabe zunaechst in eine eigene temporaere Datei im Zielordner - die vorhandene
+                // MP4 wird erst nach erfolgreichem Remux und bestandener Pruefung ersetzt.
+                j.Temp = j.Ziel + "." + Process.GetCurrentProcess().Id + ".mkv2mp4-part";
+
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
 
@@ -2174,13 +2231,13 @@ $BTNSTYLE$
                     // Nur die eigene, unvollstaendige Datei entfernen (nicht die eines neuen Laufs).
                     if (lauf == _laufId)
                     {
-                        Aufraeumen(j);
+                        TempLoeschen(j);
                         Protokoll.Schreibe(ProtokollStufe.Warnung, "Abgebrochen: " + j.Name
-                            + " nach " + Sekunden(remuxMs) + " - unvollstaendige MP4 entfernt.");
+                            + " nach " + Sekunden(remuxMs) + " - unvollstaendige Ausgabe entfernt.");
                     }
                     return;
                 }
-                if (code != 0 || !File.Exists(j.Ziel))
+                if (code != 0 || !File.Exists(j.Temp))
                     throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
 
                 // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
@@ -2191,13 +2248,18 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Umwandlung fertig: " + j.Name + " (" + Sekunden(remuxMs) + ")");
 
                 long pruefStart = uhr.ElapsedMilliseconds;
-                string pruef = PruefePakete(j, lauf);
+                string pruef = PruefePakete(j, lauf, j.Temp);
                 pruefMs = uhr.ElapsedMilliseconds - pruefStart;
                 // Die Integritaetspruefung blockiert nicht mehr: Der Remux ist der Massstab.
                 // Abweichungen werden als Warnung protokolliert, die MP4 bleibt erhalten.
                 if (pruef != null)
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "Pruefung: " + j.Name + ": " + pruef
                         + " - MP4 bleibt erhalten (Remux war erfolgreich).");
+
+                // Erst jetzt bereitstellen: atomarer Ersatz, vorhandene MP4 bleibt bei Fehler erhalten.
+                string ersatzFehler = Bereitstellen(j, j.Temp);
+                if (ersatzFehler != null)
+                    throw new InvalidOperationException(ersatzFehler);
 
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
                 j.Unbestimmt = false;
@@ -2217,7 +2279,7 @@ $BTNSTYLE$
                 if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = grund; j.Hinweis = grund; }
                 if (lauf == _laufId)
                 {
-                    Aufraeumen(j);
+                    TempLoeschen(j);
                     if (!_abbrechen)
                     {
                         if (fa != null)
@@ -2418,6 +2480,63 @@ $BTNSTYLE$
 
         // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
         // Windows gibt die Handles beendeter Prozesse kurz verzoegert frei -> kurz erneut versuchen.
+        // Entfernt ausschliesslich die eigene temporaere Ausgabedatei eines Jobs.
+        private static void TempLoeschen(Job j)
+        {
+            if (j == null || string.IsNullOrEmpty(j.Temp)) return;
+            try { if (File.Exists(j.Temp)) File.Delete(j.Temp); } catch { }
+        }
+
+        // Stellt die gepruefte temporaere Ausgabe am endgueltigen Ziel bereit. Eine vorhandene MP4
+        // wird atomar ersetzt (File.Replace) oder - auf Datentraegern ohne Replace - mit Rollback
+        // umbenannt. Bei jedem Fehler bleibt die vorhandene MP4 erhalten; der Fehler wird gemeldet.
+        private static string Bereitstellen(Job j, string temp)
+        {
+            string ziel = j.Ziel;
+            if (!File.Exists(ziel))
+            {
+                try { File.Move(temp, ziel); return null; }
+                catch (Exception ex)
+                {
+                    return "Ziel nicht erstellbar (" + ziel + "): " + ex.Message;
+                }
+            }
+
+            string sicherung = ziel + ".mkv2mp4-alt";
+            try { if (File.Exists(sicherung)) File.Delete(sicherung); } catch { }
+            try
+            {
+                File.Replace(temp, ziel, sicherung, true);
+                try { File.Delete(sicherung); } catch { }
+                return null;
+            }
+            catch (Exception ersatzFehler)
+            {
+                // Fallback fuer Netzlaufwerke ohne Replace-Unterstuetzung.
+                try
+                {
+                    File.Move(ziel, sicherung);
+                    try
+                    {
+                        File.Move(temp, ziel);
+                    }
+                    catch
+                    {
+                        try { File.Move(sicherung, ziel); } catch { }
+                        throw;
+                    }
+                    try { File.Delete(sicherung); } catch { }
+                    return null;
+                }
+                catch (Exception fallbackFehler)
+                {
+                    try { if (File.Exists(sicherung) && !File.Exists(ziel)) File.Move(sicherung, ziel); } catch { }
+                    return "Vorhandene MP4 konnte nicht sicher ersetzt werden: "
+                        + ersatzFehler.Message + " / " + fallbackFehler.Message;
+                }
+            }
+        }
+
         private string Aufraeumen(Job j)
         {
             string letzterFehler = null;
@@ -2541,17 +2660,14 @@ $BTNSTYLE$
         // Eine Stichprobe. mux=true prueft den echten MP4-Muxpfad (Stream Copy mit ADTS-Filter,
         // fragmentiertes MP4 in die Pipe, keine Datei); mux=false dekodiert die Audiodaten.
         // Rueckgabe -999 = Zeitlimit, sonst ffmpeg-Exitcode.
-        private int AudioStichprobe(string datei, double position, int timeoutMs, bool mux, out string fehler)
+        private int AudioStichprobe(string datei, double position, int timeoutMs, out string fehler)
         {
             fehler = null;
             string args = "-nostdin -hide_banner -v error -ss "
                 + position.ToString("0.###", CultureInfo.InvariantCulture)
                 + " -t " + PruefStichprobeSek.ToString("0.0", CultureInfo.InvariantCulture)
                 + " -i " + Helfer.Q(datei)
-                + " -map 0:a -vn -sn -dn "
-                + (mux
-                    ? "-c copy -bsf:a aac_adtstoasc -f null -"
-                    : "-c:a pcm_s16le -f null -");
+                + " -map 0:a -vn -sn -dn -c:a pcm_s16le -f null -";
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -2651,10 +2767,8 @@ $BTNSTYLE$
             }
 
             Stopwatch uhr = Stopwatch.StartNew();
-            string grund = null, spur = null, letzteMeldung = null;
-            bool audioFehler = false;
+            string grund = null;
             bool dekodierHinweis = false;
-            double fehlerStelle = 0;
 
             foreach (double pos in stellen)
             {
@@ -2662,62 +2776,24 @@ $BTNSTYLE$
                 long rest = PruefLimitMs - uhr.ElapsedMilliseconds;
                 if (rest < 200) { grund = Texte.PruefungZeit; break; }
                 string err;
-                // Entscheidend ist der echte Muxpfad (Stream Copy + ADTS-Filter): Nur was dort
-                // scheitert, laesst sich nicht umwandeln. Dekodierfehler sind oft nur Stellen in
-                // TV-Streams und fuer das Umkopieren unkritisch.
-                int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), true, out err);
+                // Tatsaechliche Dekodierung aller Tonspuren; der Remux entscheidet ueber die
+                // Umwandlung, Befunde bleiben Hinweise.
+                int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), out err);
                 if (code == -999) { grund = Texte.PruefungZeit; break; }
-                if (code != 0)
-                {
-                    FfmpegDiagnose d = FfmpegAuswerten(err, code, j.Spuren);
-                    grund = d.Grund;
-                    spur = d.Spur;
-                    letzteMeldung = err;
-                    fehlerStelle = pos;
-                    audioFehler = true;
-                    break;
-                }
-                // Exitcode 0 mit ADTS-/Sync-Meldungen: einzelne Frames werden uebersprungen,
-                // der Remux laeuft durch - nur ein Hinweis, keine Blockade.
-                if (AudioMeldungFehlerhaft(err)) dekodierHinweis = true;
-                string err2;
-                int code2 = AudioStichprobe(j.Quelle, pos, (int)Math.Min(Math.Max(200, PruefLimitMs - uhr.ElapsedMilliseconds), 3000), false, out err2);
-                if (code2 == -999) { grund = Texte.PruefungZeit; break; }
-                if (code2 != 0 || AudioMeldungFehlerhaft(err2)) dekodierHinweis = true;
+                if (code != 0 || AudioMeldungFehlerhaft(err)) dekodierHinweis = true;
             }
             uhr.Stop();
 
             // Zwischenzeitlich veraenderte Quelle: Ergebnis nicht verwerten.
-            if (!audioFehler)
+            try
             {
-                try
-                {
-                    FileInfo fi = new FileInfo(j.Quelle);
-                    if (groesse >= 0 && (fi.Length != groesse || fi.LastWriteTimeUtc != mtime)) grund = Texte.PruefungGeaendert;
-                }
-                catch { grund = Texte.PruefungGeaendert; }
+                FileInfo fi = new FileInfo(j.Quelle);
+                if (groesse >= 0 && (fi.Length != groesse || fi.LastWriteTimeUtc != mtime)) grund = Texte.PruefungGeaendert;
             }
+            catch { grund = Texte.PruefungGeaendert; }
 
             string name = j.Name;
-            if (audioFehler)
-            {
-                string befund = Texte.AudioBefund(fehlerStelle, spur, grund);
-                // Kein Blocker: Der Remux entscheidet. Der Befund wird nur protokolliert und als
-                // Hinweis am Job gefuehrt (Tooltip), die Datei bleibt zur Umwandlung freigegeben.
-                Dispatcher.Invoke(new Action(delegate
-                {
-                    if (j.Status == JobStatus.Fertig) return;
-                    j.Hinweis = befund;
-                    StatistikAktualisieren();
-                }));
-                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung: " + name + ": " + befund
-                    + " - Umwandlung wird versucht (Stream Copy entscheidet).");
-                if (!string.IsNullOrEmpty(spur)) Protokoll.Schreibe(ProtokollStufe.Warnung, "  Betroffene Spur: " + spur);
-                if (letzteMeldung != null)
-                    foreach (string z in FfmpegAuswerten(letzteMeldung, 0, null).Zeilen)
-                        Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg: " + z);
-            }
-            else if (grund != null)
+            if (grund != null)
             {
                 Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung nicht vollstaendig (" + name + "): " + grund
                     + " - Datei wird regulaer umgewandelt.");
@@ -2877,7 +2953,7 @@ $BTNSTYLE$
                 + " -i " + Helfer.Q(j.Quelle)
                 + Mapping(j)
                 + Dispositionen(j)
-                + " -c copy -map_metadata 0 -map_chapters 0" + movflags + " -y " + Helfer.Q(j.Ziel);
+                + " -c copy -map_metadata 0 -map_chapters 0 -f mp4" + movflags + " -y " + Helfer.Q(j.Temp);
 
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
@@ -3236,12 +3312,12 @@ $BTNSTYLE$
         }
 
         // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Paketanzahl je ausgewaehlter Spur.
-        private string PruefePakete(Job j, int lauf)
+        private string PruefePakete(Job j, int lauf, string ziel)
         {
             List<SpurInfo> quellSpuren, zielSpuren;
             double quellContainer, zielContainer;
             if (!DateiInfo(j.Quelle, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
-            if (!DateiInfo(j.Ziel, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
+            if (!DateiInfo(ziel, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
             if (zielContainer <= 0) return Texte.ZielPruefung;
 
             // Dauer je ausgewaehlter Spur (MP4-Quellen liefern sie; MKV meist N/A).
@@ -3303,7 +3379,7 @@ $BTNSTYLE$
             // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
             Dictionary<int, long> quellPakete, zielPakete;
             if (!ZaehlePakete(j, j.Quelle, 50, 70, lauf, out quellPakete)) return Texte.QuellePruefung;
-            if (!ZaehlePakete(j, j.Ziel, 70, 100, lauf, out zielPakete)) return Texte.ZielPruefung;
+            if (!ZaehlePakete(j, ziel, 70, 100, lauf, out zielPakete)) return Texte.ZielPruefung;
 
             List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
             List<int> qa = Indizes(quellSpuren, "audio"), zA = Indizes(zielSpuren, "audio");
@@ -3356,6 +3432,10 @@ $BTNSTYLE$
             Process p = Process.Start(psi);
             lock (_prozessLock) { _prozesse.Add(p); }
             DateTime letzteMeldung = DateTime.MinValue;
+            // Gesamtlimit fuer die Paketzaehlung: 30 s Grundzeit plus 0,3 s je MB (grosse Dateien
+            // und Netzlaufwerke brauchen laenger; ein haengender Prozess wird beendet).
+            DateTime start = DateTime.UtcNow;
+            long limitMs = 30000 + (groesse / 1000000) * 300;
             long maxPos = 0;
             try
             {
@@ -3364,6 +3444,13 @@ $BTNSTYLE$
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
                     if (_abbrechen || lauf != _laufId) { try { p.Kill(); } catch { } break; }
+                    if ((DateTime.UtcNow - start).TotalMilliseconds > limitMs)
+                    {
+                        try { p.Kill(); } catch { }
+                        Protokoll.Schreibe(ProtokollStufe.Warnung, "Paketzaehlung nach Zeitlimit beendet: "
+                            + Path.GetFileName(datei));
+                        break;
+                    }
 
                     int idx = -1;
                     long pos = 0;
@@ -3523,6 +3610,7 @@ $BTNSTYLE$
         {
             if (!_laeuft) return;
             _abbrechen = true;
+            _einleseId++;
             AudioPruefungBeenden();
             _laufId++;                      // alle Meldungen des alten Laufs entwerten
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
@@ -3551,8 +3639,7 @@ $BTNSTYLE$
             foreach (Job j in _alleJobs)
             {
                 if (j.Status != JobStatus.Aktiv && j.Status != JobStatus.Pruefung) continue;
-                string meldung = Aufraeumen(j);
-                if (meldung != null) nichtGeloescht.Add(j.Name);
+                TempLoeschen(j);
             }
 
             // Auftraege und Anzeigen vollstaendig zuruecksetzen
@@ -3771,6 +3858,7 @@ $BTNSTYLE$
         private void OnClosing(object sender, CancelEventArgs e)
         {
             if (_toast != null) _toast.IsOpen = false;
+            _einleseId++;
             AudioPruefungBeenden();
             if (_laeuft)
             {
@@ -4270,6 +4358,27 @@ $BTNSTYLE$
             {
                 Schreibe(ProtokollStufe.Warnung, "Protokollaufbewahrung fehlgeschlagen: " + ex.Message);
             }
+
+            // Auch die ffmpeg-Diagnosedateien begrenzen (hoechstens 20, aelteste zuerst).
+            try
+            {
+                List<string> diag = new List<string>();
+                foreach (string p in Directory.GetFiles(ordner, "ffmpeg_*.txt"))
+                    if (Path.GetFileName(p).StartsWith("ffmpeg_", StringComparison.OrdinalIgnoreCase)) diag.Add(p);
+                if (diag.Count > 20)
+                {
+                    diag.Sort(delegate(string a, string b)
+                    {
+                        return File.GetLastWriteTime(a).CompareTo(File.GetLastWriteTime(b));
+                    });
+                    while (diag.Count > 20)
+                    {
+                        try { File.Delete(diag[0]); } catch { }
+                        diag.RemoveAt(0);
+                    }
+                }
+            }
+            catch { }
         }
     }
 

@@ -15,12 +15,12 @@ Prüfer: Agent · Prüfart: Quellcode-, Dokumentations- und praktische Prüfung 
 
 ## 2. Ergebnisse im Überblick
 
-Alle zehn Bereiche bearbeitet. 8 eigenständige Befunde: **1 × P1**, **4 × P2**, **3 × P3**.
+Alle zehn Bereiche bearbeitet (45 Prüfpunkte: 24 bestanden, 13 mit Befund, 7 teilweise, 1 nicht prüfbar). 8 eigenständige Befunde: **1 × P0**, **4 × P2**, **3 × P3**.
 Keine P0 (kein unbeauftragter Datenverlust, kein akutes Sicherheitsrisiko).
 
 ## 3. Befundregister
 
-### MKV-AUD-001 — P1 — Datenverlust beim Überschreiben (bestätigt)
+### MKV-AUD-001 — P0 (hochgestuft) — Datenverlust beim Überschreiben (bestätigt, in v3.44 behoben)
 **Datei/Methode:** `src/WpfMain.cs` — `StarteFfmpeg` (Z. 2874–2879, `-y` schreibt direkt auf
 `j.Ziel`), `Aufraeumen(Job)` (Z. 2421, `File.Delete(j.Ziel)`), Aufruf im `catch` der
 Konvertierung (Z. 2130 ff.).
@@ -29,7 +29,7 @@ der Lauf ab (Abbruch, Fehler, Prozessende), löscht `Aufraeumen` das Ziel — di
 MP4 ist damit endgültig verloren.
 **Nachweis:** Vorhandene MP4 (116.421 B) + 100-MB-MKV, Start mit `-ueberschreiben`, Abbruch nach
 250 ms → MP4 **nicht mehr vorhanden** (Skript `aud04.ps1` im Testordner, s. Abschnitt 10).
-**Auswirkung:** Datenverlust bei Abbruch eines Überschreibvorgangs.
+**Auswirkung:** Datenverlust bei Abbruch eines Überschreibvorgangs. **Behoben in v3.44** (temporäre Ausgabe, atomarer Ersatz, Nachweise in FIX-030).
 **Korrektur:** In temporäre Datei im Zielordner schreiben (`<ziel>.part`), nach erfolgreicher
 Prüfung atomar ersetzen (`File.Replace`/`Move`); bei Abbruch nur die `.part` entfernen.
 

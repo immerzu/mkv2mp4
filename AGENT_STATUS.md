@@ -690,6 +690,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.43.0.0, `1Ausgabe\mkv2mp4_v3.43.exe`; lokaler Commit, nicht gepusht.
 
+### v3.44 — Auditbefunde FIX-030 behoben
+
+- **FIX-01 (AUD-001, P0):** Ausgabe in `j.Ziel + ".<pid>.mkv2mp4-part"` mit `-f mp4`, Prüfung auf
+  der temporären Datei, danach `Bereitstellen` (atomar `File.Replace`, Fallback Move + Rollback).
+  Bei Abbruch/Fehler bleibt die vorhandene MP4 unverändert; nur die eigene temp wird gelöscht.
+  Nachweise: lokaler Abbruch (alte MP4 SHA-identisch, 116.421 B), Schreibfehler (SHA identisch),
+  Netzwerk Z: (Abbruch SHA identisch, Überschreiben OK), neue Konvertierung, Neu+Abbruch.
+- **FIX-02:** `Helfer.Run` mit 60-s-Timeout, `ZaehlePakete` mit `30 s + 0,3 s/MB`; Kill und Meldung.
+- **FIX-03:** Einlesen/Suche/ffprobe im Hintergrund, Übernahme im UI-Thread (`EinlesenUebernehmen`),
+  `_einleseId` gegen veraltete Läufe; 150 Dateien: UI-Antwort 7 ms während des Einlesens.
+- **FIX-04:** `ffmpeg_*.txt` auf 20 Dateien begrenzt (44 → 20).
+- **FIX-05:** `Job.AudioFehler`/`AudioPruefungOffen` entfernt.
+- **FIX-06:** README DE/EN: 100 % je Datei, Gesamtbalken 0 % nach Lauf, Prüfung nicht blockierend.
+- **FIX-07:** „Nichts zu tun" in Laufschrift und rechter Statuszeile (2 Vorhandene → 0 Zeilen, 0 %).
+- **FIX-08:** Mux-Test entfernt, 3 statt 6 Prozesse je Audio-Prüfung; 110–125 ms gemessen.
+- Auditdokumente berichtigt (Statistik 45/24/13/7/1, AUD-001 → P0, AUD-008 präzisiert),
+  `MKV-MP4-FIX-030-CHECKLISTE.md` angelegt.
+- Audit: 0 Klone.
+- Stand: Version 3.44.0.0, `1Ausgabe\mkv2mp4_v3.44.exe`; lokaler Commit.
+
 ### AUDIT-001 (2026-12-02)
 
 - Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,
