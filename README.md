@@ -1,10 +1,6 @@
 # mkv2mp4
 
-<p align="right">
-  <a href="#english">English</a> &nbsp;·&nbsp;
-  <a href="#deutsch">Deutsch</a> &nbsp;·&nbsp;
-  <a href="#русский">Русский</a>
-</p>
+[English](#english) · [Deutsch](#deutsch) · [Русский](#русский)
 
 Lossless remux of MKV files into MP4 (`-c copy`, **no** re-encoding) - built to avoid stutter
 when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
