@@ -1,11 +1,170 @@
-﻿# mkv2mp4
+# mkv2mp4
 
-Packt MKV-Dateien verlustfrei in MP4 um (Remux, **keine** Neukodierung) — gedacht gegen
-Ruckler beim Spulen in Kodi. · Remuxes MKV files losslessly into MP4 (no re-encoding).
+Lossless remux of MKV files into MP4 (`-c copy`, **no** re-encoding) - built to avoid stutter
+when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
+
+**Download:** https://github.com/immerzu/mkv2mp4/releases/latest
+
+---
+
+## English
+
+
+### Features
+
+- Source folder including network and UNC paths; each MP4 is written next to its MKV.
+- "Browse …" for the source opens the standard Windows file dialog (Explorer style) with an MKV
+  filter and multi-selection. Selected files are **added** to the list (no duplicates, existing
+  entries are kept). The last used folder is stored and preselected next time, even after a restart.
+- Every MP4 sits **next to its own MKV** (same name, .mp4 extension) — even when files from several
+  folders are in the list together. The target field shows this fixed location.
+- Drag a folder or file anywhere onto the window — including the source field. Each file keeps its
+  own folder; folders are read including subfolders.
+- Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
+- Automatic scan after choosing a folder, plus a manual "Rescan" button.
+- Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
+  folder. Links (junctions/symlinks) are not followed.
+- 1 to 3 parallel conversions; further files start automatically and can be added **during a run**
+  via "Browse" or drag and drop.
+- Next to the overall progress: "Remaining: approx. mm:ss" and "Speed: xx MB/s" – measured from
+  the bytes ffmpeg/ffprobe actually wrote and read, smoothed; "estimating …" until enough data,
+  "paused" while paused.
+- Right-click a row: "File information" (MKV or existing MP4) and "Show in Explorer" (file selected,
+  also on network/UNC); double-click opens the information.
+- Per-file progress (real values from ffmpeg) plus a live overall progress bar.
+- Click the program icon in the top right corner to show the version for two seconds.
+- "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
+  "Save …", "Close". New entries appear live. The window keeps the whole run even after the log
+  file has been written. When a run finishes, the log is written automatically
+  as `mkv2mp4_<date>_<time>.log` in the `log\` subfolder **next to the EXE** (finish time); at most
+  20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
+  window and says so. When a conversion fails, ffmpeg's complete output is stored as
+  `ffmpeg_<date>_<time>_<file>.txt` in the same folder.
+  Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
+  No telemetry, no data outside the program folder.
+- Per-file status: waiting, active, done, present, error.
+- **Fast audio check:** after loading, every audio track of locally stored files is checked with
+  three short decode samples (start, middle, end; 2 seconds each, 5-second limit per file). The
+  check never blocks: findings are logged as a note and shown in the tooltip; conversion is always
+  attempted. The remux itself is the standard — if it fails, the error is reported with its reason.
+  The final integrity check no longer blocks either: differences are logged as warnings and the
+  finished MP4 is kept. Network files (SMB/UNC, mapped drives) and links are skipped.
+- The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
+  a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
+  same log as the log window.
+- A left click on the ticker opens the same log window as the "Log" button (pointer becomes a
+  hand, tooltip "Open log"); a second click brings the already open window to the front instead of
+  opening another one.
+- Finished files disappear from the list; the counter in title bar and header keeps the totals.
+  Skipped files (MP4 already present) also leave the list at the end of a run; the overall bar is
+  reset to 0 % after the run.
+- **Del** in the file list removes all selected rows (multi-select with Ctrl/Shift) immediately —
+  no confirmation. Files that are converting or being verified are protected; waiting files can be
+  removed even during a run. Only list entries are removed: MKV, MP4 and subtitle files on disk
+  stay untouched and can be added again at any time.
+- All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
+  codecs (mov_text/tx3g). Language, title and default flags, chapters and metadata are kept.
+  No re-encoding.
+- Track selection: if tracks are incompatible, a dialog appears before conversion showing track,
+  language, codec, details (resolution/FPS, channels) and the compatibility reason. Compatible
+  tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
+  selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
+  opens the same dialog even for fully compatible files.
+- Progress: 0-50 % remux (from ffmpeg time and bytes already written), 50-70 % source check,
+  70-100 % target check; both checks report their real packet progress. A single file shows 100 %
+  when it is done; the **overall bar** shows the run's progress and is reset to 0 % after the run
+  (remaining time empty).
+- Post-check per file: every selected video and audio track individually (codec, packet count,
+  duration); differences are logged, the finished MP4 is kept (the remux is the standard).
+- Post-check per file: every selected video and audio track individually (codec, packet count,
+  duration); differences are logged, the finished MP4 is kept (the remux is the standard).
+- The post-check reads each file **once** (all tracks in one ffprobe pass) - important on network
+  shares; the row shows "Verifying" while it runs.
+- Audio: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC and **DTS** are copied as-is. TrueHD is rejected
+  (experimental in MP4). DTS inside MP4 is not playable everywhere.
+- Data streams such as `timed_id3` (TV metadata) do not block conversion; they are not copied and
+  are reported in the status bar.
+- Default flags from the source are carried over. If the source has no default flag, MP4 sets the
+  first video/audio track as default (technical limitation).
+- Files waiting for a track decision do not block compatible files.
+- Existing MP4 files do not count as converted (0 %, status "Present"); on start you are asked
+  whether to overwrite them (Yes/No/Cancel).
+- Errors stay visible and state their reason.
+- The error reason is visible: immediately in the status bar, permanently as a tooltip on the
+  status cell. The log names the file, the affected track (when derivable from the messages), the
+  exit code in decimal and hex with the AVERROR name, and ffmpeg's original messages (at most five
+  lines). The reason is derived from those messages only, e.g. "Invalid AAC audio data – MP4
+  creation failed.".
+- Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
+  "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
+  are dropped as well and reported as "Done (1st video)".
+- Pause stops feeding new files; running files finish first.
+- Cancel terminates running processes and deletes partially written outputs. The run is then fully
+  reset: all files are back in the list (status "Ready"/"Present"), every progress bar and counter is
+  set to 0. "Start" begins a new run; existing MP4 files are asked about as usual.
+- Overwrite and loss dialogs use the main window style (rounded buttons).
+
+### Behavior
+
+- Source files are **never** modified or deleted.
+- The MP4 keeps the creation and modification date of its MKV.
+- Existing MP4 files are **not** overwritten; they are shown as "Present".
+- Video/audio codecs that MP4 cannot hold (e.g. TrueHD) cause an error instead of re-encoding.
+  DTS inside MP4 is copied as-is.
+
+### Portable
+
+- All program files live next to the started EXE: logs in the `log\` subfolder
+  (`mkv2mp4_<date>_<time>.log`, at most 20 files, 5 MB each with a continuation file, folder is
+  created when needed) and `lastdir.txt`.
+- Nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` or the registry, and the working
+  directory does not matter. Moving the folder is enough.
+- Without write permission only the window log remains, with a notice; no fallback location.
+
+### Language
+
+The user interface is German and English. It follows the Windows display language automatically
+(German → German, otherwise English). Override with `mkv2mp4.exe -sprache de` or `-sprache en`.
+
+### User interface
+
+WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable window.
+The program logo sits in the top right; the same symbol is embedded as the EXE icon
+(title bar, task bar, Explorer).
+
+### Requirements
+
+- Windows 10/11 (includes .NET Framework 4.8).
+- `ffmpeg` and `ffprobe` in PATH or next to the EXE.
+
+### Build
+
+```powershell
+pwsh -NoProfile -File .\build.ps1
+```
+
+Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation) plus a copy in `1Ausgabe\`
+(release drop folder). The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are
+not versioned; the EXE is attached as a release asset.
+
+### Layout
+
+| File | Purpose |
+|---|---|
+| `src/WpfMain.cs` | the program (WPF UI, job scheduler, ffmpeg calls, DE/EN texts) |
+| `src/app.ico` | Programmlogo als Windows-Icon (16–256 px) |
+| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
+| `1Bilder/` | gelieferte Logo-Vorlage |
+| `tools/make-icon.ps1` | skaliert das Logo, schreibt `src/app.ico` |
+| `src/app.manifest` | DPI awareness (PerMonitorV2) |
+| `src/VersionInfo.cs` | generated on every build |
+| `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
+| `legacy/` | earlier PowerShell and WinForms versions (unused) |
 
 ---
 
 ## Deutsch
+
 
 ### Funktionen
 
@@ -163,157 +322,118 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
 | `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
 
+
 ---
 
-## English
+## Русский
 
-### Features
+### Возможности
 
-- Source folder including network and UNC paths; each MP4 is written next to its MKV.
-- "Browse …" for the source opens the standard Windows file dialog (Explorer style) with an MKV
-  filter and multi-selection. Selected files are **added** to the list (no duplicates, existing
-  entries are kept). The last used folder is stored and preselected next time, even after a restart.
-- Every MP4 sits **next to its own MKV** (same name, .mp4 extension) — even when files from several
-  folders are in the list together. The target field shows this fixed location.
-- Drag a folder or file anywhere onto the window — including the source field. Each file keeps its
-  own folder; folders are read including subfolders.
-- Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
-- Automatic scan after choosing a folder, plus a manual "Rescan" button.
-- Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
-  folder. Links (junctions/symlinks) are not followed.
-- 1 to 3 parallel conversions; further files start automatically and can be added **during a run**
-  via "Browse" or drag and drop.
-- Next to the overall progress: "Remaining: approx. mm:ss" and "Speed: xx MB/s" – measured from
-  the bytes ffmpeg/ffprobe actually wrote and read, smoothed; "estimating …" until enough data,
-  "paused" while paused.
-- Right-click a row: "File information" (MKV or existing MP4) and "Show in Explorer" (file selected,
-  also on network/UNC); double-click opens the information.
-- Per-file progress (real values from ffmpeg) plus a live overall progress bar.
-- Click the program icon in the top right corner to show the version for two seconds.
-- "Log" opens a separate window with the running log (timestamp, green/orange/red); "Copy",
-  "Save …", "Close". New entries appear live. The window keeps the whole run even after the log
-  file has been written. When a run finishes, the log is written automatically
-  as `mkv2mp4_<date>_<time>.log` in the `log\` subfolder **next to the EXE** (finish time); at most
-  20 files, 5 MB each with a continuation file. If the folder is not writable, the log stays in the
-  window and says so. When a conversion fails, ffmpeg's complete output is stored as
-  `ffmpeg_<date>_<time>_<file>.txt` in the same folder.
-  Data tracks (e.g. timed_id3) are reported as a note; only real track problems are warnings.
-  No telemetry, no data outside the program folder.
-- Per-file status: waiting, active, done, present, error.
-- **Fast audio check:** after loading, every audio track of locally stored files is checked with
-  three short decode samples (start, middle, end; 2 seconds each, 5-second limit per file). The
-  check never blocks: findings are logged as a note and shown in the tooltip; conversion is always
-  attempted. The remux itself is the standard — if it fails, the error is reported with its reason.
-  The final integrity check no longer blocks either: differences are logged as warnings and the
-  finished MP4 is kept. Network files (SMB/UNC, mapped drives) and links are skipped.
-- The bottom status bar shows a live log ticker on the left: one line rolls in, stays readable for
-  a moment, rolls out, then the next one; the run state on the right is unchanged. It uses the
-  same log as the log window.
-- A left click on the ticker opens the same log window as the "Log" button (pointer becomes a
-  hand, tooltip "Open log"); a second click brings the already open window to the front instead of
-  opening another one.
-- Finished files disappear from the list; the counter in title bar and header keeps the totals.
-  Skipped files (MP4 already present) also leave the list at the end of a run; the overall bar is
-  reset to 0 % after the run.
-- **Del** in the file list removes all selected rows (multi-select with Ctrl/Shift) immediately —
-  no confirmation. Files that are converting or being verified are protected; waiting files can be
-  removed even during a run. Only list entries are removed: MKV, MP4 and subtitle files on disk
-  stay untouched and can be added again at any time.
-- All compatible tracks are copied: all video tracks, all audio tracks, subtitles only as MP4-capable
-  codecs (mov_text/tx3g). Language, title and default flags, chapters and metadata are kept.
-  No re-encoding.
-- Track selection: if tracks are incompatible, a dialog appears before conversion showing track,
-  language, codec, details (resolution/FPS, channels) and the compatibility reason. Compatible
-  tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
-  selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
-  opens the same dialog even for fully compatible files.
-- Progress: 0-50 % remux (from ffmpeg time and bytes already written), 50-70 % source check,
-  70-100 % target check; both checks report their real packet progress. A single file shows 100 %
-  when it is done; the **overall bar** shows the run's progress and is reset to 0 % after the run
-  (remaining time empty).
-- Post-check per file: every selected video and audio track individually (codec, packet count,
-  duration); differences are logged, the finished MP4 is kept (the remux is the standard).
-- Post-check per file: every selected video and audio track individually (codec, packet count,
-  duration); differences are logged, the finished MP4 is kept (the remux is the standard).
-- The post-check reads each file **once** (all tracks in one ffprobe pass) - important on network
-  shares; the row shows "Verifying" while it runs.
-- Audio: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC and **DTS** are copied as-is. TrueHD is rejected
-  (experimental in MP4). DTS inside MP4 is not playable everywhere.
-- Data streams such as `timed_id3` (TV metadata) do not block conversion; they are not copied and
-  are reported in the status bar.
-- Default flags from the source are carried over. If the source has no default flag, MP4 sets the
-  first video/audio track as default (technical limitation).
-- Files waiting for a track decision do not block compatible files.
-- Existing MP4 files do not count as converted (0 %, status "Present"); on start you are asked
-  whether to overwrite them (Yes/No/Cancel).
-- Errors stay visible and state their reason.
-- The error reason is visible: immediately in the status bar, permanently as a tooltip on the
-  status cell. The log names the file, the affected track (when derivable from the messages), the
-  exit code in decimal and hex with the AVERROR name, and ffmpeg's original messages (at most five
-  lines). The reason is derived from those messages only, e.g. "Invalid AAC audio data – MP4
-  creation failed.".
-- Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
-  "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
-  are dropped as well and reported as "Done (1st video)".
-- Pause stops feeding new files; running files finish first.
-- Cancel terminates running processes and deletes partially written outputs. The run is then fully
-  reset: all files are back in the list (status "Ready"/"Present"), every progress bar and counter is
-  set to 0. "Start" begins a new run; existing MP4 files are asked about as usual.
-- Overwrite and loss dialogs use the main window style (rounded buttons).
+- Исходная папка, включая сетевые и UNC-пути; каждый MP4 создаётся рядом со своим MKV.
+- «Обзор…» открывает стандартный диалог Windows с фильтром MKV и множественным выбором;
+  выбранные файлы **добавляются** в список (без дублей, существующие записи сохраняются).
+  Последняя папка запоминается.
+- Каждый MP4 лежит **рядом со своим MKV** (то же имя, расширение `.mp4`) — даже если файлы
+  из разных папок стоят в списке вместе.
+- Перетаскивание папок или файлов в окно — в том числе на строку источника. Каждый файл
+  сохраняет свою папку; папки читаются рекурсивно.
+- Счётчик в заголовке и в шапке: «x MKV-файлов прочитано — y MP4 преобразовано».
+- Автоматическое чтение после выбора папки, «Прочитать заново» по кнопке.
+- Подпапки читаются **всегда полностью рекурсивно** (без ограничения глубины); каждая MP4
+  остаётся в своей исходной папке. Ссылки (junction/symlink) не отслеживаются.
+- От 1 до 3 параллельных преобразований; остальные файлы встают в очередь автоматически и могут
+  быть добавлены **во время работы** через «Обзор» или перетаскивание.
+- Рядом с общим прогрессом: «Осталось: около mm:ss» и «Скорость: xx МБ/с» — скорость
+  измеряется по реально записанным и прочитанным байтам ffmpeg/ffprobe и сглаживается.
+- Правый клик по строке: «Сведения о файле» (MKV или существующий MP4) и «Показать в
+  Проводнике»; двойной клик открывает сведения.
+- Прогресс каждого файла (реальное состояние ffmpeg) и общий индикатор, который обновляется
+  в реальном времени. После завершения работы общий индикатор сбрасывается на 0 %.
+- Клик по значку программы в правом верхнем углу показывает версию на две секунды.
+- «Журнал» открывает отдельное окно с текущим журналом (время, зелёный/оранжевый/красный);
+  «Копировать», «Сохранить…», «Закрыть». Новые записи появляются сразу. Окно сохраняет весь
+  запуск и после записи файла журнала. После завершения запуска журнал автоматически
+  записывается как `mkv2mp4_<дата>_<время>.log` в подпапку `log/` **рядом с EXE**; не более
+  20 файлов, по 5 МБ с продолжением. При неудачном преобразовании полный вывод ffmpeg
+  сохраняется как `ffmpeg_<дата>_<время>_<файл>.txt` в той же папке (не более 5 МБ).
+- Статус каждого файла: ожидает, активно, готово, уже есть, ошибка.
+- **Быстрая проверка звука:** после чтения все звуковые дорожки локальных файлов проверяются
+  тремя короткими пробами декодирования (начало, середина, конец; по 2 секунды, лимит
+  5 секунд на файл). Проверка **не блокирует**: замечания пишутся в журнал и в подсказку;
+  преобразование всегда выполняется. Решающим является сам ремукс.
+- **Entf** в списке удаляет отмеченные строки (множественный выбор) сразу, без вопроса;
+  активные и проверяемые файлы защищены, ожидающие можно удалять и во время работы.
+  Удаляются только записи списка — файлы MKV, MP4 и субтитров на диске не трогаются.
+- Все совместимые дорожки копируются: все видео- и аудиодорожки, субтитры только в форматах,
+  которые понимает MP4 (mov_text/tx3g). Язык, названия, флаги, главы и метаданные
+  сохраняются. Без перекодирования.
+- Выбор дорожек: при несовместимых дорожках перед преобразованием появляется диалог;
+  совместимые дорожки отмечены, несовместимые красные. Перед продолжением явно указывается,
+  что будет потеряно.
+- Субтитры, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием; файл
+  всё равно перепаковывается и помечается «Готово (без субтитров)». В диалоге дорожек такие
+  субтитры можно сохранить отдельно рядом с MKV (SRT/ASS/SUP, без OCR).
+- Дополнительные видеодорожки копируются, если они совместимы и выбраны; невыбранные
+  помечаются «Готово (1-е видео)».
+- Существующие MP4 **никогда не перезаписываются**: статус «Уже есть», файл пропускается.
+  Перед запуском задаётся вопрос об overwrite; при отказе записи сразу удаляются из списка.
+- **Автоматическая быстрая проверка звука** выполняется только для локальных дисков
+  (внутренние SSD/HDD, локальные USB); NAS, SMB, UNC и ссылки пропускаются.
 
-### Behavior
+### Поведение
 
-- Source files are **never** modified or deleted.
-- The MP4 keeps the creation and modification date of its MKV.
-- Existing MP4 files are **not** overwritten; they are shown as "Present".
-- Video/audio codecs that MP4 cannot hold (e.g. TrueHD) cause an error instead of re-encoding.
-  DTS inside MP4 is copied as-is.
+- Исходные файлы **никогда** не изменяются и не удаляются.
+- MP4 получает дату создания и изменения своего MKV.
+- Неполные выходные файлы считаются ошибкой; при сбое преобразования временная запись
+  удаляется, существующая MP4 остаётся нетронутой (атомарная замена).
+- Ошибки остаются видимыми и называют причину: файл, дорожку, код выхода (десятичный,
+  hex, AVERROR) и исходные сообщения ffmpeg; полный вывод сохраняется в файл.
+- Кодеки, которые MP4 не поддерживает (например, TrueHD), приводят к ошибке, а не к
+  перекодированию. DTS копируется как есть.
 
-### Portable
+### Портативность
 
-- All program files live next to the started EXE: logs in the `log\` subfolder
-  (`mkv2mp4_<date>_<time>.log`, at most 20 files, 5 MB each with a continuation file, folder is
-  created when needed) and `lastdir.txt`.
-- Nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` or the registry, and the working
-  directory does not matter. Moving the folder is enough.
-- Without write permission only the window log remains, with a notice; no fallback location.
+- Все файлы программы находятся рядом с запущенным EXE: журналы в подпапке `log/`
+  (не более 20 файлов, по 5 МБ) и `lastdir.txt`.
+- Ничего не пишется в `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` или реестр; рабочая папка
+  не важна. Достаточно перенести папку.
 
-### Language
+### Язык
 
-The user interface is German and English. It follows the Windows display language automatically
-(German → German, otherwise English). Override with `mkv2mp4.exe -sprache de` or `-sprache en`.
+- Интерфейс на немецком и английском, автоматически по языку Windows (немецкий → немецкий,
+  иначе английский). Принудительно: `-sprache de` или `-sprache en`.
 
-### User interface
+### Интерфейс
 
-WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable window.
-The program logo sits in the top right; the same symbol is embedded as the EXE icon
-(title bar, task bar, Explorer).
+- WPF, независимый от DPI (чётко при 100 %, 125 %, 150 %, 175 %), окно свободно
+  масштабируется.
 
-### Requirements
+### Требования
 
-- Windows 10/11 (includes .NET Framework 4.8).
-- `ffmpeg` and `ffprobe` in PATH or next to the EXE.
+- Windows 10 или 11 с .NET Framework 4.8
+- `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE
+- Права администратора не нужны
 
-### Build
+### Сборка
 
 ```powershell
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation) plus a copy in `1Ausgabe\`
-(release drop folder). The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are
-not versioned; the EXE is attached as a release asset.
+Результат: `dist\mkv2mp4_v<версия>.exe` и копия в `1Ausgabe\`. Версия задаётся в `version.txt`;
+`src/VersionInfo.cs` создаётся при сборке.
 
-### Layout
+### Структура
 
-| File | Purpose |
+| Файл | Назначение |
 |---|---|
-| `src/WpfMain.cs` | the program (WPF UI, job scheduler, ffmpeg calls, DE/EN texts) |
-| `src/app.ico` | Programmlogo als Windows-Icon (16–256 px) |
-| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
-| `1Bilder/` | gelieferte Logo-Vorlage |
-| `tools/make-icon.ps1` | skaliert das Logo, schreibt `src/app.ico` |
+| `src/WpfMain.cs` | вся программа: XAML, управление очередью, вызовы ffmpeg, проверки |
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
-| `src/VersionInfo.cs` | generated on every build |
-| `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
-| `legacy/` | earlier PowerShell and WinForms versions (unused) |
+| `src/VersionInfo.cs` | создаётся при каждой сборке |
+| `build.ps1` | компиляция через csc из .NET Framework, встраивание значка |
+| `version.txt` | версия в формате `x.yy` |
+| `src/app.ico` | значок программы (создаёт `tools/make-icon.ps1`) |
+| `src/logo.png` | логотип в окне (справа вверху) |
+| `1Bilder/` | исходный логотип |
+| `tools/make-icon.ps1` | масштабирует логотип и пишет `src/app.ico` |
+| `legacy/` | прежние версии на PowerShell и WinForms (не используются) |
