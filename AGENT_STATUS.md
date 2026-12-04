@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-11-27, v3.14. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.49.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -11,12 +11,13 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ### Stand
 
-- WPF-Oberfläche (`src/WpfMain.cs`), DPI-unabhängig, Fenster 820×380 logisch.
+- WPF-Oberfläche (`src/WpfMain.cs`), DPI-unabhängig (`PerMonitorV2`), Fenster 820×416 logisch.
 - Zweisprachig: Deutsch bei deutscher Windows-Anzeigesprache, sonst Englisch; `-sprache de|en`.
 - Quelle/Ziel getrennt, Unterordner, 1–3 parallele Prozesse, Pause, Abbruch.
 - Fortschritt je Datei aus `ffmpeg -progress`; Gesamtbalken und Zähler laufen mit.
-- Prüfung je Datei: Videopaketzahl gleich, Dauer ±0,5 s.
-- Untertitelspuren: Hinweis je Datei („Fertig (ohne UT)") und Anzahl in der Statuszeile.
+- Prüfung je Datei blockiert nicht: Paket-/Dauerabweichungen werden als Warnung protokolliert.
+- Untertitel: nicht MP4-fähige Spuren werden gemeldet („Fertig (ohne UT)"); Text-Forced wird
+  seit v3.47 nach mov_text konvertiert und mit `forced`-Flag übernommen.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
@@ -787,6 +788,23 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Track-Flag); Stapelstart, Spurauswahl, Nachzügler, „Nein“/„Ja“, zweiter Lauf und Text-Forced
   praktisch geprüft.
 - Stand: Version 3.49.0.0, `1Ausgabe\mkv2mp4_v3.49.exe`; lokaler Commit, gepusht.
+
+### AUDIT-002 (2026-12-04) — risikoorientiertes Vollaudit
+
+- **Umfang:** 55 Prüfpunkte; 29 bestanden, 16 Befund, 9 teilweise, 1 nicht prüfbar (Kodi).
+- **Befunde:** 14 eigenständige (5 × P2, 6 × P3, 3 × P4), kein P0/P1.
+  - P2: Temp-Rest nach Abbruch; doppelte Einreihung über die Spurauswahl (Doppelstart,
+    ungezählter Fehler); beschädigte Quelle als „Fertig“ ohne sichtbaren Hinweis; zweiter
+    Forced-Dialog bei offener Abfrage; Direktstart während des Einlesens.
+  - P3/P4: Prüf-Codec bei Konvertierung, UT-Extraktion-TOCTOU, Schließen mit zwei Klicks,
+    Doku-Widersprüche, toter `Aufraeumen(Job)`, Timeout-Restrisiko, Quoting-/Log-Härtung,
+    Wartbarkeit der 4.972-Zeilen-Datei.
+- **AUDIT-001:** sieben von acht Befunden behoben; AUD-006 (README-Fortschritt) offen.
+- **Vorbefunde V01–V04:** alle bestätigt (V01 P3, V02 P2, V03 P2, V04 P3).
+- **Kontrollbuild:** isoliert in `%TEMP%`, 730.112 B, 3.49.0.0; `1Ausgabe` unverändert.
+- **Duplikation:** 0 Klone.
+- Dokumente: `MKV-MP4-AUDIT-002-CHECKLISTE.md`, `MKV-MP4-AUDIT-002.md`.
+- Stand: Version 3.49.0.0, Auditdokumentation committet; **keine Codeänderung**.
 
 ### AUDIT-001 (2026-12-02)
 
