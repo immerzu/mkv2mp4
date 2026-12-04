@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.52.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.53.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -865,6 +865,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Überschreibabfrage: neue ovB.mp4 und geänderte ovA.mp4 SHA-256 unverändert; reguläres
   Überschreiben funktioniert.
 - Stand: Version 3.52.0.0, `1Ausgabe\mkv2mp4_v3.52.exe`; Commit und Push auf `main`.
+
+### v3.53 — FIX-039: Task-Isolation und Überschreibfreigabe
+
+- **A01:** `_laufLock` serialisiert Laufwechsel und Job-Daten-Änderungen. `Arbeite` setzt `j.Dauer`,
+  `j.Temp`, `j.PruefWarnung`, Status und Hinweis nur bei gültigem Lauf unter dem Lock; Prozessstart
+  bleibt unter `_prozessLock`; Bereitstellung läuft unter `_laufLock`.
+- **A02:** `Job.UeberschreibLauf` bindet die Freigabe an den Lauf; `Bereitstellen(j, temp, lauf)`
+  prüft Lauf und Merkmale. Stapelstart, Spurauswahl-Direktstart und Abbruch setzen frühere
+  Freigaben zurück.
+- **Nachweise:** Abbruch während Dauerermittlung und Prüfung (Testbuild 3 s) mit Neustart, 0 Temp,
+  0 verwaiste Prozesse; Freigabeübernahme über die Spurauswahl verhindert (`gross.mp4` SHA-identisch);
+  reguläres Überschreiben und Überschreibschutz weiterhin funktionsfähig.
+- Stand: Version 3.53.0.0, `1Ausgabe\mkv2mp4_v3.53.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

@@ -269,3 +269,7 @@ ausgegeben.
 Registrierung liegen im selben Lock wie der Abbruch. Die Überschreibfreigabe gilt nur für die vor
 der Abfrage erfassten Zieldateien; während der Abfrage neu entstandene oder veränderte MP4s bleiben
 ohne erneute Freigabe unverändert.
+**FIX-039 (v3.53):** Laufwechsel und Änderungen gemeinsamer Job-Daten sind über `_laufLock`
+serialisiert; Prozessstart bleibt unter `_prozessLock`, die Bereitstellung läuft unter `_laufLock`.
+Die Überschreibfreigabe ist über `UeberschreibLauf` an den Lauf gebunden und wird bei jedem neuen
+Lauf (auch Spurauswahl-Direktstart) zurückgesetzt.
