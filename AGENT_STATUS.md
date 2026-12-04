@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.55.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.56.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -903,6 +903,18 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Kontext frei. `_abbruchLaeuft` verhindert Mehrfachabschlüsse; `Abschluss` ist während des
   Abbruchs gesperrt.
 - Stand: Version 3.55.0.0, `1Ausgabe\mkv2mp4_v3.55.exe`; Commit und Push auf `main`.
+
+### v3.56 - FIX-042: beschädigte TS-Quellen umwandeln
+
+- **Symptom:** Als `.mkv` benannte MPEG-TS-Quelle mit AAC brach mit `sample rate not set` ab.
+- **Ursache:** AAC-Parameter erscheinen erst nach mehreren Sekunden (Voreinstellung 5 s); außerdem
+  beschädigte TS-/AAC-Pakete, die den Muxer mit `Error parsing ADTS frame header!` beenden.
+- **Änderung:** `StarteFfmpeg` nutzt `-analyzeduration 30M -probesize 20M -fflags +discardcorrupt`
+  vor `-i`. Weiterhin `-c copy`, kein Neukodieren.
+- **Nachweis:** Gemeldete Datei: `Fertig: 1`, `Fehler: 0`, MP4 mit h264 + AAC 48 kHz stereo;
+  Prüfwarnung `Dauer weicht ab: 6096 ↔ 6446,666333` (Zeitstempelsprünge der Quelle). Regression
+  `fix036a` unverändert grün.
+- Stand: Version 3.56.0.0, `1Ausgabe\mkv2mp4_v3.56.exe`; Commit und Push auf `main`; kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

@@ -279,3 +279,7 @@ Programmende erst nach der Bereinigung. Die Überschreibfreigabe (FIX-039) bleib
 **FIX-041 (v3.55):** Task-Anmeldung vor `Task.Run`, Abmeldung erst nach Temp-/Prozess-Bereinigung;
 `AbbruchWarten` wartet ohne Erfolgs-Limit bis `IstBeendet`; Mehrfachabbruch und regulärer Abschluss
 während des Abbruchs sind gesperrt.
+
+**FIX-042 (v3.56):** Beschädigte TS-Quellen mit später erkannten AAC-Parametern und schadhaften
+Paketen: `StarteFfmpeg` analysiert länger (`-analyzeduration 30M -probesize 20M`) und verwirft
+schadhafte Pakete (`-fflags +discardcorrupt`); weiterhin `-c copy`.

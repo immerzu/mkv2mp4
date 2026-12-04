@@ -3506,7 +3506,13 @@ $BTNSTYLE$
         private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr)
         {
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
+            // Laengere Analyse vor dem Demuxen: TS-Quellen mit .mkv-Endung liefern die
+            // AAC-Parameter (Abtastrate/Kanaele) erst nach mehreren Sekunden; mit der
+            // Voreinstellung (5 s) scheitert dann der MP4-Kopf mit "sample rate not set".
+            // Beschaedigte TS-Pakete werden verworfen statt den Lauf abzubrechen; Player
+            // ueberspringen solche Stellen ebenfalls.
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
+                + " -analyzeduration 30M -probesize 20M -fflags +discardcorrupt"
                 + " -i " + Helfer.Q(j.Quelle)
                 + Mapping(j)
                 + Dispositionen(j)
