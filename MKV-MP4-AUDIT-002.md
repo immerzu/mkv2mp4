@@ -290,3 +290,7 @@ Zieldauer (Zeitstempelsprünge der Quelle) wird als INFO protokolliert. Paketpr�
 **FIX-044 (v3.58):** Eine vorzeitig beendete Quellpaketzählung (ffprobe Exitcode 0 mit
 `max resync size reached`) wird als unvollständige Prüfung erkannt und ausgewiesen; sie blockiert
 das Ersetzen nicht. Nachgewiesene Abweichungen behalten den Überschreibschutz.
+
+**FIX-045 (v3.59):** Die Zieldatei wird auch bei unvollständiger Quellpaketzählung vollständig
+gezählt. Paketanzahlen werden nur bei zwei vollständigen Zählungen verglichen; eine fehlgeschlagene
+Zielprüfung behält den Integritätsschutz, ein Benutzerabbruch bleibt ein Abbruch.

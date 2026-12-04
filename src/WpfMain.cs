@@ -4096,15 +4096,34 @@ $BTNSTYLE$
                 if (erwartetCodecs[i] != vorhanden[i]) return Texte.SpurWeicht(erwartetCodecs[i], vorhanden[i]);
 
             // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
+            // Die Zieldatei wird unabhaengig von der Quellzaehlung vollstaendig geprueft.
             Dictionary<int, long> quellPakete, zielPakete;
-            if (!ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete))
+            bool quelleVollstaendig = ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete);
+            if (!quelleVollstaendig)
             {
-                // Beschaedigte Quelle: Die Zaehlung endet vorzeitig. Das ist weder eine
-                // bestandene Integritaetspruefung noch ein nachgewiesener Verlust.
+                // Benutzerabbruch ist keine unvollstaendige Medienpruefung.
+                if (kontext.IstAbgebrochen) return null;
+                // Beschaedigte Quelle: Zaehlung unvollstaendig - kein Verlustnachweis.
                 unvollstaendig = Texte.PruefungUnvollstaendigQuelle;
+            }
+            bool zielVollstaendig = ZaehlePakete(j, ziel, 70, 100, kontext, out zielPakete);
+#if AUDIT_ZIELFEHLER
+            if (!kontext.IstAbgebrochen) zielVollstaendig = false;   // Testbuild: Zielpruefung scheitert
+#endif
+            if (!zielVollstaendig)
+            {
+                if (kontext.IstAbgebrochen) { unvollstaendig = null; return null; }
+                // Ziel nicht pruefbar: bestehender Integritaetsschutz, blockiert das Ersetzen.
+                return Texte.ZielPruefung;
+            }
+            if (!quelleVollstaendig)
+            {
+                long zielSumme = 0;
+                foreach (long n in zielPakete.Values) zielSumme += n;
+                Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
+                    + ": Zieldatei vollstaendig gezaehlt (" + zielSumme + " Pakete) - Quellvergleich nicht moeglich.");
                 return null;
             }
-            if (!ZaehlePakete(j, ziel, 70, 100, kontext, out zielPakete)) return Texte.ZielPruefung;
 
             List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
             List<int> qa = Indizes(quellSpuren, "audio"), zA = Indizes(zielSpuren, "audio");

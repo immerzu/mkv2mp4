@@ -56,7 +56,8 @@ ffprobe-stderr erkannt (nicht am Schalter).
    lesbar) → `Paketzaehlung unvollstaendig (ffprobe meldet Lesefehler)` und Rückgabe `false`.
 2. **`PruefePakete(..., out unvollstaendig)`:** Scheitert die Quellpaketzählung, wird
    `unvollstaendig` gesetzt und `null` zurückgegeben (kein Verlustnachweis). Die Zielzählung
-   bleibt unverändert ein blockierender Befund.
+   bleibt unverändert ein blockierender Befund. Ab v3.59 (FIX-045) wird die Zieldatei auch bei
+   unvollständiger Quellzählung vollständig geprüft.
 3. **Aufrufer in `Arbeite`:** Unvollständige Prüfung → Warnung + Hinweis
    „Prüfung unvollständig: Quellpakete nicht vollständig lesbar“, MP4 wird bereitgestellt.
    Nachgewiesene Abweichungen behalten den Überschreibschutz.

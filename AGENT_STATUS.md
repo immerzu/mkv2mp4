@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.58.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.59.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -941,6 +941,20 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   „Prüfung unvollständig“; `kaputt.mkv` weiterhin Prüfwarnung, Überschreibschutz unverändert;
   fehlerfreie MKV ohne Warnung; 12er-Stapel 12×1.
 - Stand: Version 3.58.0.0, `1Ausgabe\mkv2mp4_v3.58.exe`; Commit und Push auf `main`; kein Release.
+
+### v3.59 - FIX-045: Zieldatei unabhängig prüfen
+
+- **Befund:** Bei unvollständiger Quellpaketzählung kehrte `PruefePakete` vorzeitig zurück; die
+  Zieldatei wurde nicht geprüft.
+- **Änderung:** Quellzählung darf scheitern, die Zielzählung läuft trotzdem vollständig. Vergleich
+  nur bei zwei vollständigen Zählungen. Zielprüfung fehlgeschlagen → bestehender Integritätsschutz
+  (blockiert Ersetzen). Unvollständige Quelle + vollständiges Ziel → Warnhinweis, MP4 wird
+  bereitgestellt; INFO `Zieldatei vollstaendig gezaehlt (N Pakete) - Quellvergleich nicht moeglich`.
+  Benutzerabbruch bleibt ein Abbruch (kein Prüfhinweis).
+- **Nachweis:** Gemeldete Datei: Zielzählung 422.407 Pakete, `Fertig: 1`, `Fehler: 0` mit
+  Prüfwarnung; Testbuild `AUDIT_ZIELFEHLER`: Fehler, vorhandene MP4 SHA-256-unverändert;
+  fehlerfreie MKV ohne Warnung; `kaputt.mkv`-Schutz unverändert; 12er-Stapel 12×1.
+- Stand: Version 3.59.0.0, `1Ausgabe\mkv2mp4_v3.59.exe`; Commit und Push auf `main`; kein Release.
 
 ### AUDIT-001 (2026-12-02)
 
