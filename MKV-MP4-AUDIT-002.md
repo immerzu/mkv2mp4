@@ -283,3 +283,6 @@ während des Abbruchs sind gesperrt.
 **FIX-042 (v3.56):** Beschädigte TS-Quellen mit später erkannten AAC-Parametern und schadhaften
 Paketen: `StarteFfmpeg` analysiert länger (`-analyzeduration 30M -probesize 20M`) und verwirft
 schadhafte Pakete (`-fflags +discardcorrupt`); weiterhin `-c copy`.
+
+**FIX-043 (v3.57):** Die Dauerprüfung wertet nur eine kürzere Zieldauer als Verlust; eine längere
+Zieldauer (Zeitstempelsprünge der Quelle) wird als INFO protokolliert. Paketprüfung bleibt.

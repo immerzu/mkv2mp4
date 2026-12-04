@@ -61,7 +61,8 @@ In `StarteFfmpeg` (Eingabeoptionen vor `-i`):
 ## Grenzen
 
 - Die Quelle wird nicht repariert: beschädigte Pakete entfallen, die Zeitstempelsprünge bleiben.
-  Die dadurch abweichende Dauer wird als Prüfwarnung ausgewiesen.
+  Die dadurch abweichende Dauer wird als Prüfwarnung ausgewiesen. Ab v3.57 (FIX-043) gilt eine
+  längere Zieldauer nicht mehr als Abweichung.
 - Ein Neukodieren (und damit eine geglättete Zeitachse) ist per Projektregel ausgeschlossen.
 - Geprüft mit dieser einen Datei; andere beschädigte Quellen können anders reagieren.
 

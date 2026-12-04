@@ -4039,9 +4039,16 @@ $BTNSTYLE$
                     if (d > erwartet) erwartet = d;
                 }
             }
+            // Nur eine kuerzere Zieldauer deutet auf Verlust. Eine laengere entsteht bei Quellen
+            // mit Zeitstempelspruengen (z. B. TS mit .mkv-Endung): Der Remux ist vollstaendig,
+            // die Quellangabe zu klein. Die Paketzaehlung unten bleibt der zweite Nachweis.
             if (dauerBekannt)
             {
-                if (Math.Abs(erwartet - zielContainer) > 1.0) return Texte.DauerWeicht(erwartet, zielContainer);
+                if (zielContainer < erwartet - 1.0) return Texte.DauerWeicht(erwartet, zielContainer);
+                if (zielContainer > erwartet + 1.0)
+                    Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
+                        + ": Zieldauer ueber Quellangabe (" + erwartet + " -> " + zielContainer
+                        + ") - kein Verlust.");
             }
             else
             {
@@ -4050,7 +4057,11 @@ $BTNSTYLE$
                 if (!verworfeneSpuren)
                 {
                     if (quellContainer <= 0) return Texte.QuellePruefung;
-                    if (Math.Abs(quellContainer - zielContainer) > 0.5) return Texte.DauerWeicht(quellContainer, zielContainer);
+                    if (zielContainer < quellContainer - 0.5) return Texte.DauerWeicht(quellContainer, zielContainer);
+                    if (zielContainer > quellContainer + 0.5)
+                        Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
+                            + ": Zieldauer ueber Quellangabe (" + quellContainer + " -> " + zielContainer
+                            + ") - kein Verlust.");
                 }
             }
 

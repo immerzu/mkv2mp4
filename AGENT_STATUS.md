@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.56.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.57.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -915,6 +915,18 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Prüfwarnung `Dauer weicht ab: 6096 ↔ 6446,666333` (Zeitstempelsprünge der Quelle). Regression
   `fix036a` unverändert grün.
 - Stand: Version 3.56.0.0, `1Ausgabe\mkv2mp4_v3.56.exe`; Commit und Push auf `main`; kein Release.
+
+### v3.57 - FIX-043: Dauerprüfung einseitig
+
+- **Symptom:** Beim Überschreiben einer vorhandenen MP4 wurde die (vollständige) Ausgabe wegen
+  `Dauer weicht ab: 6096 ↔ 6446,666333` als Fehler verworfen.
+- **Ursache:** `PruefePakete` verglich die Dauer symmetrisch; die TS-Quelle gibt 6096 s an,
+  ihre Zeitachse ist wegen Zeitstempelsprüngen 6446,67 s lang.
+- **Änderung:** Nur eine kürzere Zieldauer bleibt eine Abweichung; eine längere wird als INFO
+  protokolliert (`Zieldauer ueber Quellangabe … - kein Verlust`). Paketprüfung unverändert.
+- **Nachweis:** Gemeldete Datei mit vorhandener MP4 + Überschreiben: `Fertig: 1`, `Fehler: 0`;
+  `kaputt.mkv` weiterhin Prüfwarnung; Überschreibschutz bei echter Abkürzung unverändert.
+- Stand: Version 3.57.0.0, `1Ausgabe\mkv2mp4_v3.57.exe`; Commit und Push auf `main`; kein Release.
 
 ### AUDIT-001 (2026-12-02)
 
