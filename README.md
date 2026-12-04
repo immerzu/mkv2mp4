@@ -100,6 +100,11 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
 - Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
   "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
   are dropped as well and reported as "Done (1st video)".
+- **Forced subtitles** are detected (`disposition:forced`, independent of default) and shown as
+  "Untertitel 1 (forced)" in the list. Text-based forced tracks (SRT/ASS) are converted to mov_text
+  and stored with the `forced` flag in the MP4, so the player shows them automatically. Image-based
+  forced subtitles (PGS/VobSub) cannot be stored in MP4: before the run the user decides whether to
+  convert without them, skip the file, or cancel.
 - Pause stops feeding new files; running files finish first.
 - Cancel terminates running processes and deletes partially written outputs. The run is then fully
   reset: all files are back in the list (status "Ready"/"Present"), every progress bar and counter is
@@ -257,8 +262,14 @@ not versioned; the EXE is attached as a release asset.
   AAC-Audiodaten – MP4-Erstellung fehlgeschlagen.".
 - Untertitelspuren werden nur übernommen, wenn MP4 sie direkt aufnehmen kann (mov_text). Andere
   Untertitel (z. B. SRT/ASS/PGS) bleiben außen vor; die Datei wird trotzdem umgepackt und als
-  „Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen sich solche Untertitel **einzeln** als
+  "Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen sich solche Untertitel **einzeln** als
   eigene Datei neben der MKV speichern (SRT/ASS/SUP, verlustfrei, ohne OCR).
+- **Erzwungene Untertitel (Forced)** werden erkannt (`disposition:forced`, unabhängig von
+  Default) und in der Liste als „Untertitel 1 (forced)" gekennzeichnet. Textbasierte Forced-Spuren
+  (SRT/ASS) werden gezielt nach mov_text konvertiert und mit dem `forced`-Flag in der MP4
+  gespeichert, sodass der Player sie automatisch einblendet. Bildbasierte Forced-Untertitel
+  (PGS/VobSub) kann MP4 technisch nicht aufnehmen: Vor dem Lauf entscheidet der Benutzer, ob die
+  Datei ohne diese Untertitel umgewandelt, übersprungen oder der Lauf abgebrochen wird.
 - Weitere Videospuren werden übernommen, wenn sie kompatibel und ausgewählt sind; nicht
   ausgewählte werden als „Fertig (1. Video)" gemeldet.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
@@ -371,6 +382,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   сохраняются. Без перекодирования.
 - Выбор дорожек: при несовместимых дорожках перед преобразованием появляется диалог;
   совместимые дорожки отмечены, несовместимые красные. Перед продолжением явно указывается,
+- **Принудительные субтитры (forced)** распознаются (`disposition:forced`, независимо от default)
+  и помечаются в списке как «Untertitel 1 (forced)». Текстовые forced-дорожки (SRT/ASS)
+  конвертируются в mov_text и сохраняются в MP4 с флагом `forced`, поэтому плеер показывает их
+  автоматически. Растровые forced-субтитры (PGS/VobSub) MP4 технически не поддерживает: перед
+  запуском пользователь решает — преобразовать без них, пропустить файл или отменить.
   что будет потеряно.
 - Субтитры, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием; файл
   всё равно перепаковывается и помечается «Готово (без субтитров)». В диалоге дорожек такие

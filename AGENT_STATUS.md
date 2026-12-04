@@ -741,6 +741,22 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.46.0.0, `1Ausgabe\mkv2mp4_v3.46.exe`; lokaler Commit, gepusht.
 
+### v3.47 — Forced Subtitles (FEATURE-033)
+
+- **Erkennung:** ffprobe um `stream_disposition=forced`; `Spur.Forced`, `Spur.Konvertieren`;
+  Bezeichnung „Untertitel 1 (forced)"; Default und Forced getrennt.
+- **Übernahme:** Forced-Text (subrip/ass/ssa/webvtt) wird gezielt per `-c:s:<idx> mov_text`
+  (nach `-c copy`) konvertiert und mit `-disposition:s:N forced` bzw. `default+forced` in die MP4
+  geschrieben. Bildbasierte Forced (PGS/VobSub) bleiben inkompatibel; `Job.ForcedBild` löst vor dem
+  Lauf einen Dialog aus (Ja = ohne umwandeln, Nein = überspringen, Abbrechen = kein Lauf).
+- **Nachweise:** forced1 → mov_text, forced=1, deu, Text/Zeiten erhalten; mixed → nur die
+  Forced-Spur übernommen, normal bleibt Hinweis; multi → 2 × mov_text, beide forced=1, deu/eng;
+  ohne → keine Untertitel; bildbasiert (Testhaken): Dialog, Nein → keine MP4, Ja → MP4.
+- **Einschränkungen:** PGS nicht erzeugbar (Praxis über Testhaken, nicht im Release); Kodi nicht
+  praktisch geprüft; MP4-Muxer setzt die erste Untertitelspur auf default=1 (ffmpeg-Verhalten).
+- Audit: 0 Klone.
+- Stand: Version 3.47.0.0, `1Ausgabe\mkv2mp4_v3.47.exe`; lokaler Commit, gepusht.
+
 ### AUDIT-001 (2026-12-02)
 
 - Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,

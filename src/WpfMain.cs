@@ -37,6 +37,10 @@ namespace Mkv2Mp4
         public string SpracheCode { get; set; }  // tag:language (deu, eng ...)
         public string Titel { get; set; }
         public bool Standard { get; set; }
+        // Erzwungene Untertitel (disposition:forced) - unabhaengig von Standard/default.
+        public bool Forced { get; set; }
+        // Textuntertitel, der fuer MP4 nach mov_text konvertiert werden muss (nur forced).
+        public bool Konvertieren { get; set; }
         public bool Kompatibel { get; set; }
         public bool Ignorierbar { get; set; }   // technischer Zusatzstrom (z. B. timed_id3), blockiert nicht
         public string Grund { get; set; }        // bei inkompatibel: konkreter Grund
@@ -395,6 +399,22 @@ namespace Mkv2Mp4
         public static string PruefungGeaendert { get { return W("Datei waehrend der Pruefung geaendert - Ergebnis verworfen.", "file changed during the check - result discarded."); } }
         public static string PruefungAbgebrochen { get { return W("Pruefung abgebrochen.", "check cancelled."); } }
         public static string PruefungNichtPruefbar { get { return W("mit diesem Verfahren nicht pruefbar (Codec-Parameter beim Sprung nicht verfuegbar).", "not checkable with this method (codec parameters unavailable at seek)."); } }
+        // Forced-Untertitel (FEATURE-033)
+        public static string ForcedBildFrage(int n)
+        {
+            return De
+                ? n + " Datei(en) enthalten erzwungene Untertitel, die nur als Bild vorliegen (z. B. PGS/VobSub). "
+                  + "MP4 kann diese technisch nicht aufnehmen.\n\n"
+                  + "Ja: ohne diese Forced-Untertitel umwandeln\n"
+                  + "Nein: diese Datei(en) ueberspringen\n"
+                  + "Abbrechen: keinen Lauf starten"
+                : n + " file(s) contain forced subtitles that are image-based only (e.g. PGS/VobSub). "
+                  + "MP4 cannot hold them.\n\n"
+                  + "Yes: convert without these forced subtitles\n"
+                  + "No: skip these file(s)\n"
+                  + "Cancel: do not start";
+        }
+        public static string ForcedBildHinweis { get { return W("Erzwungene, bildbasierte Untertitel sind nicht in der MP4 enthalten (technisch nicht moeglich).", "Forced image-based subtitles are not included in the MP4 (not technically possible)."); } }
         public static string AudioBefund(double position, string spur, string grund)
         {
             string pos = position.ToString("0", CultureInfo.InvariantCulture) + " s";
@@ -484,6 +504,9 @@ namespace Mkv2Mp4
         public bool Ueberschreiben { get; set; }
         public long ZielAltGroesse { get; set; }
         public DateTime ZielAltMtime { get; set; }
+        // True, wenn die Datei erzwungene, bildbasierte Untertitel enthaelt, die MP4 nicht
+        // aufnehmen kann (Entscheidung des Benutzers noetig).
+        public bool ForcedBild { get; set; }
         public long Groesse { get; set; }
         public double Dauer { get; set; }
         public int Slot { get; set; }
@@ -1218,6 +1241,7 @@ $BTNSTYLE$
 
 
 
+
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
                 if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
@@ -1408,6 +1432,11 @@ $BTNSTYLE$
             {
                 j.Spuren = spuren;
                 j.Kapitel = kapitel;
+                // Erzwungene, bildbasierte Untertitel kann MP4 nicht aufnehmen - der Benutzer
+                // entscheidet vor dem Lauf.
+                j.ForcedBild = false;
+                foreach (Spur s in spuren)
+                    if (s.Typ == "subtitle" && s.Forced && !s.Kompatibel) j.ForcedBild = true;
                 bool alleKompatibel = true;
                 foreach (Spur s in spuren)
                 {
@@ -2159,6 +2188,26 @@ $BTNSTYLE$
             }
 
             _warteschlange.Clear();
+            // Erzwungene, bildbasierte Untertitel: MP4 kann sie nicht aufnehmen - der Benutzer
+            // entscheidet, ob diese Dateien ohne sie umgewandelt oder uebersprungen werden.
+            List<Job> forcedBild = new List<Job>();
+            foreach (Job j in _jobs)
+                if (j.ForcedBild && j.Status != JobStatus.Fertig) forcedBild.Add(j);
+            bool ohneForcedBild = false;
+            if (forcedBild.Count > 0)
+            {
+                MeldungDialog frage = new MeldungDialog(Texte.Titel, Texte.ForcedBildFrage(forcedBild.Count), 1);
+                frage.Owner = this;
+                frage.ShowDialog();
+                if (frage.Abgebrochen)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Info, "Forced-Untertitel-Frage abgebrochen, kein Lauf gestartet.");
+                    return;
+                }
+                ohneForcedBild = frage.Bestaetigt;
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Forced-Untertitel (bildbasiert): "
+                    + forcedBild.Count + " Datei(en) - " + (ohneForcedBild ? "ohne diese umwandeln" : "uebersprungen"));
+            }
             if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
             // Dateien ohne Entscheidung nur als "Auswahl" markieren; kompatible laufen unabhaengig weiter.
             int offen = 0;
@@ -2197,10 +2246,21 @@ $BTNSTYLE$
                     // Zwischenzeitlich entstandene Zieldateien bleiben erhalten und werden beim
                     // Bereitstellen atomar ersetzt - hier wird nichts geloescht.
                 }
+                // Bildbasierte Forced-Untertitel: ohne ausdrueckliche Freigabe nicht umwandeln.
+                if (j.ForcedBild)
+                {
+                    if (!ohneForcedBild)
+                    {
+                        Protokoll.Schreibe(ProtokollStufe.Warnung,
+                            "Uebersprungen (Forced-Untertitel nicht in MP4 moeglich): " + j.Name);
+                        continue;
+                    }
+                    j.Hinweis = Texte.ForcedBildHinweis;
+                }
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
                 j.Fehler = null;
-                j.Hinweis = null;
+                if (!j.ForcedBild) j.Hinweis = null;
                 j.Untertitel = 0;
                 j.WeitereVideo = 0;
                 foreach (Spur s in j.Spuren)
@@ -3051,7 +3111,7 @@ $BTNSTYLE$
                 + " -i " + Helfer.Q(j.Quelle)
                 + Mapping(j)
                 + Dispositionen(j)
-                + " -c copy -map_metadata 0 -map_chapters 0 -f mp4" + movflags + " -y " + Helfer.Q(j.Temp);
+                + " -c copy -map_metadata 0 -map_chapters 0" + Konvertierungen(j) + movflags + " -f mp4 -y " + Helfer.Q(j.Temp);
 
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
@@ -3138,7 +3198,7 @@ $BTNSTYLE$
 
         // MP4-Kompatibilitaet einer Spur (nur Stream Copy, keine Neukodierung).
         // ignorierbar: technischer Zusatzstrom ohne Wiedergabeinhalt, blockiert die Konvertierung nicht.
-        private static bool IstKompatibel(string typ, string codec, bool attachedPic, out string grund, out bool ignorierbar)
+        private static bool IstKompatibel(string typ, string codec, bool attachedPic, bool forced, out string grund, out bool ignorierbar)
         {
             grund = null;
             ignorierbar = false;
@@ -3165,6 +3225,14 @@ $BTNSTYLE$
             {
                 string[] ok = new string[] { "mov_text", "tx3g" };
                 if (Array.IndexOf(ok, codec) >= 0) return true;
+                // Erzwungene Textuntertitel werden nach mov_text konvertiert (Inhalt und Zeiten
+                // bleiben erhalten); alle anderen Untertitel bleiben ein Hinweis.
+                string[] text = new string[] { "subrip", "srt", "ass", "ssa", "webvtt", "mov_text" };
+                if (forced && Array.IndexOf(text, codec) >= 0)
+                {
+                    grund = "Erzwungener Textuntertitel ('" + codec + "') wird nach mov_text konvertiert";
+                    return true;
+                }
                 grund = "Untertitel-Codec '" + codec + "' passt nicht in MP4 (nur mov_text/tx3g)";
                 return false;
             }
@@ -3185,7 +3253,7 @@ $BTNSTYLE$
             fehler = null;
             kapitel = 0;
             string stdout, stderr;
-            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
+            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic,forced -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
             {
                 string grund = ErsteZeile(stderr);
                 fehler = string.IsNullOrEmpty(grund) ? Texte.ProbeFehlt : Texte.FfprobeFehler(Path.GetFileName(datei), grund);
@@ -3211,6 +3279,7 @@ $BTNSTYLE$
 
                 bool attached = Feld(felder, "disposition:attached_pic") == "1";
                 bool standard = Feld(felder, "disposition:default") == "1";
+                bool forced = Feld(felder, "disposition:forced") == "1";
                 string grund;
                 Spur s = new Spur();
                 s.Typ = typ;
@@ -3220,12 +3289,17 @@ $BTNSTYLE$
                 s.Sprache = SpracheName(s.SpracheCode);
                 s.Titel = Feld(felder, "tag:title");
                 s.Standard = standard;
+                s.Forced = forced;
                 bool ignorierbar;
-                s.Kompatibel = IstKompatibel(typ, codec, attached, out grund, out ignorierbar);
+                s.Kompatibel = IstKompatibel(typ, codec, attached, forced, out grund, out ignorierbar);
+                s.Konvertieren = typ == "subtitle" && forced && s.Kompatibel
+                    && !string.Equals(codec, "mov_text", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(codec, "tx3g", StringComparison.OrdinalIgnoreCase);
                 s.Ignorierbar = ignorierbar;
                 s.Grund = grund;
                 s.Ausgewaehlt = s.Kompatibel;
                 s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
+                if (forced && typ == "subtitle") s.Bezeichnung += " (forced)";
                 s.Details = Details(typ, felder);
                 spuren.Add(s);
             }
@@ -3319,6 +3393,22 @@ $BTNSTYLE$
             return typ;
         }
 
+        // Erzwungene Textuntertitel: gezielte Konvertierung nach mov_text (nur die betroffenen
+        // Ausgabespuren; Video und Ton bleiben unangetastet).
+        private static string Konvertierungen(Job j)
+        {
+            StringBuilder b = new StringBuilder();
+            int index = 0;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt) continue;
+                if (s.Typ != "subtitle") continue;
+                if (s.Konvertieren) b.Append(" -c:s:" + index + " mov_text");
+                index++;
+            }
+            return b.ToString();
+        }
+
         // Standardspur-Kennzeichnung der Quelle auf die Ausgabespuren uebertragen.
         private static string Dispositionen(Job j)
         {
@@ -3330,7 +3420,12 @@ $BTNSTYLE$
                 int i;
                 nr.TryGetValue(s.Typ, out i);
                 nr[s.Typ] = i + 1;
-                b.Append(" -disposition:" + TypKurz(s.Typ) + ":" + i + " " + (s.Standard ? "default" : "0"));
+                string disp;
+                if (s.Standard && s.Forced) disp = "default+forced";
+                else if (s.Forced) disp = "forced";
+                else if (s.Standard) disp = "default";
+                else disp = "0";
+                b.Append(" -disposition:" + TypKurz(s.Typ) + ":" + i + " " + disp);
             }
             return b.ToString();
         }
