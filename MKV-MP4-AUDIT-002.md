@@ -273,3 +273,6 @@ ohne erneute Freigabe unverändert.
 serialisiert; Prozessstart bleibt unter `_prozessLock`, die Bereitstellung läuft unter `_laufLock`.
 Die Überschreibfreigabe ist über `UeberschreibLauf` an den Lauf gebunden und wird bei jedem neuen
 Lauf (auch Spurauswahl-Direktstart) zurückgesetzt.
+**FIX-040 (v3.54):** Ein `LaufKontext` bündelt Prozesse, Abbruchflag und Tasks; alle FFmpeg-/
+FFprobe-Starts laufen über den Kontext. Abbruch wartet asynchron auf das Task-Ende, Neustart und
+Programmende erst nach der Bereinigung. Die Überschreibfreigabe (FIX-039) bleibt unverändert.

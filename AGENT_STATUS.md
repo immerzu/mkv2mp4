@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.53.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.54.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -878,6 +878,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   0 verwaiste Prozesse; Freigabeübernahme über die Spurauswahl verhindert (`gross.mp4` SHA-identisch);
   reguläres Überschreiben und Überschreibschutz weiterhin funktionsfähig.
 - Stand: Version 3.53.0.0, `1Ausgabe\mkv2mp4_v3.53.exe`; Commit und Push auf `main`.
+
+### v3.54 — FIX-040: Hintergrundtasks vollständig absichern
+
+- **LaufKontext:** Jeder Lauf bündelt Prozesse, Abbruchflag und Tasks. `Starten`/Direktstart
+  erzeugen ihn; `Arbeite` meldet sich an/ab. Alle FFmpeg-/FFprobe-Starts (`Helfer.Run`, `Probe`,
+  `DauerErmitteln`, `SpurDauer`, `StarteFfmpeg`, `ExtrahiereUntertitel`, `ZaehlePakete`) laufen über
+  `kontext.Starten`; nach Abbruch startet kein Prozess mehr.
+- **Bereinigung:** `Abbrechen` wartet asynchron auf das Task-Ende; `AbbruchAbschliessen` setzt die
+  UI erst danach zurück und gibt den Neustart frei. `OnClosing` schließt erst nach der Bereinigung.
+- **Nachweise:** Abbruch während Dauerermittlung, Prüfung und unmittelbar vor ffprobe (Testhaken),
+  jeweils mit Neustart; Programmende während Remux, Prüfung und hängender Untertitelextraktion;
+  0 verbliebene Prozesse/Temp; Überschreibfreigabe unverändert.
+- Stand: Version 3.54.0.0, `1Ausgabe\mkv2mp4_v3.54.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

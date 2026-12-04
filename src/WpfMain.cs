@@ -792,21 +792,28 @@ namespace Mkv2Mp4
         public static readonly List<Process> Prozesse = new List<Process>();
         public static readonly object ProzessLock = new object();
 
-        public static int Run(string exe, string args, out string stdout, out string stderr)
+        public static int Run(string exe, string args, out string stdout, out string stderr, LaufKontext kontext = null)
         {
-            return Run(exe, args, 60000, out stdout, out stderr);
+            return Run(exe, args, 60000, out stdout, out stderr, kontext);
         }
 
-        // Wie Run, aber mit eigenem Zeitlimit (haengende Werkzeuge werden beendet).
-        public static int Run(string exe, string args, int timeoutMs, out string stdout, out string stderr)
+        // Wie Run, aber mit eigenem Zeitlimit (haengende Werkzeuge werden beendet). Mit Kontext
+        // wird der Prozess nur im gueltigen Lauf gestartet und dort registriert.
+        public static int Run(string exe, string args, int timeoutMs, out string stdout, out string stderr, LaufKontext kontext = null)
         {
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            Process p = Process.Start(psi);
-            lock (ProzessLock) { Prozesse.Add(p); }
+            Process p = kontext != null ? kontext.Starten(psi) : Process.Start(psi);
+            if (p == null)
+            {
+                stdout = "";
+                stderr = "Abgebrochen - kein Prozess gestartet.";
+                return -1;
+            }
+            if (kontext == null) lock (ProzessLock) { Prozesse.Add(p); }
             try
             {
                 Task<string> o = p.StandardOutput.ReadToEndAsync();
@@ -825,7 +832,8 @@ namespace Mkv2Mp4
             }
             finally
             {
-                lock (ProzessLock) { Prozesse.Remove(p); }
+                if (kontext != null) kontext.ProzessEntfernen(p);
+                else lock (ProzessLock) { Prozesse.Remove(p); }
                 p.Dispose();
             }
         }
@@ -877,6 +885,75 @@ namespace Mkv2Mp4
             catch { }
             return null;
         }
+    }
+
+    // Ein Verarbeitungslauf: alle Prozesse und Tasks werden hier gebuendelt. Abbrechen und
+    // Programmende warten auf die abgeschlossene Prozess- und Temp-Bereinigung.
+    internal sealed class LaufKontext
+    {
+        private readonly object _lock = new object();
+        private readonly List<Process> _prozesse = new List<Process>();
+        private readonly ManualResetEventSlim _leer = new ManualResetEventSlim(true);
+        private bool _abgebrochen;
+        private int _offeneTasks;
+
+        public int Id { get; private set; }
+
+        public LaufKontext(int id) { Id = id; }
+
+        public bool IstAbgebrochen { get { lock (_lock) return _abgebrochen; } }
+        public bool IstAktiv { get { lock (_lock) return !_abgebrochen; } }
+        public bool IstBeendet { get { lock (_lock) return _offeneTasks == 0; } }
+
+        // Startet einen Prozess nur, wenn der Lauf noch nicht abgebrochen ist, und registriert
+        // ihn im selben kritischen Abschnitt. null = Abbruch, kein Prozess gestartet.
+        public Process Starten(ProcessStartInfo psi)
+        {
+            lock (_lock)
+            {
+                if (_abgebrochen) return null;
+                Process p = Process.Start(psi);
+                _prozesse.Add(p);
+                return p;
+            }
+        }
+
+        public void ProzessEntfernen(Process p)
+        {
+            if (p == null) return;
+            lock (_lock) { _prozesse.Remove(p); }
+        }
+
+        public void Abbrechen()
+        {
+            List<Process> kopie;
+            lock (_lock)
+            {
+                if (_abgebrochen) return;
+                _abgebrochen = true;
+                kopie = new List<Process>(_prozesse);
+            }
+            foreach (Process p in kopie)
+            {
+                try { MainWindow.ProzessBaumBeenden(p); } catch { }
+            }
+        }
+
+        public void TaskAnmelden()
+        {
+            lock (_lock) { _offeneTasks++; _leer.Reset(); }
+        }
+
+        public void TaskAbmelden()
+        {
+            lock (_lock)
+            {
+                if (_offeneTasks > 0) _offeneTasks--;
+                if (_offeneTasks == 0) _leer.Set();
+            }
+        }
+
+        public bool WartenAufEnde(int ms) { return _leer.Wait(ms); }
     }
 
     internal sealed class MainWindow : Window
@@ -1074,6 +1151,10 @@ $BTNSTYLE$
         private volatile int _laufId;
         // Schuetzt Laufwechsel und die daran gebundenen Aenderungen gemeinsamer Job-Daten.
         private readonly object _laufLock = new object();
+        // Aktueller Verarbeitungslauf (Prozesse + Tasks); null zwischen den Laeufen.
+        private LaufKontext _laufKontext;
+        // Programmende erst nach abgeschlossener Abbruchbereinigung.
+        private bool _schliessenNachAbbruch;
         private readonly object _prozessLock = new object();
 
         private TextBox _txtQuelle, _txtZiel;
@@ -2359,6 +2440,7 @@ $BTNSTYLE$
                 _laufId++;
                 _abbrechen = false;
                 _pausiert = false;
+                _laufKontext = new LaufKontext(_laufId);
             }
             _laufStart = DateTime.Now;
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
@@ -2398,6 +2480,8 @@ $BTNSTYLE$
         private void StarteNaechsten()
         {
             if (_abbrechen || _pausiert) return;
+            LaufKontext kontext = _laufKontext;
+            if (kontext == null || !kontext.IstAktiv) return;
             // Waehrend einer offenen Forced-Abfrage keine zweite modale Abfrage oeffnen.
             if (_forcedFrageOffen) return;
 
@@ -2437,15 +2521,17 @@ $BTNSTYLE$
             StatistikAktualisieren();
 
             Job aktuell = job;
-            int lauf = _laufId;   // Lauf bereits bei der Uebergabe binden
-            Task.Run(delegate { Arbeite(aktuell, lauf); });
+            Task.Run(delegate { Arbeite(aktuell, kontext); });
         }
 
         // Gilt der Task noch zum aktuellen Lauf? Pruefung und Umschaltung sind ueber
         // _laufLock serialisiert.
-        private bool LaufAktuell(int lauf)
+        private bool LaufAktuell(LaufKontext kontext)
         {
-            lock (_laufLock) { return !_abbrechen && lauf == _laufId; }
+            lock (_laufLock)
+            {
+                return kontext != null && kontext == _laufKontext && !kontext.IstAbgebrochen;
+            }
         }
 
         // Ueberschreibfreigabe gilt nur fuer den Lauf, in dem sie erteilt wurde.
@@ -2454,18 +2540,25 @@ $BTNSTYLE$
             return j != null && j.Ueberschreiben && j.UeberschreibLauf == lauf;
         }
 
-        private void Arbeite(Job j, int lauf)
+        private void Arbeite(Job j, LaufKontext kontext)
         {
+            int lauf = kontext.Id;
             // Veralteter Task: keine Analyse, keine Aenderung gemeinsamer Job-Daten,
             // kein Prozessstart. Die Pruefung steht vor der ersten Analyse.
-            if (!LaufAktuell(lauf)) return;
+            if (!LaufAktuell(kontext)) return;
+#if AUDIT_DELAY_PRE
+            // Nur Testbuild: Fenster unmittelbar vor dem ersten ffprobe-Start. Der Prozessstart
+            // selbst muss den Abbruch abfangen (kein erneuter Lauf-Check hier).
+            System.Threading.Thread.Sleep(3000);
+#endif
+            kontext.TaskAnmelden();
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
             string temp = null;
             try
             {
                 double dauer;
-                if (!SpurDauer(j.Quelle, "video", 0, out dauer) && !DauerErmitteln(j.Quelle, out dauer)) dauer = 0;
+                if (!SpurDauer(j.Quelle, "video", 0, kontext, out dauer) && !DauerErmitteln(j.Quelle, kontext, out dauer)) dauer = 0;
 #if AUDIT_DELAY
                 // Nur Testbuild: Fenster nach der Dauerermittlung, vor der Uebernahme der
                 // Ergebnisse, um Abbruch/Neustart gezielt zu provozieren.
@@ -2474,7 +2567,7 @@ $BTNSTYLE$
                 // Ergebnis der Analyse nur im noch gueltigen Lauf in die Job-Daten uebernehmen.
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId) return;
+                    if (!LaufAktuell(kontext)) return;
                     j.Dauer = dauer;
                 }
 
@@ -2488,7 +2581,7 @@ $BTNSTYLE$
                 temp = j.Ziel + "." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId) { TempLoeschen(temp); return; }
+                    if (!LaufAktuell(kontext)) { TempLoeschen(temp); return; }
                     j.Temp = temp;
                     // Warnungen gelten nur fuer den aktuellen Vorgang.
                     j.PruefWarnung = null;
@@ -2498,11 +2591,11 @@ $BTNSTYLE$
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
 
                 string stderr;
-                int code = StarteFfmpeg(j, temp, lauf, out stderr);
+                int code = StarteFfmpeg(j, temp, kontext, out stderr);
                 remuxMs = uhr.ElapsedMilliseconds;
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId)
+                    if (!LaufAktuell(kontext))
                     {
                         TempLoeschen(temp);
                         if (_abbrechen)
@@ -2517,7 +2610,7 @@ $BTNSTYLE$
                 // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId) return;
+                    if (!LaufAktuell(kontext)) return;
                     j.Prozent = Math.Max(j.Prozent, 50);
                     j.Unbestimmt = true;
                     j.Status = JobStatus.Pruefung;
@@ -2530,7 +2623,7 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Umwandlung fertig: " + j.Name + " (" + Sekunden(remuxMs) + ")");
 
                 long pruefStart = uhr.ElapsedMilliseconds;
-                string pruef = PruefePakete(j, lauf, temp);
+                string pruef = PruefePakete(j, kontext, temp);
                 pruefMs = uhr.ElapsedMilliseconds - pruefStart;
                 // Die Integritaetspruefung blockiert nicht: Der Remux ist der Massstab.
                 // Abweichungen werden als Warnung protokolliert und bleiben als Hinweis sichtbar.
@@ -2538,7 +2631,7 @@ $BTNSTYLE$
                 {
                     lock (_laufLock)
                     {
-                        if (_abbrechen || lauf != _laufId) return;
+                        if (!LaufAktuell(kontext)) return;
                         j.PruefWarnung = pruef;
                     }
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "Pruefung: " + j.Name + ": " + pruef
@@ -2557,7 +2650,7 @@ $BTNSTYLE$
                 string ersatzFehler;
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId)
+                    if (!LaufAktuell(kontext))
                     {
                         TempLoeschen(temp);
                         return;
@@ -2570,16 +2663,16 @@ $BTNSTYLE$
                 // 100 % und Fertig im selben Schritt: keine Wartezeit dazwischen.
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId) return;
+                    if (!LaufAktuell(kontext)) return;
                     j.Unbestimmt = false;
                     j.Prozent = 100;
                     j.Status = JobStatus.Fertig;
                 }
                 UebernehmeZeitstempel(j);
-                UntertitelExtrahieren(j, lauf);
+                UntertitelExtrahieren(j, kontext);
                 lock (_laufLock)
                 {
-                    if (_abbrechen || lauf != _laufId) return;
+                    if (!LaufAktuell(kontext)) return;
                     j.Hinweis = HinweisAuswahl(j);
                 }
                 Protokoll.Schreibe(ProtokollStufe.Erfolg, "Fertig: " + j.Name
@@ -2598,7 +2691,7 @@ $BTNSTYLE$
                 bool aktuell;
                 lock (_laufLock)
                 {
-                    aktuell = lauf == _laufId && !_abbrechen;
+                    aktuell = LaufAktuell(kontext);
                     if (aktuell)
                     {
                         j.Status = JobStatus.Fehler;
@@ -2630,12 +2723,13 @@ $BTNSTYLE$
             }
             finally
             {
+                kontext.TaskAbmelden();
                 // Eigene temporaere Ausgabe auch bei Ausnahmen oder inzwischen geaenderter
                 // Lauf-ID entfernen; der Pfad gehoert ausschliesslich diesem Task.
                 TempLoeschen(temp);
                 Dispatcher.Invoke(new Action(delegate
                 {
-                    if (lauf != _laufId) return;
+                    if (!LaufAktuell(kontext)) return;
                     if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
                     j.Slot = 0;
                     j.StatusAuffrischen();
@@ -2692,7 +2786,7 @@ $BTNSTYLE$
 
         // Markierte Untertitelspuren verlustfrei neben die MKV schreiben; bestehende Dateien
         // werden nie ueberschrieben (nur fortlaufend nummeriert).
-        private void UntertitelExtrahieren(Job j, int lauf)
+        private void UntertitelExtrahieren(Job j, LaufKontext kontext)
         {
             if (j.Spuren == null) return;
             HashSet<string> belegt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2700,7 +2794,7 @@ $BTNSTYLE$
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Extrahieren) continue;
-                if (_abbrechen || lauf != _laufId) return;
+                if (!LaufAktuell(kontext)) return;
                 string format = UntertitelFormat(s.Codec);
                 if (format == null)
                 {
@@ -2716,13 +2810,13 @@ $BTNSTYLE$
                 string ziel = UntertitelZiel(basis, sprache, format, belegt);
                 string gespeichert;
                 string utGrund;
-                if (ExtrahiereUntertitel(j, s, format, basis, sprache, lauf, out gespeichert, out utGrund))
+                if (ExtrahiereUntertitel(j, s, format, basis, sprache, kontext, out gespeichert, out utGrund))
                 {
                     ok++;
                     Protokoll.Schreibe(ProtokollStufe.Erfolg, "Untertitel gespeichert: " + Path.GetFileName(gespeichert)
                         + " (" + s.Codec + ")");
                 }
-                else if (!_abbrechen && lauf == _laufId)
+                else if (LaufAktuell(kontext))
                 {
                     fehler++;
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "Untertitel fehlgeschlagen: " + j.Name + " "
@@ -2734,7 +2828,7 @@ $BTNSTYLE$
         }
 
         private bool ExtrahiereUntertitel(Job j, Spur s, string format, string basis, string sprache,
-            int lauf, out string gespeichert, out string grund)
+            LaufKontext kontext, out string gespeichert, out string grund)
         {
             gespeichert = null;
             grund = null;
@@ -2754,12 +2848,8 @@ $BTNSTYLE$
             System.Threading.Timer waechter = null;
             try
             {
-                lock (_prozessLock)
-                {
-                    if (_abbrechen || lauf != _laufId) return false;
-                    p = Process.Start(psi);
-                    _prozesse.Add(p);
-                }
+                p = kontext.Starten(psi);
+                if (p == null) return false;
                 Task<string> errTask = p.StandardError.ReadToEndAsync();
                 long letzteAktivitaet = DateTime.UtcNow.Ticks;
                 int haengt = 0;
@@ -2780,7 +2870,7 @@ $BTNSTYLE$
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
                     Interlocked.Exchange(ref letzteAktivitaet, DateTime.UtcNow.Ticks);
-                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
+                    if (kontext.IstAbgebrochen) { ProzessBaumBeenden(p); break; }
                 }
                 if (!p.WaitForExit(5000))
                 {
@@ -2805,7 +2895,7 @@ $BTNSTYLE$
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
                     return false;
                 }
-                if (_abbrechen || lauf != _laufId) return false;
+                if (kontext.IstAbgebrochen) return false;
                 if (p.ExitCode != 0 || !File.Exists(temp) || new FileInfo(temp).Length == 0)
                 {
                     string erste = ErsteZeile(err);
@@ -2992,12 +3082,12 @@ $BTNSTYLE$
         }
 
         // Meldet einen Dateifortschritt monoton (nie rueckwaerts) an die Oberflaeche.
-        private void MeldeFortschritt(Job j, int lauf, int prozent)
+        private void MeldeFortschritt(Job j, LaufKontext kontext, int prozent)
         {
             if (prozent <= j.Prozent) return;
             Dispatcher.Invoke(new Action(delegate
             {
-                if (lauf != _laufId || prozent <= j.Prozent) return;
+                if (kontext != _laufKontext || !kontext.IstAktiv || prozent <= j.Prozent) return;
                 j.Unbestimmt = false;
                 j.Prozent = prozent;
                 StatistikAktualisieren();
@@ -3194,7 +3284,7 @@ $BTNSTYLE$
             try { FileInfo fi = new FileInfo(j.Quelle); groesse = fi.Length; mtime = fi.LastWriteTimeUtc; } catch { }
 
             double dauer = j.Dauer;
-            if (dauer < 1.0) { try { if (!DauerErmitteln(j.Quelle, out dauer)) dauer = 0; } catch { dauer = 0; } }
+            if (dauer < 1.0) { try { if (!DauerErmitteln(j.Quelle, null, out dauer)) dauer = 0; } catch { dauer = 0; } }
 
             List<double> stellen = new List<double>();
             if (dauer >= 1.0)
@@ -3390,7 +3480,7 @@ $BTNSTYLE$
             foreach (string z in d.Zeilen) Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
         }
 
-        private int StarteFfmpeg(Job j, string temp, int lauf, out string stderr)
+        private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr)
         {
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
@@ -3405,19 +3495,13 @@ $BTNSTYLE$
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
 
-            // Prozessstart und Registrierung im selben kritischen Abschnitt wie Abbrechen:
-            // entweder ist der Prozess registriert und wird beim Abbruch beendet, oder er
-            // startet nach bereits erfolgtem Abbruch gar nicht.
-            Process p;
-            lock (_prozessLock)
+            // Prozessstart und Registrierung im Kontext: entweder ist der Prozess registriert
+            // und wird beim Abbruch beendet, oder er startet nach dem Abbruch gar nicht.
+            Process p = kontext.Starten(psi);
+            if (p == null)
             {
-                if (_abbrechen || lauf != _laufId)
-                {
-                    stderr = "Abgebrochen - kein Prozess gestartet.";
-                    return -2;
-                }
-                p = Process.Start(psi);
-                _prozesse.Add(p);
+                stderr = "Abgebrochen - kein Prozess gestartet.";
+                return -2;
             }
 
             // Groesse der Quelle als zweiter, unabhaengiger Fortschrittswert: am Ende des Remux
@@ -3452,7 +3536,7 @@ $BTNSTYLE$
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
                     Interlocked.Exchange(ref letzteAktivitaet, DateTime.UtcNow.Ticks);
-                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
+                    if (kontext.IstAbgebrochen) { ProzessBaumBeenden(p); break; }
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
                     double wert;
@@ -3475,7 +3559,7 @@ $BTNSTYLE$
                     else continue;
 
                     double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
-                    MeldeFortschritt(j, lauf, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
+                    MeldeFortschritt(j, kontext, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
                 }
                 // Prozessende und stderr-Auswertung auch bei blockierten Kanaelen begrenzen.
                 if (!p.WaitForExit(5000))
@@ -3507,7 +3591,7 @@ $BTNSTYLE$
             finally
             {
                 try { waechter.Dispose(); } catch { }
-                lock (_prozessLock) { _prozesse.Remove(p); }
+                kontext.ProzessEntfernen(p);
                 p.Dispose();
             }
         }
@@ -3516,12 +3600,24 @@ $BTNSTYLE$
         private bool Probe(string args, out string stdout)
         {
             string stderr;
-            return Probe(args, out stdout, out stderr);
+            return Probe(args, null, out stdout, out stderr);
         }
 
         private bool Probe(string args, out string stdout, out string stderr)
         {
-            return Helfer.Run(_ffprobe, "-v error " + args, out stdout, out stderr) == 0;
+            return Probe(args, null, out stdout, out stderr);
+        }
+
+        // Mit Lauf-Kontext: Prozessstart nur im gueltigen Lauf.
+        private bool Probe(string args, LaufKontext kontext, out string stdout)
+        {
+            string stderr;
+            return Probe(args, kontext, out stdout, out stderr);
+        }
+
+        private bool Probe(string args, LaufKontext kontext, out string stdout, out string stderr)
+        {
+            return Helfer.Run(_ffprobe, "-v error " + args, out stdout, out stderr, kontext) == 0;
         }
 
         // ------------------------------------------------------------ Spuren
@@ -3795,16 +3891,23 @@ $BTNSTYLE$
         }
 
 
-        private bool DauerErmitteln(string datei, out double dauer)
+        // Gemeinsame Dauer-Abfrage per ffprobe (Format- oder Spurdauer).
+        private bool DauerPerProbe(string probeArgs, LaufKontext kontext, out double dauer)
         {
             dauer = 0;
             string stdout;
-            if (!Probe("-show_entries format=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
+            if (!Probe(probeArgs, kontext, out stdout))
                 return false;
             string wert;
             if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
                 double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
             return dauer > 0;
+        }
+
+        private bool DauerErmitteln(string datei, LaufKontext kontext, out double dauer)
+        {
+            return DauerPerProbe("-show_entries format=duration -of default=nw=1 " + Helfer.Q(datei),
+                kontext, out dauer);
         }
 
         // Zerlegt eine compact-Zeile (p=0:nk=0) in ihre Schluessel/Werte.
@@ -3828,12 +3931,12 @@ $BTNSTYLE$
             public double Dauer;
         }
 
-        private bool DateiInfo(string datei, out List<SpurInfo> spuren, out double dauer)
+        private bool DateiInfo(string datei, LaufKontext kontext, out List<SpurInfo> spuren, out double dauer)
         {
             spuren = new List<SpurInfo>();
             dauer = 0;
             string stdout;
-            if (!Probe("-show_entries stream=index,codec_type,codec_name,duration:format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout))
+            if (!Probe("-show_entries stream=index,codec_type,codec_name,duration:format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei), kontext, out stdout))
                 return false;
             foreach (string roh in stdout.Split('\n'))
             {
@@ -3869,12 +3972,12 @@ $BTNSTYLE$
         }
 
         // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Paketanzahl je ausgewaehlter Spur.
-        private string PruefePakete(Job j, int lauf, string ziel)
+        private string PruefePakete(Job j, LaufKontext kontext, string ziel)
         {
             List<SpurInfo> quellSpuren, zielSpuren;
             double quellContainer, zielContainer;
-            if (!DateiInfo(j.Quelle, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
-            if (!DateiInfo(ziel, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
+            if (!DateiInfo(j.Quelle, kontext, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
+            if (!DateiInfo(ziel, kontext, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
             if (zielContainer <= 0) return Texte.ZielPruefung;
 
             // Dauer je ausgewaehlter Spur (MP4-Quellen liefern sie; MKV meist N/A).
@@ -3939,8 +4042,8 @@ $BTNSTYLE$
 
             // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
             Dictionary<int, long> quellPakete, zielPakete;
-            if (!ZaehlePakete(j, j.Quelle, 50, 70, lauf, out quellPakete)) return Texte.QuellePruefung;
-            if (!ZaehlePakete(j, ziel, 70, 100, lauf, out zielPakete)) return Texte.ZielPruefung;
+            if (!ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete)) return Texte.QuellePruefung;
+            if (!ZaehlePakete(j, ziel, 70, 100, kontext, out zielPakete)) return Texte.ZielPruefung;
 
             List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
             List<int> qa = Indizes(quellSpuren, "audio"), zA = Indizes(zielSpuren, "audio");
@@ -3977,7 +4080,7 @@ $BTNSTYLE$
         }
         // Beendet einen Prozess samt Kindern (cmd.exe startet z. B. ping; das Kind haelt sonst die
         // stdout-Pipe offen und das Lesen blockiert weiter).
-        private static void ProzessBaumBeenden(Process p)
+        internal static void ProzessBaumBeenden(Process p)
         {
             try
             {
@@ -4001,7 +4104,7 @@ $BTNSTYLE$
         // Liest die Pakete einer Datei als Strom und meldet den Fortschritt ueber die Dateiposition.
         // exeOverride/argsOverride/limitOverride dienen nur dem Test mit einem kontrollierten
         // Prozess; der Produktivpfad nutzt immer ffprobe mit groessenabhaengigem Limit.
-        private bool ZaehlePakete(Job j, string datei, double von, double bis, int lauf, out Dictionary<int, long> pakete,
+        private bool ZaehlePakete(Job j, string datei, double von, double bis, LaufKontext kontext, out Dictionary<int, long> pakete,
             string exeOverride = null, string argsOverride = null, long? limitOverride = null)
         {
             pakete = new Dictionary<int, long>();
@@ -4017,8 +4120,8 @@ $BTNSTYLE$
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
 
-            Process p = Process.Start(psi);
-            lock (_prozessLock) { _prozesse.Add(p); }
+            Process p = kontext.Starten(psi);
+            if (p == null) return false;
             DateTime letzteMeldung = DateTime.MinValue;
             // Gesamtlimit fuer die Paketzaehlung: 30 s Grundzeit plus 0,3 s je MB (grosse Dateien
             // und Netzlaufwerke brauchen laenger). Ein Waechter beendet den Prozess auch dann,
@@ -4046,7 +4149,7 @@ $BTNSTYLE$
                 string line;
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
-                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
+                    if (kontext.IstAbgebrochen) { ProzessBaumBeenden(p); break; }
                     if ((DateTime.UtcNow - start).TotalMilliseconds > limitMs)
                     {
                         ProzessBaumBeenden(p);
@@ -4078,7 +4181,7 @@ $BTNSTYLE$
                         letzteMeldung = jetzt;
                         double anteil = Math.Min(1.0, (double)maxPos / groesse);
                         int pz = (int)Math.Round(von + (bis - von) * anteil);
-                        MeldeFortschritt(j, lauf, Helfer.Klemme(pz, 99));
+                        MeldeFortschritt(j, kontext, Helfer.Klemme(pz, 99));
                     }
                 }
                 waechter.Dispose();
@@ -4107,7 +4210,7 @@ $BTNSTYLE$
             finally
             {
                 try { waechter.Dispose(); } catch { }
-                lock (_prozessLock) { _prozesse.Remove(p); }
+                kontext.ProzessEntfernen(p);
                 p.Dispose();
             }
             if (zeitAbgelaufen)
@@ -4116,21 +4219,15 @@ $BTNSTYLE$
                     + Path.GetFileName(datei));
                 return false;
             }
-            if (_abbrechen || lauf != _laufId) return false;
+            if (kontext.IstAbgebrochen) return false;
             if (pakete.Count == 0) return false;
             return true;
         }
         // Dauer einer einzelnen Spur; false, wenn der Container keine liefert (typisch MKV).
-        private bool SpurDauer(string datei, string typ, int index, out double dauer)
+        private bool SpurDauer(string datei, string typ, int index, LaufKontext kontext, out double dauer)
         {
-            dauer = 0;
-            string stdout;
-            if (!Probe("-select_streams " + TypKurz(typ) + ":" + index + " -show_entries stream=duration -of default=nw=1 " + Helfer.Q(datei), out stdout))
-                return false;
-            string wert;
-            if (Helfer.Werte(stdout).TryGetValue("duration", out wert))
-                double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out dauer);
-            return dauer > 0;
+            return DauerPerProbe("-select_streams " + TypKurz(typ) + ":" + index
+                + " -show_entries stream=duration -of default=nw=1 " + Helfer.Q(datei), kontext, out dauer);
         }
 
         // Hinweis fuer die Statuszeile: verworfene Spuren gegenueber der Datei.
@@ -4215,6 +4312,7 @@ $BTNSTYLE$
                         _laufId++;
                         _abbrechen = false;
                         _pausiert = false;
+                        _laufKontext = new LaufKontext(_laufId);
                     }
                     j.Ueberschreiben = false;
                     j.UeberschreibLauf = 0;
@@ -4335,10 +4433,12 @@ $BTNSTYLE$
         private void Abbrechen()
         {
             if (!_laeuft) return;
+            LaufKontext kontext;
             lock (_laufLock)
             {
                 _abbrechen = true;
                 _laufId++;                  // alle Meldungen des alten Laufs entwerten
+                kontext = _laufKontext;
             }
             _einleseId++;
             AudioPruefungBeenden();
@@ -4351,27 +4451,32 @@ $BTNSTYLE$
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
                 + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");
 
-            // ffmpeg beenden
-            lock (_prozessLock)
-            {
-                foreach (Process p in _prozesse) { try { p.Kill(); } catch { } }
-                foreach (Process p in _prozesse) { try { p.WaitForExit(3000); } catch { } }
-            }
-            // ffprobe beenden (Pruefung/Analyse)
+            // Lauf-Prozesse (ffmpeg/ffprobe) und Analyse-Prozesse des Einlesens beenden.
+            if (kontext != null) kontext.Abbrechen();
             List<Process> proben;
             lock (Helfer.ProzessLock) { proben = new List<Process>(Helfer.Prozesse); }
             foreach (Process p in proben) { try { p.Kill(); } catch { } }
             foreach (Process p in proben) { try { p.WaitForExit(3000); } catch { } }
 
-            // Nur angefangene bzw. noch nicht geprueften Zieldateien entfernen.
-            List<string> nichtGeloescht = new List<string>();
+            // Nur angefangene bzw. noch nicht gepruefte Zieldateien entfernen.
             foreach (Job j in _alleJobs)
             {
                 if (j.Status != JobStatus.Aktiv && j.Status != JobStatus.Pruefung) continue;
                 TempLoeschen(j);
             }
 
-            // Auftraege und Anzeigen vollstaendig zuruecksetzen
+            // Asynchron auf das Ende der Tasks warten; erst danach wird der Neustart frei.
+            Task.Run(delegate
+            {
+                bool fertig = kontext == null || kontext.WartenAufEnde(15000);
+                Dispatcher.BeginInvoke(new Action(delegate { AbbruchAbschliessen(kontext, fertig); }),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            });
+        }
+
+        // UI-Zuruecksetzen nach abgeschlossener Task-/Prozess-/Temp-Bereinigung.
+        private void AbbruchAbschliessen(LaufKontext kontext, bool fertig)
+        {
             _warteschlange.Clear();
             _pausiert = false;
             _jobs.Clear();
@@ -4392,19 +4497,28 @@ $BTNSTYLE$
             _anzahlMitVideo = 0;
             _anzahlMitWarnung = 0;
 
+            lock (_laufLock)
+            {
+                if (kontext == _laufKontext) _laufKontext = null;
+            }
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
             StatistikAktualisieren();
             _barGesamt.Value = 0;
             _lblProzent.Text = Texte.ProzentNull;
-            SetzeStatus(Texte.AbgebrochenKurz, Helfer.Rot);
-            if (nichtGeloescht.Count > 0)
-                SetzeStatus(Texte.NichtGeloescht(nichtGeloescht.Count, nichtGeloescht[0]), Helfer.Rot);
-            Protokoll.Schreibe(nichtGeloescht.Count > 0 ? ProtokollStufe.Fehler : ProtokollStufe.Info,
+            SetzeStatus(fertig ? Texte.AbgebrochenKurz
+                : Texte.W("Bereinigung nicht vollstaendig abgeschlossen.", "Cleanup did not finish completely."),
+                Helfer.Rot);
+            Protokoll.Schreibe(fertig ? ProtokollStufe.Info : ProtokollStufe.Warnung,
                 "Abbruch abgeschlossen: " + _anzahlGesamt + " Datei(en) wieder bereit"
-                + (nichtGeloescht.Count > 0 ? ", " + nichtGeloescht.Count + " Datei(en) konnten nicht entfernt werden (z. B. " + nichtGeloescht[0] + ")" : ""));
+                + (fertig ? "" : " (Bereinigung nach 15 s nicht bestaetigt)"));
             _stRechts.Text = Texte.Bereit;
             _stRechts.Foreground = Helfer.TextGrau;
+            if (_schliessenNachAbbruch)
+            {
+                _schliessenNachAbbruch = false;
+                Close();
+            }
         }
 
         private void Abschluss()
@@ -4562,7 +4676,7 @@ $BTNSTYLE$
             s.AppendLine("Pfad:     " + fi.FullName);
             s.AppendLine("Größe:    " + Helfer.Groesse(fi.Length));
             double dauer;
-            if (DauerErmitteln(pfad, out dauer) && dauer > 0)
+            if (DauerErmitteln(pfad, null, out dauer) && dauer > 0)
                 s.AppendLine("Laufzeit: " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
             else
                 s.AppendLine("Laufzeit: -");
@@ -4606,10 +4720,19 @@ $BTNSTYLE$
             if (_laeuft)
             {
                 e.Cancel = true;
+                _schliessenNachAbbruch = true;
                 Abbrechen();
-                // Nach abgeschlossenem Abbruch das Schliessen ohne zweiten Klick fortsetzen.
-                Dispatcher.BeginInvoke(new Action(delegate { Close(); }),
-                    System.Windows.Threading.DispatcherPriority.Background);
+            }
+            else
+            {
+                LaufKontext kontext;
+                lock (_laufLock) kontext = _laufKontext;
+                if (kontext != null && !kontext.IstBeendet)
+                {
+                    // Bereinigung laeuft noch; AbbruchAbschliessen schliesst danach.
+                    e.Cancel = true;
+                    _schliessenNachAbbruch = true;
+                }
             }
         }
     }
