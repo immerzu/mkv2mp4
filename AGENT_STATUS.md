@@ -770,6 +770,24 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Offen:** echte PGS-Testdaten (kein Encoder/keine Quelle), Kodi-Wiedergabe.
 - Stand: Version 3.48.0.0, `1Ausgabe\mkv2mp4_v3.48.exe`; lokaler Commit, gepusht.
 
+### v3.49 — Forced Subtitles: Auslöser, Freigabe, Warnhinweise (FIX-035)
+
+- **A01:** `ForcedBild` löst jetzt für **jede** inkompatible bildbasierte Untertitelspur aus
+  (Track-Flag, Spurtitel-Verdacht oder nicht abschließend prüfbar). Der Dialog nennt den
+  Nachweisstatus je Spur. Bewusst abgewählte Forced-Spuren werden im Protokoll dokumentiert.
+- **A02:** `_forcedFreigabe` wird auch beim Spurauswahl-Direktstart zurückgesetzt; sie gilt für
+  genau einen Lauf. Neu: `_forcedFrageOffen` verhindert, dass der Abschluss während der offenen
+  Abfrage läuft (vorher fehlten Warnhinweis und Zählung „übersprungen“).
+- **A03:** `HinweisAuswahl` hängt `Job.ForcedWarnung` an; Fertig- und Übersprungen-Zeilen nennen
+  die ausgelassenen Forced-Spuren; übersprungene Dateien zählen nicht als fertig.
+- **A04:** `forced_subs_only` untersucht (`pgssubdec.c`: Bit `0x40` je Composition Object,
+  Option filtert nur die Palette, nicht die Frame-Ausgabe). Keine zuverlässige CLI-Erkennung ohne
+  eigenen Decoder-Durchlauf → konservative Abfrage bleibt.
+- **A05:** Echte PGS-Testdaten synthetisch erzeugt (normale + erzwungene Einblendung, MKV mit/ohne
+  Track-Flag); Stapelstart, Spurauswahl, Nachzügler, „Nein“/„Ja“, zweiter Lauf und Text-Forced
+  praktisch geprüft.
+- Stand: Version 3.49.0.0, `1Ausgabe\mkv2mp4_v3.49.exe`; lokaler Commit, gepusht.
+
 ### AUDIT-001 (2026-12-02)
 
 - Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,

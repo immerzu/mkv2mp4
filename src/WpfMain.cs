@@ -401,22 +401,28 @@ namespace Mkv2Mp4
         public static string PruefungGeaendert { get { return W("Datei waehrend der Pruefung geaendert - Ergebnis verworfen.", "file changed during the check - result discarded."); } }
         public static string PruefungAbgebrochen { get { return W("Pruefung abgebrochen.", "check cancelled."); } }
         public static string PruefungNichtPruefbar { get { return W("mit diesem Verfahren nicht pruefbar (Codec-Parameter beim Sprung nicht verfuegbar).", "not checkable with this method (codec parameters unavailable at seek)."); } }
-        // Forced-Untertitel (FEATURE-033)
-        public static string ForcedBildFrage(int n)
+        // Forced-Untertitel (FEATURE-033, FIX-035)
+        public static string ForcedBildFrage(string details)
         {
             return De
-                ? n + " Datei(en) enthalten erzwungene Untertitel, die nur als Bild vorliegen (z. B. PGS/VobSub). "
-                  + "MP4 kann diese technisch nicht aufnehmen.\n\n"
-                  + "Ja: ohne diese Forced-Untertitel umwandeln\n"
-                  + "Nein: diese Datei(en) ueberspringen\n"
+                ? "Folgende erzwungene oder nicht abschliessend pruefbare Untertitel koennen nicht in die MP4 uebernommen werden:\n\n"
+                  + details + "\n\n"
+                  + "Ja: betroffene Datei(en) ohne diese Untertitel umwandeln\n"
+                  + "Nein: betroffene Datei(en) ueberspringen\n"
                   + "Abbrechen: keinen Lauf starten"
-                : n + " file(s) contain forced subtitles that are image-based only (e.g. PGS/VobSub). "
-                  + "MP4 cannot hold them.\n\n"
-                  + "Yes: convert without these forced subtitles\n"
-                  + "No: skip these file(s)\n"
+                : "The following forced or not fully verifiable subtitles cannot be stored in the MP4:\n\n"
+                  + details + "\n\n"
+                  + "Yes: convert the affected file(s) without these subtitles\n"
+                  + "No: skip the affected file(s)\n"
                   + "Cancel: do not start";
         }
-        public static string ForcedBildHinweis { get { return W("Erzwungene, bildbasierte Untertitel sind nicht in der MP4 enthalten (technisch nicht moeglich).", "Forced image-based subtitles are not included in the MP4 (not technically possible)."); } }
+        public static string ForcedBildHinweis { get { return W("Erzwungene bzw. nicht abschliessend pruefbare bildbasierte Untertitel sind nicht in der MP4 enthalten (technisch nicht moeglich).", "Forced or not fully verifiable image-based subtitles are not included in the MP4 (not technically possible)."); } }
+        public static string ForcedAusgelassenHinweis { get { return W("Forced-Untertitel bewusst nicht uebernommen.", "Forced subtitles deliberately not included."); } }
+        public static string AbschlussUebersprungen(int n)
+        {
+            return De ? n + " Datei(en) uebersprungen (Forced-Untertitel)"
+                      : n + " file(s) skipped (forced subtitles)";
+        }
         public static string AudioBefund(double position, string spur, string grund)
         {
             string pos = position.ToString("0", CultureInfo.InvariantCulture) + " s";
@@ -506,9 +512,17 @@ namespace Mkv2Mp4
         public bool Ueberschreiben { get; set; }
         public long ZielAltGroesse { get; set; }
         public DateTime ZielAltMtime { get; set; }
-        // True, wenn die Datei erzwungene, bildbasierte Untertitel enthaelt, die MP4 nicht
-        // aufnehmen kann (Entscheidung des Benutzers noetig).
+        // True, wenn die Datei erzwungene oder nicht abschliessend pruefbare bildbasierte
+        // Untertitel enthaelt, die MP4 nicht aufnehmen kann (Entscheidung des Benutzers noetig).
         public bool ForcedBild { get; set; }
+        // Beschreibung der betroffenen Spuren (Dialog und Protokoll).
+        public string ForcedDetails { get; set; }
+        // Bleibt bis zum Abschluss am Job und wird von HinweisAuswahl nicht ueberschrieben.
+        public string ForcedWarnung { get; set; }
+        // Forced-Untertitel, die bewusst oder nach Freigabe nicht in die MP4 gelangen.
+        public string ForcedAusgelassen { get; set; }
+        // Forced-Spuren, die der Benutzer im Spurdialog selbst abgewaehlt hat.
+        public string ForcedAuswahlVerlust { get; set; }
         public long Groesse { get; set; }
         public double Dauer { get; set; }
         public int Slot { get; set; }
@@ -1435,11 +1449,27 @@ $BTNSTYLE$
             {
                 j.Spuren = spuren;
                 j.Kapitel = kapitel;
-                // Erzwungene, bildbasierte Untertitel kann MP4 nicht aufnehmen - der Benutzer
-                // entscheidet vor dem Lauf.
+                // Bildbasierte Untertitel kann MP4 nicht aufnehmen. Erkannt wird das Track-Flag
+                // (forced), ein Verdacht aus dem Spurtitel und - konservativ - der nicht
+                // abschliessend pruefbare Fall ohne Flag (einzelne Forced-Einblendungen).
                 j.ForcedBild = false;
+                j.ForcedDetails = null;
+                j.ForcedAuswahlVerlust = null;
+                StringBuilder forcedDetails = new StringBuilder();
                 foreach (Spur s in spuren)
-                    if (s.Typ == "subtitle" && s.Forced && !s.Kompatibel) j.ForcedBild = true;
+                {
+                    if (s.Typ != "subtitle") continue;
+                    if (!s.Kompatibel && IstBildUntertitel(s.Codec))
+                    {
+                        j.ForcedBild = true;
+                        string art;
+                        if (s.Forced) art = Texte.W("erzwungen (Track-Flag)", "forced (track flag)");
+                        else if (s.ForcedVerdacht) art = Texte.W("Verdacht laut Spurtitel", "suspected from track title");
+                        else art = Texte.W("Forced-Status nicht abschliessend pruefbar", "forced status not fully verifiable");
+                        forcedDetails.Append("  - " + s.Bezeichnung + " (" + s.Codec + "): " + art + "\n");
+                    }
+                }
+                if (forcedDetails.Length > 0) j.ForcedDetails = forcedDetails.ToString().TrimEnd();
                 bool alleKompatibel = true;
                 foreach (Spur s in spuren)
                 {
@@ -2235,6 +2265,10 @@ $BTNSTYLE$
                 j.Prozent = 0;
                 j.Fehler = null;
                 j.Hinweis = null;
+                // Forced-Hinweise gelten fuer den kommenden Lauf und werden dort neu gesetzt.
+                j.ForcedWarnung = null;
+                j.ForcedAusgelassen = null;
+                j.ForcedAuswahlVerlust = null;
                 j.Untertitel = 0;
                 j.WeitereVideo = 0;
                 foreach (Spur s in j.Spuren)
@@ -2386,6 +2420,11 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Erfolg, "Fertig: " + j.Name
                     + " (Umwandlung " + Sekunden(remuxMs) + ", Pruefung " + Sekunden(pruefMs) + ")"
                     + (string.IsNullOrEmpty(j.Hinweis) ? "" : " - " + j.Hinweis));
+                // Bewusst bzw. nach Freigabe weggelassene Forced-Untertitel bleiben im
+                // abschliessenden Protokoll eindeutig nachvollziehbar.
+                if (!string.IsNullOrEmpty(j.ForcedAusgelassen))
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Forced-Untertitel nicht uebernommen: "
+                        + j.Name + ": " + j.ForcedAusgelassen);
             }
             catch (Exception ex)
             {
@@ -3779,6 +3818,8 @@ $BTNSTYLE$
             }
             string text = Texte.Verworfen(ut, video, daten);
             if (!string.IsNullOrEmpty(j.UtHinweis)) text = (text.Length > 0 ? text + " " : "") + j.UtHinweis;
+            // Forced-Warnung bleibt bis zum Abschluss der Datei erhalten.
+            if (!string.IsNullOrEmpty(j.ForcedWarnung)) text = (text.Length > 0 ? text + " " : "") + j.ForcedWarnung;
             return text;
         }
         // ------------------------------------------------------------ Steuerung
@@ -3819,6 +3860,8 @@ $BTNSTYLE$
                 else if (!_laeuft)
                 {
                     // Nur diese Datei starten (keine globale Ueberschreib-Frage ausloesen).
+                    // Neuer Verarbeitungslauf: fruehere Forced-Freigabe gilt nicht weiter.
+                    _forcedFreigabe = null;
                     _laeuft = true;
                     _abbrechen = false;
                     _pausiert = false;
@@ -3836,15 +3879,45 @@ $BTNSTYLE$
         // Zentrale Forced-Pruefung fuer jeden Start (Stapel, Spurauswahl, nachtraeglich
         // hinzugefuegte Dateien): nicht integrierbare Forced-Untertitel nur mit Freigabe weglassen.
         private bool? _forcedFreigabe;
+        // Solange die Abfrage offen ist, darf der Lauf nicht als beendet gelten.
+        private bool _forcedFrageOffen;
 
         private bool ForcedPruefen(Job j)
         {
-            if (j == null || !j.ForcedBild) return true;
+            if (j == null) return true;
+
+            // Bewusst im Spurdialog abgewaehlte Forced-Spuren: Entscheidung liegt vor, nur
+            // dokumentieren und den Hinweis bis zum Abschluss mitfuehren.
+            if (j.AuswahlBestaetigt && string.IsNullOrEmpty(j.ForcedAusgelassen) && j.Spuren != null)
+            {
+                string abgewaehlt = null;
+                foreach (Spur s in j.Spuren)
+                {
+                    if (s.Typ != "subtitle" || !s.Kompatibel || s.Ausgewaehlt) continue;
+                    if (!s.Forced && !s.ForcedVerdacht) continue;
+                    if (abgewaehlt != null) abgewaehlt += ", ";
+                    abgewaehlt += s.Bezeichnung;
+                }
+                if (abgewaehlt != null)
+                {
+                    j.ForcedAuswahlVerlust = abgewaehlt;
+                    j.ForcedAusgelassen = abgewaehlt;
+                    j.ForcedWarnung = Texte.ForcedAusgelassenHinweis;
+                    j.Hinweis = Texte.ForcedAusgelassenHinweis;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Forced-Untertitel bewusst abgewaehlt: "
+                        + j.Name + ": " + abgewaehlt);
+                }
+            }
+
+            if (!j.ForcedBild) return true;
             if (_forcedFreigabe == null)
             {
-                MeldungDialog frage = new MeldungDialog(Texte.Titel, Texte.ForcedBildFrage(1), 1);
+                string details = j.Name + ":\n" + (j.ForcedDetails ?? "");
+                MeldungDialog frage = new MeldungDialog(Texte.Titel, Texte.ForcedBildFrage(details), 1);
                 frage.Owner = this;
-                frage.ShowDialog();
+                _forcedFrageOffen = true;
+                try { frage.ShowDialog(); }
+                finally { _forcedFrageOffen = false; }
                 if (frage.Abgebrochen)
                 {
                     Protokoll.Schreibe(ProtokollStufe.Info, "Forced-Untertitel-Frage abgebrochen, Lauf wird beendet.");
@@ -3858,13 +3931,17 @@ $BTNSTYLE$
             if (_forcedFreigabe == false)
             {
                 Protokoll.Schreibe(ProtokollStufe.Warnung,
-                    "Uebersprungen (Forced-Untertitel nicht in MP4 moeglich): " + j.Name);
+                    "Uebersprungen (Forced-Untertitel nicht in MP4 moeglich): " + j.Name
+                    + (string.IsNullOrEmpty(j.ForcedDetails) ? "" : " - " + j.ForcedDetails));
                 j.Status = JobStatus.Bereit;
                 j.Hinweis = Texte.ForcedBildHinweis;
+                j.ForcedWarnung = Texte.ForcedBildHinweis;
                 StatistikAktualisieren();
                 return false;
             }
             j.Hinweis = Texte.ForcedBildHinweis;
+            j.ForcedWarnung = Texte.ForcedBildHinweis;
+            j.ForcedAusgelassen = j.ForcedDetails;
             return true;
         }
 
@@ -3972,6 +4049,7 @@ $BTNSTYLE$
         private void Abschluss()
         {
             if (!_laeuft) return;   // genau ein Abschluss je Lauf (mehrere Jobs enden gleichzeitig)
+            if (_forcedFrageOffen) return;   // offene Forced-Abfrage: Lauf ist noch nicht beendet
             if (AktiveAnzahl() > 0 || _warteschlange.Count > 0) return;
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
@@ -3989,7 +4067,14 @@ $BTNSTYLE$
             int fehler = z.Fehler, fertig = _anzahlFertig, ut = _anzahlMitUt, vid = _anzahlMitVideo;
             string fehlerName = z.ErsterFehlerName, fehlerGrund = z.ErsterFehlerGrund;
 
-            _stRechts.Text = Texte.Abschluss(fehler);
+            // Wegen nicht uebernehmbarer Forced-Untertitel uebersprungene Dateien.
+            int forcedUebersprungen = 0;
+            foreach (Job j in _jobs)
+                if (j.Status == JobStatus.Bereit && !string.IsNullOrEmpty(j.ForcedWarnung)) forcedUebersprungen++;
+
+            _stRechts.Text = forcedUebersprungen > 0 && fertig == 0 && fehler == 0
+                ? Texte.AbschlussUebersprungen(forcedUebersprungen)
+                : Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
             string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ut, vid);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
@@ -4001,6 +4086,7 @@ $BTNSTYLE$
             Protokoll.Schreibe(fehler > 0 ? ProtokollStufe.Warnung : ProtokollStufe.Erfolg,
                 "Lauf beendet nach " + sekunden + " s: " + fertig + " von " + _anzahlGesamt + " Datei(en) fertig"
                 + (fehler > 0 ? ", " + fehler + " Fehler" : "")
+                + (forcedUebersprungen > 0 ? ", " + forcedUebersprungen + " uebersprungen (Forced-Untertitel)" : "")
                 + (ut > 0 ? ", " + ut + " ohne Untertitelspur(en)" : "")
                 + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
             if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
