@@ -2200,12 +2200,15 @@ $BTNSTYLE$
             List<Job> vorhanden = new List<Job>();
             foreach (Job j in _jobs)
             {
-                if (j.Status != JobStatus.Vorhanden) continue;
+                if (j.Status == JobStatus.Fertig) continue;
                 if (File.Exists(j.Ziel)) { vorhanden.Add(j); continue; }
-                j.Status = JobStatus.Bereit;
-                j.Prozent = 0;
-                Protokoll.Schreibe(ProtokollStufe.Info,
-                    "Vorhandene MP4 nicht mehr da - wird erneut erzeugt: " + j.Name);
+                if (j.Status == JobStatus.Vorhanden)
+                {
+                    j.Status = JobStatus.Bereit;
+                    j.Prozent = 0;
+                    Protokoll.Schreibe(ProtokollStufe.Info,
+                        "Vorhandene MP4 nicht mehr da - wird erneut erzeugt: " + j.Name);
+                }
             }
 
             bool ueberschreiben = false;
@@ -2271,7 +2274,7 @@ $BTNSTYLE$
                 j.ZielAltGroesse = 0;
                 j.ZielAltMtime = DateTime.MinValue;
                 if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
-                if (j.Status == JobStatus.Vorhanden)
+                if (File.Exists(j.Ziel))
                 {
                     if (!ueberschreiben) continue;
                     // Freigabe gilt genau fuer diese vorgefundene Zieldatei.
@@ -2298,6 +2301,7 @@ $BTNSTYLE$
                 j.ForcedWarnung = null;
                 j.ForcedAusgelassen = null;
                 j.ForcedAuswahlVerlust = null;
+                j.PruefWarnung = null;
                 j.Untertitel = 0;
                 j.WeitereVideo = 0;
                 foreach (Spur s in j.Spuren)
@@ -2397,12 +2401,12 @@ $BTNSTYLE$
             StatistikAktualisieren();
 
             Job aktuell = job;
-            Task.Run(delegate { Arbeite(aktuell); });
+            int lauf = _laufId;   // Lauf bereits bei der Uebergabe binden
+            Task.Run(delegate { Arbeite(aktuell, lauf); });
         }
 
-        private void Arbeite(Job j)
+        private void Arbeite(Job j, int lauf)
         {
-            int lauf = _laufId;
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
             string temp = null;
@@ -2421,6 +2425,8 @@ $BTNSTYLE$
                 // kann damit nie die Datei eines alten Tasks loeschen oder ueberschreiben.
                 temp = j.Ziel + "." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
                 j.Temp = temp;
+                // Warnungen gelten nur fuer den aktuellen Vorgang.
+                j.PruefWarnung = null;
                 if (_abbrechen || lauf != _laufId) { TempLoeschen(temp); return; }
 
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
@@ -2500,7 +2506,6 @@ $BTNSTYLE$
                 if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = grund; j.Hinweis = grund; }
                 if (lauf == _laufId)
                 {
-                    TempLoeschen(temp);
                     if (!_abbrechen)
                     {
                         if (fa != null)
@@ -2526,6 +2531,9 @@ $BTNSTYLE$
             }
             finally
             {
+                // Eigene temporaere Ausgabe auch bei Ausnahmen oder inzwischen geaenderter
+                // Lauf-ID entfernen; der Pfad gehoert ausschliesslich diesem Task.
+                TempLoeschen(temp);
                 Dispatcher.Invoke(new Action(delegate
                 {
                     if (lauf != _laufId) return;
@@ -2636,27 +2644,64 @@ $BTNSTYLE$
             string temp = basis + "." + Process.GetCurrentProcess().Id + "."
                 + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg,
-                "-nostdin -hide_banner -loglevel error -i " + Helfer.Q(j.Quelle)
+                "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
+                + " -i " + Helfer.Q(j.Quelle)
                 + " -map 0:s:" + s.TypNr + " -c copy -f " + format + " -y " + Helfer.Q(temp));
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
             Process p = null;
+            System.Threading.Timer waechter = null;
             try
             {
                 p = Process.Start(psi);
                 lock (_prozessLock) { _prozesse.Add(p); }
                 Task<string> errTask = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(UntertitelTimeoutMs))
+                long letzteAktivitaet = DateTime.UtcNow.Ticks;
+                int haengt = 0;
+                waechter = new System.Threading.Timer(delegate
+                {
+                    try
+                    {
+                        long ms = (DateTime.UtcNow.Ticks - Interlocked.Read(ref letzteAktivitaet)) / TimeSpan.TicksPerMillisecond;
+                        if (!p.HasExited && ms > UntertitelInaktivitaetMs)
+                        {
+                            Interlocked.Exchange(ref haengt, 1);
+                            ProzessBaumBeenden(p);
+                        }
+                    }
+                    catch { }
+                }, null, 5000, 5000);
+                string line;
+                while ((line = p.StandardOutput.ReadLine()) != null)
+                {
+                    Interlocked.Exchange(ref letzteAktivitaet, DateTime.UtcNow.Ticks);
+                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
+                }
+                if (!p.WaitForExit(5000))
                 {
                     ProzessBaumBeenden(p);
-                    try { p.WaitForExit(3000); } catch { }
-                    grund = "Zeitlimit " + (UntertitelTimeoutMs / 1000) + " s ueberschritten - Prozess beendet.";
+                    Interlocked.Exchange(ref haengt, 1);
+                }
+                string err;
+                try
+                {
+                    if (!errTask.Wait(2000))
+                    {
+                        ProzessBaumBeenden(p);
+                        Interlocked.Exchange(ref haengt, 1);
+                        err = "";
+                    }
+                    else err = errTask.Result;
+                }
+                catch { err = ""; }
+                if (haengt != 0)
+                {
+                    grund = "Keine Fortschrittsmeldung seit " + (UntertitelInaktivitaetMs / 1000) + " s - Prozess beendet.";
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
                     return false;
                 }
-                string err = errTask.Result;
                 if (_abbrechen || lauf != _laufId) return false;
                 if (p.ExitCode != 0 || !File.Exists(temp) || new FileInfo(temp).Length == 0)
                 {
@@ -2685,6 +2730,7 @@ $BTNSTYLE$
             }
             finally
             {
+                try { if (waechter != null) waechter.Dispose(); } catch { }
                 // Nur die eigene temporaere Ausgabe entfernen (nach erfolgreichem Move ein No-op).
                 TempLoeschen(temp);
                 if (p != null)
@@ -2882,12 +2928,12 @@ $BTNSTYLE$
 #if AUDIT_FAST
         // Nur Testbuild (csc /define:AUDIT_FAST): kurze Limits fuer den Haenger-Test.
         private const int RemuxInaktivitaetMs = 5000;
-        private const int UntertitelTimeoutMs = 5000;
+        private const int UntertitelInaktivitaetMs = 5000;
 #else
         // Kein Fortschritt (bei -progress alle 0,5 s) seit 10 Minuten: Prozess gilt als haengend.
         private const int RemuxInaktivitaetMs = 10 * 60 * 1000;
-        // Untertitel-Extraktion hat keinen Fortschrittsstrom; grosszuegiges Gesamtlimit.
-        private const int UntertitelTimeoutMs = 15 * 60 * 1000;
+        // Auch die Untertitel-Extraktion meldet Fortschritt; 10 min ohne Meldung = haengend.
+        private const int UntertitelInaktivitaetMs = 10 * 60 * 1000;
 #endif
 
         // Nur interne/externe lokale Datentraeger. UNC, Netzlaufwerke und Verknuepfungen
@@ -3314,8 +3360,24 @@ $BTNSTYLE$
                     double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
                     MeldeFortschritt(j, lauf, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
                 }
-                p.WaitForExit();
-                string err = fehlerTask.Result;
+                // Prozessende und stderr-Auswertung auch bei blockierten Kanaelen begrenzen.
+                if (!p.WaitForExit(5000))
+                {
+                    ProzessBaumBeenden(p);
+                    Interlocked.Exchange(ref haengt, 1);
+                }
+                string err;
+                try
+                {
+                    if (!fehlerTask.Wait(2000))
+                    {
+                        ProzessBaumBeenden(p);
+                        Interlocked.Exchange(ref haengt, 1);
+                        err = "";
+                    }
+                    else err = fehlerTask.Result;
+                }
+                catch { err = ""; }
                 if (haengt != 0)
                 {
                     stderr = (err ?? "") + Environment.NewLine + "Keine Fortschrittsmeldung seit "

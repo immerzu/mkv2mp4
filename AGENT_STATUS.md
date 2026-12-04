@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.50.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.51.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -831,6 +831,26 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   MP4, beschädigte Quelle mit sichtbarer Prüfwarnung, Forced-SRT ohne falsche Codec-Warnung,
   PGS-Abfragen unverändert, Hänger-Test (Testbuild 5 s) mit Fehler statt Hänger.
 - Stand: Version 3.50.0.0, `1Ausgabe\mkv2mp4_v3.50.exe`; Commit und Push auf `main`.
+
+### v3.51 — FIX-037: Restkorrekturen aus FIX-036
+
+- **A01:** `StarteNaechsten` bindet die Lauf-ID bei der Übergabe und übergibt sie an
+  `Arbeite(j, lauf)`; alte Tasks werden keinem neuen Lauf zugeordnet. Die task-eigene Temp wird
+  im `finally` unabhängig von der Lauf-ID entfernt; Prozessstart nach Abbruch wird vor
+  `StarteFfmpeg` geprüft.
+- **A02:** `Job.PruefWarnung` wird vor jedem Vorgang zurückgesetzt (Starten + Arbeite); nur das
+  aktuelle Prüfergebnis wird angezeigt/gezählt. Zusätzlich: Fehler-Jobs mit vorhandener MP4
+  erhalten die Überschreibfreigabe (erneute Verarbeitung nach Prüfbefund).
+- **A03:** `StarteFfmpeg` begrenzt Prozessende (5 s) und stderr-Auswertung (2 s); die
+  Untertitel-Extraktion nutzt `-progress` und einen Inaktivitäts-Watchdog (10 min) statt eines
+  Gesamtlimits. Der Remux-Watchdog bleibt.
+- **A04:** Risikoeinstufung von Agent A in `MKV-MP4-AUDIT-002.md` dokumentiert: AUD2-007 als
+  **P0-Risiko** (potenzieller Datenverlust, kein reproduzierter Verlust), AUD2-002/003/005 als P1,
+  übrige P2/P3/P4; Behebungsstand getrennt geführt.
+- **Nachweise:** Abbruch während Remux + sofortiger Neustart (keine Temp, ein Start pro Lauf),
+  erneute Verarbeitung nach Prüfbefund ohne alte Warnung, UT-Hänger (Testbuild 5 s) und
+  Remux-Hänger, WM_CLOSE ohne zweiten Klick.
+- Stand: Version 3.51.0.0, `1Ausgabe\mkv2mp4_v3.51.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

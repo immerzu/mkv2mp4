@@ -236,3 +236,32 @@ umfasst jetzt jede inkompatible Spur mit Forced-Flag oder Verdacht; bildbasierte
 bleiben konservativ. Nachweis: Code + unveränderte PGS-Abfragen; ein praktischer Test mit einem
 fremden Text-Codec war nicht erzeugbar, weil der Matroska-Muxer z. B. `sami` nicht annimmt.
 
+## 13. Risikoeinstufung (Review Agent A, 2026-12-04)
+
+Die Einstufung aus dem Audit (Spalte „ursprünglich“) und die Bewertung von Agent A (Spalte
+„Review“) werden getrennt geführt. „P0-Risiko“ bezeichnet die Bewertung des **potenziellen**
+Schadens, nicht einen reproduzierten Datenverlust.
+
+| ID | Ursprünglich | Review | Behebungsstand |
+|---|---|---|---|
+| AUD2-007 (UT-Extraktion, TOCTOU) | P3 | **P0-Risiko** | in v3.50 behoben (eigene Temp, `File.Move` ohne Überschreiben); kein Datenverlust reproduziert |
+| AUD2-002 (Doppel-Queue) | P2 | **P1** | in v3.50 behoben |
+| AUD2-003 (Prüfabweichung als Fertig) | P2 | **P1** | in v3.50 behoben |
+| AUD2-005 (Direktstart beim Einlesen) | P2 | **P1** | in v3.50 behoben |
+| AUD2-001 (Temp-Rest) | P2 | **P2** | in v3.50 behoben |
+| AUD2-004 (doppelter Forced-Dialog) | P2 | **P2** | in v3.50 behoben |
+| AUD2-006 (Codec-Warnung) | P3 | **P2** | in v3.50 behoben |
+| AUD2-011 (Wartezeiten) | P3 | **P2** | in v3.50 behoben; FIX-037 härter Prozessende/Auswertung |
+| AUD2-013 (Protokoll-Race) | P4 | **P2** | in v3.50 behoben |
+| AUD2-015 (Forced-Rest) | P2 | **P2** | in v3.50 behoben |
+| AUD2-008 (zwei Klicks) | P3 | **P3** | in v3.50 behoben |
+| AUD2-009 (Doku) | P3 | **P3** | in v3.50 behoben |
+| AUD2-010 (toter Code) | P3 | **P3** | in v3.50 behoben |
+| AUD2-012 (`Helfer.Q`) | P4 | **P4** | in v3.50 behoben |
+| AUD2-014 (Wartbarkeit) | P4 | **P4** | dokumentiert, kein Umbau |
+
+**FIX-037 (v3.51):** Lauf-ID bei der Auftragsübergabe gebunden, task-eigene Temp im `finally`
+bereinigt, `PruefWarnung` je Vorgang zurückgesetzt, Prozessende/stderr-Auswertung mit Limits,
+Untertitel-Extraktion auf Fortschritts-/Inaktivitätsüberwachung umgestellt. Der P0-Risikofall
+AUD2-007 wurde bereits in v3.50 behoben; die Dokumentation wurde nicht als Datenverlustnachweis
+ausgegeben.
