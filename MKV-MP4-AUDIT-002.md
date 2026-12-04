@@ -276,3 +276,6 @@ Lauf (auch Spurauswahl-Direktstart) zurückgesetzt.
 **FIX-040 (v3.54):** Ein `LaufKontext` bündelt Prozesse, Abbruchflag und Tasks; alle FFmpeg-/
 FFprobe-Starts laufen über den Kontext. Abbruch wartet asynchron auf das Task-Ende, Neustart und
 Programmende erst nach der Bereinigung. Die Überschreibfreigabe (FIX-039) bleibt unverändert.
+**FIX-041 (v3.55):** Task-Anmeldung vor `Task.Run`, Abmeldung erst nach Temp-/Prozess-Bereinigung;
+`AbbruchWarten` wartet ohne Erfolgs-Limit bis `IstBeendet`; Mehrfachabbruch und regulärer Abschluss
+während des Abbruchs sind gesperrt.

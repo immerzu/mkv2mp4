@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.54.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.55.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -891,6 +891,18 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   jeweils mit Neustart; Programmende während Remux, Prüfung und hängender Untertitelextraktion;
   0 verbliebene Prozesse/Temp; Überschreibfreigabe unverändert.
 - Stand: Version 3.54.0.0, `1Ausgabe\mkv2mp4_v3.54.exe`; Commit und Push auf `main`.
+
+### v3.55 — FIX-041: LaufKontext korrekt abschließen
+
+- **A01:** Task wird vor `Task.Run` am Kontext angemeldet; Abmeldung genau einmal im
+  `Arbeite`-`finally` (auch bei frühen Returns/Ausnahmen) oder im Übergabe-catch.
+- **A02:** `finally` löscht zuerst die Temp, stößt die UI-Arbeit per `BeginInvoke` an und meldet
+  erst danach den Task ab. Keine Temp-Löschung mehr im UI-Thread.
+- **A03:** `AbbruchWarten` prüft `IstBeendet` in 5-s-Intervallen und zeigt „Bereinigung läuft“;
+  kein Erfolgs-Limit mehr. `AbbruchAbschliessen` gibt Neustart/Programmende erst bei beendetem
+  Kontext frei. `_abbruchLaeuft` verhindert Mehrfachabschlüsse; `Abschluss` ist während des
+  Abbruchs gesperrt.
+- Stand: Version 3.55.0.0, `1Ausgabe\mkv2mp4_v3.55.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

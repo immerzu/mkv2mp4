@@ -315,6 +315,7 @@ namespace Mkv2Mp4
                       : n + " file(s) could not be deleted (e.g. " + name + ").";
         }
         public static string AbbruchLaeuft { get { return W("Abbruch läuft...", "Cancelling..."); } }
+        public static string BereinigungLaeuft { get { return W("Bereinigung läuft - bitte warten ...", "Cleanup running - please wait ..."); } }
 
         public static string Abschluss(int fehler)
         {
@@ -1155,6 +1156,8 @@ $BTNSTYLE$
         private LaufKontext _laufKontext;
         // Programmende erst nach abgeschlossener Abbruchbereinigung.
         private bool _schliessenNachAbbruch;
+        // Genau ein Abschlussvorgang je Abbruch.
+        private bool _abbruchLaeuft;
         private readonly object _prozessLock = new object();
 
         private TextBox _txtQuelle, _txtZiel;
@@ -2521,7 +2524,18 @@ $BTNSTYLE$
             StatistikAktualisieren();
 
             Job aktuell = job;
-            Task.Run(delegate { Arbeite(aktuell, kontext); });
+            // Vor Task.Run registrieren: auch ein noch nicht gestarteter Task wird beim Abbruch
+            // abgewartet. Bei einem Fehler der Uebergabe wird sofort wieder abgemeldet.
+            kontext.TaskAnmelden();
+            try
+            {
+                Task.Run(delegate { Arbeite(aktuell, kontext); });
+            }
+            catch
+            {
+                kontext.TaskAbmelden();
+                throw;
+            }
         }
 
         // Gilt der Task noch zum aktuellen Lauf? Pruefung und Umschaltung sind ueber
@@ -2543,20 +2557,19 @@ $BTNSTYLE$
         private void Arbeite(Job j, LaufKontext kontext)
         {
             int lauf = kontext.Id;
-            // Veralteter Task: keine Analyse, keine Aenderung gemeinsamer Job-Daten,
-            // kein Prozessstart. Die Pruefung steht vor der ersten Analyse.
-            if (!LaufAktuell(kontext)) return;
-#if AUDIT_DELAY_PRE
-            // Nur Testbuild: Fenster unmittelbar vor dem ersten ffprobe-Start. Der Prozessstart
-            // selbst muss den Abbruch abfangen (kein erneuter Lauf-Check hier).
-            System.Threading.Thread.Sleep(3000);
-#endif
-            kontext.TaskAnmelden();
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
             string temp = null;
             try
             {
+                // Veralteter Task: keine Analyse, keine Aenderung gemeinsamer Job-Daten,
+                // kein Prozessstart. Die Pruefung steht vor der ersten Analyse.
+                if (!LaufAktuell(kontext)) return;
+#if AUDIT_DELAY_PRE
+                // Nur Testbuild: Fenster unmittelbar vor dem ersten ffprobe-Start. Der Prozessstart
+                // selbst muss den Abbruch abfangen (kein erneuter Lauf-Check hier).
+                System.Threading.Thread.Sleep(3000);
+#endif
                 double dauer;
                 if (!SpurDauer(j.Quelle, "video", 0, kontext, out dauer) && !DauerErmitteln(j.Quelle, kontext, out dauer)) dauer = 0;
 #if AUDIT_DELAY
@@ -2586,6 +2599,12 @@ $BTNSTYLE$
                     // Warnungen gelten nur fuer den aktuellen Vorgang.
                     j.PruefWarnung = null;
                 }
+#if AUDIT_DELAY
+                // Nur Testbuild: Temp-Datei anlegen (ffmpeg startet hier noch nicht) und ein
+                // Fenster fuer den Abbruchtest oeffnen.
+                try { File.WriteAllText(temp, "test"); } catch { }
+                System.Threading.Thread.Sleep(3000);
+#endif
 
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
@@ -2718,16 +2737,15 @@ $BTNSTYLE$
                         }
                         // Grund sofort in der unteren Laufschrift zeigen (Datei + Ursache).
                         string meldung = Texte.FehlerZeile(j.Name, grund);
-                        Dispatcher.Invoke(new Action(delegate { SetzeStatus(meldung, Helfer.Rot); }));
+                        Dispatcher.BeginInvoke(new Action(delegate { SetzeStatus(meldung, Helfer.Rot); }));
                 }
             }
             finally
             {
-                kontext.TaskAbmelden();
-                // Eigene temporaere Ausgabe auch bei Ausnahmen oder inzwischen geaenderter
-                // Lauf-ID entfernen; der Pfad gehoert ausschliesslich diesem Task.
+                // Reihenfolge: erst Temp/Prozesse bereinigen, dann die UI-Arbeit anstossen,
+                // zuletzt den Task abmelden (signalisiert die vollstaendige Bereinigung).
                 TempLoeschen(temp);
-                Dispatcher.Invoke(new Action(delegate
+                Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (!LaufAktuell(kontext)) return;
                     if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
@@ -2750,7 +2768,8 @@ $BTNSTYLE$
                     }
                     StatistikAktualisieren();
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
-                }));
+                }), System.Windows.Threading.DispatcherPriority.Background);
+                kontext.TaskAbmelden();
             }
         }
 
@@ -3003,6 +3022,10 @@ $BTNSTYLE$
         private static void TempLoeschen(string pfad)
         {
             if (string.IsNullOrEmpty(pfad)) return;
+#if AUDIT_DELAY
+            // Nur Testbuild: kontrolliert verzoegerte Temp-Bereinigung fuer den Abbruchtest.
+            if (File.Exists(pfad)) System.Threading.Thread.Sleep(20000);
+#endif
             try { if (File.Exists(pfad)) File.Delete(pfad); }
             catch (Exception ex)
             {
@@ -4432,7 +4455,9 @@ $BTNSTYLE$
 
         private void Abbrechen()
         {
-            if (!_laeuft) return;
+            // Mehrfaches Abbrechen darf keinen zweiten Abschlussvorgang starten.
+            if (!_laeuft || _abbruchLaeuft) return;
+            _abbruchLaeuft = true;
             LaufKontext kontext;
             lock (_laufLock)
             {
@@ -4448,6 +4473,7 @@ $BTNSTYLE$
             _restSek = 0;
             _letzteMessung = DateTime.MinValue;
             _stRechts.Text = Texte.AbbruchLaeuft;
+            Knoepfe(LaufZustand.Laeuft);   // Start bleibt gesperrt, bis die Bereinigung fertig ist
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
                 + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");
 
@@ -4458,25 +4484,42 @@ $BTNSTYLE$
             foreach (Process p in proben) { try { p.Kill(); } catch { } }
             foreach (Process p in proben) { try { p.WaitForExit(3000); } catch { } }
 
-            // Nur angefangene bzw. noch nicht gepruefte Zieldateien entfernen.
-            foreach (Job j in _alleJobs)
-            {
-                if (j.Status != JobStatus.Aktiv && j.Status != JobStatus.Pruefung) continue;
-                TempLoeschen(j);
-            }
+            // Die task-eigenen Temp-Dateien werden von den Tasks im finally entfernt;
+            // AbbruchWarten wartet genau darauf. Keine Datei-I/O im UI-Thread.
 
-            // Asynchron auf das Ende der Tasks warten; erst danach wird der Neustart frei.
+            AbbruchWarten(kontext);
+        }
+
+        // Wartet asynchron, bis alle Tasks ihre Prozess- und Temp-Bereinigung abgeschlossen haben.
+        // Ein abgelaufenes Warteintervall wird nicht als Erfolg gewertet; der Status bleibt sichtbar.
+        private void AbbruchWarten(LaufKontext kontext)
+        {
             Task.Run(delegate
             {
-                bool fertig = kontext == null || kontext.WartenAufEnde(15000);
-                Dispatcher.BeginInvoke(new Action(delegate { AbbruchAbschliessen(kontext, fertig); }),
+                while (kontext != null && !kontext.IstBeendet)
+                {
+                    kontext.WartenAufEnde(5000);
+                    if (kontext.IstBeendet) break;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_laeuft) _stRechts.Text = Texte.BereinigungLaeuft;
+                    }), System.Windows.Threading.DispatcherPriority.Background);
+                }
+                Dispatcher.BeginInvoke(new Action(delegate { AbbruchAbschliessen(kontext); }),
                     System.Windows.Threading.DispatcherPriority.Background);
             });
         }
 
         // UI-Zuruecksetzen nach abgeschlossener Task-/Prozess-/Temp-Bereinigung.
-        private void AbbruchAbschliessen(LaufKontext kontext, bool fertig)
+        private void AbbruchAbschliessen(LaufKontext kontext)
         {
+            if (kontext != null && !kontext.IstBeendet)
+            {
+                // Sicherheit: niemals vorzeitig abschliessen.
+                _stRechts.Text = Texte.BereinigungLaeuft;
+                return;
+            }
+            _abbruchLaeuft = false;
             _warteschlange.Clear();
             _pausiert = false;
             _jobs.Clear();
@@ -4506,12 +4549,9 @@ $BTNSTYLE$
             StatistikAktualisieren();
             _barGesamt.Value = 0;
             _lblProzent.Text = Texte.ProzentNull;
-            SetzeStatus(fertig ? Texte.AbgebrochenKurz
-                : Texte.W("Bereinigung nicht vollstaendig abgeschlossen.", "Cleanup did not finish completely."),
-                Helfer.Rot);
-            Protokoll.Schreibe(fertig ? ProtokollStufe.Info : ProtokollStufe.Warnung,
-                "Abbruch abgeschlossen: " + _anzahlGesamt + " Datei(en) wieder bereit"
-                + (fertig ? "" : " (Bereinigung nach 15 s nicht bestaetigt)"));
+            SetzeStatus(Texte.AbgebrochenKurz, Helfer.Rot);
+            Protokoll.Schreibe(ProtokollStufe.Info,
+                "Abbruch abgeschlossen: " + _anzahlGesamt + " Datei(en) wieder bereit");
             _stRechts.Text = Texte.Bereit;
             _stRechts.Foreground = Helfer.TextGrau;
             if (_schliessenNachAbbruch)
@@ -4524,6 +4564,8 @@ $BTNSTYLE$
         private void Abschluss()
         {
             if (!_laeuft) return;   // genau ein Abschluss je Lauf (mehrere Jobs enden gleichzeitig)
+            // Waehrend eines Abbruchs darf kein regulaerer Laufabschluss die UI zuruecksetzen.
+            if (_abbruchLaeuft || _abbrechen) return;
             if (_forcedFrageOffen) return;   // offene Forced-Abfrage: Lauf ist noch nicht beendet
             if (AktiveAnzahl() > 0 || _warteschlange.Count > 0) return;
             _laeuft = false;
@@ -4729,9 +4771,15 @@ $BTNSTYLE$
                 lock (_laufLock) kontext = _laufKontext;
                 if (kontext != null && !kontext.IstBeendet)
                 {
-                    // Bereinigung laeuft noch; AbbruchAbschliessen schliesst danach.
+                    // Bereinigung laeuft noch; erst nach ihrem Abschluss schliessen.
                     e.Cancel = true;
                     _schliessenNachAbbruch = true;
+                    if (!_abbruchLaeuft)
+                    {
+                        _abbruchLaeuft = true;
+                        kontext.Abbrechen();
+                        AbbruchWarten(kontext);
+                    }
                 }
             }
         }
