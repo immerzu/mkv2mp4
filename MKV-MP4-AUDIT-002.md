@@ -286,3 +286,7 @@ schadhafte Pakete (`-fflags +discardcorrupt`); weiterhin `-c copy`.
 
 **FIX-043 (v3.57):** Die Dauerprüfung wertet nur eine kürzere Zieldauer als Verlust; eine längere
 Zieldauer (Zeitstempelsprünge der Quelle) wird als INFO protokolliert. Paketprüfung bleibt.
+
+**FIX-044 (v3.58):** Eine vorzeitig beendete Quellpaketzählung (ffprobe Exitcode 0 mit
+`max resync size reached`) wird als unvollständige Prüfung erkannt und ausgewiesen; sie blockiert
+das Ersetzen nicht. Nachgewiesene Abweichungen behalten den Überschreibschutz.

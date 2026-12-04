@@ -434,6 +434,7 @@ namespace Mkv2Mp4
         }
         public static string QuellePruefung { get { return W("Prüfung der Quelle nicht möglich", "cannot verify source"); } }
         public static string ZielPruefung { get { return W("Prüfung der Zieldatei nicht möglich", "cannot verify output"); } }
+        public static string PruefungUnvollstaendigQuelle { get { return W("Prüfung unvollständig: Quellpakete nicht vollständig lesbar", "verification incomplete: source packets not fully readable"); } }
         public static string PaketeWeichen(long a, long b) { return W("Videopakete weichen ab: ", "video packets differ: ") + a + " → " + b; }
         public static string SpurPaketeWeichen(string spur, long a, long b)
         {
@@ -2642,10 +2643,11 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Umwandlung fertig: " + j.Name + " (" + Sekunden(remuxMs) + ")");
 
                 long pruefStart = uhr.ElapsedMilliseconds;
-                string pruef = PruefePakete(j, kontext, temp);
+                string pruefHinweis;
+                string pruef = PruefePakete(j, kontext, temp, out pruefHinweis);
                 pruefMs = uhr.ElapsedMilliseconds - pruefStart;
-                // Die Integritaetspruefung blockiert nicht: Der Remux ist der Massstab.
-                // Abweichungen werden als Warnung protokolliert und bleiben als Hinweis sichtbar.
+                // Abweichungen (Verlust/Spur) sichern eine vorhandene MP4; eine unvollstaendige
+                // Pruefung wird als Hinweis gefuehrt und stellt die MP4 bereit.
                 if (pruef != null)
                 {
                     lock (_laufLock)
@@ -2663,6 +2665,16 @@ $BTNSTYLE$
                         throw new InvalidOperationException("Pruefung: " + pruef
                             + " - vorhandene MP4 bleibt erhalten.");
                     }
+                }
+                else if (pruefHinweis != null)
+                {
+                    lock (_laufLock)
+                    {
+                        if (!LaufAktuell(kontext)) return;
+                        j.PruefWarnung = pruefHinweis;
+                    }
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Pruefung: " + j.Name + ": " + pruefHinweis
+                        + " - MP4 wird bereitgestellt.");
                 }
 
                 // Erst jetzt bereitstellen: atomarer Ersatz, vorhandene MP4 bleibt bei Fehler erhalten.
@@ -4001,8 +4013,11 @@ $BTNSTYLE$
         }
 
         // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Paketanzahl je ausgewaehlter Spur.
-        private string PruefePakete(Job j, LaufKontext kontext, string ziel)
+        // Rueckgabe != null: nachgewiesene Abweichung (blockiert das Ersetzen einer vorhandenen MP4).
+        // unvollstaendig != null: Pruefung nicht abschliessbar (kein Verlustnachweis, MP4 bleibt nutzbar).
+        private string PruefePakete(Job j, LaufKontext kontext, string ziel, out string unvollstaendig)
         {
+            unvollstaendig = null;
             List<SpurInfo> quellSpuren, zielSpuren;
             double quellContainer, zielContainer;
             if (!DateiInfo(j.Quelle, kontext, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
@@ -4048,7 +4063,7 @@ $BTNSTYLE$
                 if (zielContainer > erwartet + 1.0)
                     Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
                         + ": Zieldauer ueber Quellangabe (" + erwartet + " -> " + zielContainer
-                        + ") - kein Verlust.");
+                        + ") - Dauerangabe der Quelle abweichend.");
             }
             else
             {
@@ -4061,7 +4076,7 @@ $BTNSTYLE$
                     if (zielContainer > quellContainer + 0.5)
                         Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
                             + ": Zieldauer ueber Quellangabe (" + quellContainer + " -> " + zielContainer
-                            + ") - kein Verlust.");
+                            + ") - Dauerangabe der Quelle abweichend.");
                 }
             }
 
@@ -4082,7 +4097,13 @@ $BTNSTYLE$
 
             // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
             Dictionary<int, long> quellPakete, zielPakete;
-            if (!ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete)) return Texte.QuellePruefung;
+            if (!ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete))
+            {
+                // Beschaedigte Quelle: Die Zaehlung endet vorzeitig. Das ist weder eine
+                // bestandene Integritaetspruefung noch ein nachgewiesener Verlust.
+                unvollstaendig = Texte.PruefungUnvollstaendigQuelle;
+                return null;
+            }
             if (!ZaehlePakete(j, ziel, 70, 100, kontext, out zielPakete)) return Texte.ZielPruefung;
 
             List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
@@ -4114,7 +4135,7 @@ $BTNSTYLE$
                 if (p2 < p1) return Texte.SpurPaketeWeichen(s.Bezeichnung, p1, p2);
                 if (p2 > p1)
                     Protokoll.Schreibe(ProtokollStufe.Info, "Pakete gebuendelt (" + s.Bezeichnung + "): "
-                        + p1 + " -> " + p2 + " - Dauer gleich, kein Verlust.");
+                        + p1 + " -> " + p2 + " - kein Paketverlust.");
             }
             return null;
         }
@@ -4241,6 +4262,18 @@ $BTNSTYLE$
                         {
                             Protokoll.Schreibe(ProtokollStufe.Warnung, "Paketzaehlung fehlgeschlagen (Exitcode "
                                 + p.ExitCode + "): " + Path.GetFileName(datei));
+                            return false;
+                        }
+                        // ffprobe endet nach einem Schaedigungspunkt auch mit Exitcode 0
+                        // (z. B. "max resync size reached, could not find sync byte"). Die
+                        // Zaehlung ist dann vorzeitig beendet und nicht vollstaendig.
+                        string meldung = null;
+                        bool lesbar = true;
+                        try { meldung = fehler.Result; } catch { lesbar = false; }
+                        if (!lesbar || (meldung != null && meldung.Trim().Length > 0))
+                        {
+                            Protokoll.Schreibe(ProtokollStufe.Warnung,
+                                "Paketzaehlung unvollstaendig (ffprobe meldet Lesefehler): " + Path.GetFileName(datei));
                             return false;
                         }
                     }

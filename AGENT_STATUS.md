@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.57.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.58.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -927,6 +927,20 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Nachweis:** Gemeldete Datei mit vorhandener MP4 + Überschreiben: `Fertig: 1`, `Fehler: 0`;
   `kaputt.mkv` weiterhin Prüfwarnung; Überschreibschutz bei echter Abkürzung unverändert.
 - Stand: Version 3.57.0.0, `1Ausgabe\mkv2mp4_v3.57.exe`; Commit und Push auf `main`; kein Release.
+
+### v3.58 - FIX-044: unvollständige Prüfungen ausweisen
+
+- **Befund:** Die Quellpaketzählung endete bei der gemeldeten Datei nach 2,1 % (64,3 MB von 3,07 GB)
+  mit `max resync size reached` — ffprobe lieferte aber Exitcode 0; stderr wurde nicht ausgewertet.
+  Der Vergleich 3.139 → 143.014 Pakete galt dadurch fälschlich als „kein Verlust“.
+- **Änderung:** `ZaehlePakete` wertet stderr aus und meldet die Zählung als unvollständig.
+  `PruefePakete` unterscheidet nachgewiesene Abweichung (blockiert Ersetzen) von unvollständiger
+  Prüfung (Hinweis, MP4 wird bereitgestellt). Dauerangabe-Meldung sachlich korrigiert
+  („Dauerangabe der Quelle abweichend“), Paketmeldung „kein Paketverlust“.
+- **Nachweis:** Gemeldete Datei mit und ohne vorhandene MP4: `Fertig: 1`, `Fehler: 0` mit Hinweis
+  „Prüfung unvollständig“; `kaputt.mkv` weiterhin Prüfwarnung, Überschreibschutz unverändert;
+  fehlerfreie MKV ohne Warnung; 12er-Stapel 12×1.
+- Stand: Version 3.58.0.0, `1Ausgabe\mkv2mp4_v3.58.exe`; Commit und Push auf `main`; kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

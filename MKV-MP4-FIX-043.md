@@ -37,7 +37,8 @@ In `PruefePakete`:
 
 - Eine **kürzere** Zieldauer bleibt eine Abweichung (Hinweis auf Verlust/Truncation).
 - Eine **längere** Zieldauer ist kein Verlust; sie wird als INFO protokolliert:
-  `Zieldauer ueber Quellangabe (6096 -> 6446,666333) - kein Verlust.`
+  `Zieldauer ueber Quellangabe (6096 -> 6446,666333) - kein Verlust.` Ab v3.58 (FIX-044) lautet
+  die Meldung sachlich `- Dauerangabe der Quelle abweichend.`
   Bei unbekannter Spurdauer gilt dieselbe Regel für die Containerdauer.
 - Die Paketprüfung bleibt als zweiter Nachweis unverändert (Ziel mit weniger Paketen = Fehler).
 
@@ -56,7 +57,8 @@ In `PruefePakete`:
 
 - Die beschädigte Zeitachse der Quelle bleibt bestehen (kein Neukodieren).
 - Bei Quellen, deren Paketzählung vorzeitig abbricht (hier nach 3139 von 143.014 Videopaketen),
-  kann die Paketprüfung keinen Verlust nachweisen; sie ist nur die zweite Absicherung.
+  kann die Paketprüfung keinen Verlust nachweisen; sie ist nur die zweite Absicherung. Ab v3.58
+  (FIX-044) wird eine solche Zählung als unvollständige Prüfung ausgewiesen.
 
 ## Build
 
