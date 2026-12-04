@@ -65,9 +65,9 @@ Echte PGS-Testdaten wurden synthetisch erzeugt (kein Fremdmaterial): `sup`-Datei
 - [x] Endgültiger Quellcode kontrolliert (keine Testhaken, `SELFTEST`-Reste = 0).
 - [x] Gezielte Regressionstests durchgeführt (Text-Forced, PGS mit/ohne Flag, Spurauswahl, Nachzügler, ohne UT).
 - [x] Dokumentation und `AGENT_STATUS.md` aktualisiert.
-- [ ] Duplikations-Audit (jscpd) — Ergebnis wird im Abschlussbericht ergänzt.
+- [x] Duplikations-Audit: `jscpd` meldet **0 Klone**.
 - [x] Version 3.49 gebaut, `1Ausgabe\mkv2mp4_v3.49.exe`.
-- [ ] Commit und Push auf `main` — wird im Abschlussbericht ergänzt.
+- [x] Commit `c399c1c0b1ecda91b26e2bd77e38642b272ac740` und Push auf `main`; HEAD = origin/main.
 
 ## Verbleibende Einschränkungen
 
