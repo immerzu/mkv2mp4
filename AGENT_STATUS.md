@@ -757,6 +757,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Audit: 0 Klone.
 - Stand: Version 3.47.0.0, `1Ausgabe\mkv2mp4_v3.47.exe`; lokaler Commit, gepusht.
 
+### v3.48 — Forced Subtitles: zentrale Freigabe, Hinweise, Doku (FIX-034)
+
+- **A03:** `ForcedPruefen` zentral in `StarteNaechsten` (Stapel, Spurauswahl, nachtraeglich
+  hinzugefuegt); Entscheidung einmal je Lauf (Ja/Nein/Abbrechen), Warnhinweis bleibt am Job.
+- **A01:** Spurtitel „forced/erzwungen" als Verdacht (`(forced?)`); bildbasierte Spuren ohne
+  Track-Flag werden als „einzelne Forced-Einblendungen nicht abschliessend pruefbar" markiert.
+  Einzelne Forced-Einblendungen in PGS/VobSub sind ohne OCR/Vollanalyse nicht erkennbar.
+- **A02:** Text-Forced unveraendert; Default-Verhalten des MP4-Muxers dokumentiert (erste
+  Untertitelspur immer default=1, auch bei `-disposition 0`).
+- **A05:** RFC-Zuordnung korrigiert (RFC 9559 = Matroska, nicht ISOBMFF).
+- **Offen:** echte PGS-Testdaten (kein Encoder/keine Quelle), Kodi-Wiedergabe.
+- Stand: Version 3.48.0.0, `1Ausgabe\mkv2mp4_v3.48.exe`; lokaler Commit, gepusht.
+
 ### AUDIT-001 (2026-12-02)
 
 - Risikoorientiertes Vollaudit gegen Version 3.43 / Commit `2856f19f…`; keine Produktcode-Änderung,

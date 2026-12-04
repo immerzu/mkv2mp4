@@ -39,6 +39,8 @@ namespace Mkv2Mp4
         public bool Standard { get; set; }
         // Erzwungene Untertitel (disposition:forced) - unabhaengig von Standard/default.
         public bool Forced { get; set; }
+        // Spurtitel deutet auf erzwungene Untertitel, ohne nachgewiesene Forced-Kennzeichnung.
+        public bool ForcedVerdacht { get; set; }
         // Textuntertitel, der fuer MP4 nach mov_text konvertiert werden muss (nur forced).
         public bool Konvertieren { get; set; }
         public bool Kompatibel { get; set; }
@@ -1242,6 +1244,7 @@ $BTNSTYLE$
 
 
 
+
 #if DEBUG_INFO
                 // Testbuild: Dateiinformationen sofort oeffnen (Maus-Automation ist unzuverlaessig).
                 if (_jobs.Count > 0) DateiInfoZeigen(_jobs[0], false);
@@ -2188,26 +2191,7 @@ $BTNSTYLE$
             }
 
             _warteschlange.Clear();
-            // Erzwungene, bildbasierte Untertitel: MP4 kann sie nicht aufnehmen - der Benutzer
-            // entscheidet, ob diese Dateien ohne sie umgewandelt oder uebersprungen werden.
-            List<Job> forcedBild = new List<Job>();
-            foreach (Job j in _jobs)
-                if (j.ForcedBild && j.Status != JobStatus.Fertig) forcedBild.Add(j);
-            bool ohneForcedBild = false;
-            if (forcedBild.Count > 0)
-            {
-                MeldungDialog frage = new MeldungDialog(Texte.Titel, Texte.ForcedBildFrage(forcedBild.Count), 1);
-                frage.Owner = this;
-                frage.ShowDialog();
-                if (frage.Abgebrochen)
-                {
-                    Protokoll.Schreibe(ProtokollStufe.Info, "Forced-Untertitel-Frage abgebrochen, kein Lauf gestartet.");
-                    return;
-                }
-                ohneForcedBild = frage.Bestaetigt;
-                Protokoll.Schreibe(ProtokollStufe.Warnung, "Forced-Untertitel (bildbasiert): "
-                    + forcedBild.Count + " Datei(en) - " + (ohneForcedBild ? "ohne diese umwandeln" : "uebersprungen"));
-            }
+            _forcedFreigabe = null;   // pro Lauf neu entscheiden (zentral in ForcedPruefen)
             if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
             // Dateien ohne Entscheidung nur als "Auswahl" markieren; kompatible laufen unabhaengig weiter.
             int offen = 0;
@@ -2246,21 +2230,11 @@ $BTNSTYLE$
                     // Zwischenzeitlich entstandene Zieldateien bleiben erhalten und werden beim
                     // Bereitstellen atomar ersetzt - hier wird nichts geloescht.
                 }
-                // Bildbasierte Forced-Untertitel: ohne ausdrueckliche Freigabe nicht umwandeln.
-                if (j.ForcedBild)
-                {
-                    if (!ohneForcedBild)
-                    {
-                        Protokoll.Schreibe(ProtokollStufe.Warnung,
-                            "Uebersprungen (Forced-Untertitel nicht in MP4 moeglich): " + j.Name);
-                        continue;
-                    }
-                    j.Hinweis = Texte.ForcedBildHinweis;
-                }
+                // Bildbasierte Forced-Untertitel werden zentral in ForcedPruefen behandelt.
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
                 j.Fehler = null;
-                if (!j.ForcedBild) j.Hinweis = null;
+                j.Hinweis = null;
                 j.Untertitel = 0;
                 j.WeitereVideo = 0;
                 foreach (Spur s in j.Spuren)
@@ -2307,7 +2281,13 @@ $BTNSTYLE$
             if (_abbrechen || _pausiert) return;
 
             Job job = null;
-            if (_warteschlange.Count > 0) job = _warteschlange.Dequeue();
+            while (_warteschlange.Count > 0)
+            {
+                job = _warteschlange.Dequeue();
+                if (ForcedPruefen(job)) break;
+                if (_abbrechen) return;
+                job = null;
+            }
             if (job == null)
             {
                 // Verzoegert abschliessen: gleichzeitig endende Jobs sollen erst ihre Zaehlung
@@ -3290,6 +3270,9 @@ $BTNSTYLE$
                 s.Titel = Feld(felder, "tag:title");
                 s.Standard = standard;
                 s.Forced = forced;
+                s.ForcedVerdacht = !forced && typ == "subtitle" && !string.IsNullOrEmpty(s.Titel)
+                    && (s.Titel.IndexOf("forced", StringComparison.OrdinalIgnoreCase) >= 0
+                        || s.Titel.IndexOf("erzwungen", StringComparison.OrdinalIgnoreCase) >= 0);
                 bool ignorierbar;
                 s.Kompatibel = IstKompatibel(typ, codec, attached, forced, out grund, out ignorierbar);
                 s.Konvertieren = typ == "subtitle" && forced && s.Kompatibel
@@ -3300,6 +3283,11 @@ $BTNSTYLE$
                 s.Ausgewaehlt = s.Kompatibel;
                 s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
                 if (forced && typ == "subtitle") s.Bezeichnung += " (forced)";
+                else if (s.ForcedVerdacht) s.Bezeichnung += " (forced?)";
+                // Bildbasierte Untertitel: einzelne Forced-Einblendungen sind ohne Vollanalyse
+                // nicht abschliessend pruefbar - ausdruecklich kennzeichnen.
+                if (typ == "subtitle" && !s.Kompatibel && IstBildUntertitel(codec))
+                    s.Grund = (s.Grund ?? "") + "; einzelne Forced-Einblendungen nicht abschliessend pruefbar";
                 s.Details = Details(typ, felder);
                 spuren.Add(s);
             }
@@ -3361,6 +3349,15 @@ $BTNSTYLE$
                 return string.Join(", ", teile.ToArray());
             }
             return "";
+        }
+
+        // Bildbasierte Untertitelformate (MP4 kann sie nicht aufnehmen).
+        private static bool IstBildUntertitel(string codec)
+        {
+            if (string.IsNullOrEmpty(codec)) return false;
+            string c = codec.ToLowerInvariant();
+            return c == "pgs" || c == "hdmv_pgs_subtitle" || c == "dvd_subtitle" || c == "dvdsub"
+                || c == "dvbsub" || c == "dvb_subtitle" || c == "xsub" || c == "dvb_teletext";
         }
 
         private static string Bezeichnung(string typ, int nr, string titel)
@@ -3834,6 +3831,41 @@ $BTNSTYLE$
                     StarteNaechsten();
                 }
             }
+        }
+
+        // Zentrale Forced-Pruefung fuer jeden Start (Stapel, Spurauswahl, nachtraeglich
+        // hinzugefuegte Dateien): nicht integrierbare Forced-Untertitel nur mit Freigabe weglassen.
+        private bool? _forcedFreigabe;
+
+        private bool ForcedPruefen(Job j)
+        {
+            if (j == null || !j.ForcedBild) return true;
+            if (_forcedFreigabe == null)
+            {
+                MeldungDialog frage = new MeldungDialog(Texte.Titel, Texte.ForcedBildFrage(1), 1);
+                frage.Owner = this;
+                frage.ShowDialog();
+                if (frage.Abgebrochen)
+                {
+                    Protokoll.Schreibe(ProtokollStufe.Info, "Forced-Untertitel-Frage abgebrochen, Lauf wird beendet.");
+                    Abbrechen();
+                    return false;
+                }
+                _forcedFreigabe = frage.Bestaetigt;
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Forced-Untertitel (bildbasiert): "
+                    + (_forcedFreigabe.Value ? "ohne diese umwandeln" : "Dateien werden uebersprungen"));
+            }
+            if (_forcedFreigabe == false)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung,
+                    "Uebersprungen (Forced-Untertitel nicht in MP4 moeglich): " + j.Name);
+                j.Status = JobStatus.Bereit;
+                j.Hinweis = Texte.ForcedBildHinweis;
+                StatistikAktualisieren();
+                return false;
+            }
+            j.Hinweis = Texte.ForcedBildHinweis;
+            return true;
         }
 
         // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).

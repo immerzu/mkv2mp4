@@ -104,7 +104,9 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   "Untertitel 1 (forced)" in the list. Text-based forced tracks (SRT/ASS) are converted to mov_text
   and stored with the `forced` flag in the MP4, so the player shows them automatically. Image-based
   forced subtitles (PGS/VobSub) cannot be stored in MP4: before the run the user decides whether to
-  convert without them, skip the file, or cancel.
+  convert without them, skip the file, or cancel. Track titles containing "forced" only count as a
+  suspicion (`(forced?)`); single forced events inside an image-based track cannot be verified
+  without OCR and are marked as such in the track dialog.
 - Pause stops feeding new files; running files finish first.
 - Cancel terminates running processes and deletes partially written outputs. The run is then fully
   reset: all files are back in the list (status "Ready"/"Present"), every progress bar and counter is
@@ -270,6 +272,9 @@ not versioned; the EXE is attached as a release asset.
   gespeichert, sodass der Player sie automatisch einblendet. Bildbasierte Forced-Untertitel
   (PGS/VobSub) kann MP4 technisch nicht aufnehmen: Vor dem Lauf entscheidet der Benutzer, ob die
   Datei ohne diese Untertitel umgewandelt, übersprungen oder der Lauf abgebrochen wird.
+  Spurtitel mit „forced"/„erzwungen" gelten nur als Verdacht (`(forced?)`); einzelne erzwungene
+  Einblendungen innerhalb einer bildbasierten Spur sind ohne OCR nicht abschließend prüfbar und
+  werden im Spurdialog als solche gekennzeichnet.
 - Weitere Videospuren werden übernommen, wenn sie kompatibel und ausgewählt sind; nicht
   ausgewählte werden als „Fertig (1. Video)" gemeldet.
 - Pause stoppt den Nachschub; laufende Dateien werden zu Ende geführt.
