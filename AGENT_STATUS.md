@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.51.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.52.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -851,6 +851,20 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   erneute Verarbeitung nach Prüfbefund ohne alte Warnung, UT-Hänger (Testbuild 5 s) und
   Remux-Hänger, WM_CLOSE ohne zweiten Klick.
 - Stand: Version 3.51.0.0, `1Ausgabe\mkv2mp4_v3.51.exe`; Commit und Push auf `main`.
+
+### v3.52 — FIX-038: Task- und Überschreibsicherheit
+
+- **A01:** `Arbeite` prüft die Gültigkeit **vor** der ersten Analyse und vor jeder Änderung
+  gemeinsamer Job-Daten. `StarteFfmpeg`/`ExtrahiereUntertitel` starten und registrieren den Prozess
+  im selben `_prozessLock`, das `Abbrechen` beim Beenden hält. Veraltete Tasks starten weder
+  Analyse noch Prozess.
+- **A02:** Dateimerkmale werden **vor** der Überschreibabfrage erfasst; die Freigabe gilt nur für
+  die konkreten, abgefragten Zieldateien. Während der Abfrage neu entstandene oder veränderte
+  MP4s werden ohne erneute Freigabe nicht ersetzt (Warnung im Protokoll).
+- **Nachweise:** Verzögerter Task-Start (Testbuild 3 s) mit Abbruch/Neustart: ein Start, 0 Temp.
+  Überschreibabfrage: neue ovB.mp4 und geänderte ovA.mp4 SHA-256 unverändert; reguläres
+  Überschreiben funktioniert.
+- Stand: Version 3.52.0.0, `1Ausgabe\mkv2mp4_v3.52.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

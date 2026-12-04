@@ -2201,7 +2201,26 @@ $BTNSTYLE$
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fertig) continue;
-                if (File.Exists(j.Ziel)) { vorhanden.Add(j); continue; }
+                j.ZielAltGroesse = 0;
+                j.ZielAltMtime = DateTime.MinValue;
+                if (File.Exists(j.Ziel))
+                {
+                    vorhanden.Add(j);
+                    // Dateimerkmale VOR der Benutzerabfrage festhalten; nur diese konkrete
+                    // Datei darf spaeter mit dieser Freigabe ersetzt werden.
+                    try
+                    {
+                        FileInfo fi = new FileInfo(j.Ziel);
+                        j.ZielAltGroesse = fi.Length;
+                        j.ZielAltMtime = fi.LastWriteTimeUtc;
+                    }
+                    catch
+                    {
+                        j.ZielAltGroesse = -1;
+                        j.ZielAltMtime = DateTime.MinValue;
+                    }
+                    continue;
+                }
                 if (j.Status == JobStatus.Vorhanden)
                 {
                     j.Status = JobStatus.Bereit;
@@ -2254,6 +2273,7 @@ $BTNSTYLE$
 
             _warteschlange.Clear();
             _forcedFreigabe = null;   // pro Lauf neu entscheiden (zentral in ForcedPruefen)
+            HashSet<Job> abgefragt = new HashSet<Job>(vorhanden);
             if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
             // Dateien ohne Entscheidung nur als "Auswahl" markieren; kompatible laufen unabhaengig weiter.
             int offen = 0;
@@ -2269,28 +2289,35 @@ $BTNSTYLE$
             {
                 if (j.Status == JobStatus.Fertig) continue;
                 if (j.Spuren == null) continue;
-                // Freigabe und Dateimerkmale gelten nur fuer den aktuellen Lauf.
+                // Freigabe gilt nur fuer die konkrete Zieldatei aus der Abfrage.
                 j.Ueberschreiben = false;
-                j.ZielAltGroesse = 0;
-                j.ZielAltMtime = DateTime.MinValue;
                 if (j.Status == JobStatus.Auswahl && !j.AuswahlBestaetigt) continue;
                 if (File.Exists(j.Ziel))
                 {
+                    // Nicht Gegenstand der Abfrage (z. B. waehrend der Abfrage entstanden):
+                    // niemals ohne erneute Freigabe ersetzen.
+                    if (!abgefragt.Contains(j))
+                    {
+                        Protokoll.Schreibe(ProtokollStufe.Warnung,
+                            "Zieldatei zwischenzeitlich entstanden - nicht ueberschrieben: " + j.Name);
+                        continue;
+                    }
                     if (!ueberschreiben) continue;
-                    // Freigabe gilt genau fuer diese vorgefundene Zieldatei.
-                    j.Ueberschreiben = true;
+                    bool unveraendert;
                     try
                     {
-                        FileInfo fi = new FileInfo(j.Ziel);
-                        j.ZielAltGroesse = fi.Length;
-                        j.ZielAltMtime = fi.LastWriteTimeUtc;
+                        FileInfo jetzt = new FileInfo(j.Ziel);
+                        unveraendert = jetzt.Length == j.ZielAltGroesse
+                            && jetzt.LastWriteTimeUtc == j.ZielAltMtime;
                     }
-                    catch { j.Ueberschreiben = false; }
-                }
-                else
-                {
-                    // Zwischenzeitlich entstandene Zieldateien bleiben erhalten und werden beim
-                    // Bereitstellen atomar ersetzt - hier wird nichts geloescht.
+                    catch { unveraendert = false; }
+                    if (!unveraendert)
+                    {
+                        Protokoll.Schreibe(ProtokollStufe.Warnung,
+                            "Zieldatei seit der Abfrage geaendert - nicht ueberschrieben: " + j.Name);
+                        continue;
+                    }
+                    j.Ueberschreiben = true;
                 }
                 // Bildbasierte Forced-Untertitel werden zentral in ForcedPruefen behandelt.
                 j.Status = JobStatus.Wartet;
@@ -2407,6 +2434,14 @@ $BTNSTYLE$
 
         private void Arbeite(Job j, int lauf)
         {
+            // Veralteter Task: keine Analyse, keine Aenderung gemeinsamer Job-Daten,
+            // kein Prozessstart. Die Pruefung steht vor der ersten Analyse.
+            if (_abbrechen || lauf != _laufId) return;
+#if AUDIT_DELAY
+            // Nur Testbuild: verzøgerter Task-Start, um Abbruch/Neustart zu provozieren.
+            System.Threading.Thread.Sleep(3000);
+            if (_abbrechen || lauf != _laufId) return;
+#endif
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
             string temp = null;
@@ -2655,8 +2690,12 @@ $BTNSTYLE$
             System.Threading.Timer waechter = null;
             try
             {
-                p = Process.Start(psi);
-                lock (_prozessLock) { _prozesse.Add(p); }
+                lock (_prozessLock)
+                {
+                    if (_abbrechen || lauf != _laufId) return false;
+                    p = Process.Start(psi);
+                    _prozesse.Add(p);
+                }
                 Task<string> errTask = p.StandardError.ReadToEndAsync();
                 long letzteAktivitaet = DateTime.UtcNow.Ticks;
                 int haengt = 0;
@@ -3300,8 +3339,20 @@ $BTNSTYLE$
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
 
-            Process p = Process.Start(psi);
-            lock (_prozessLock) { _prozesse.Add(p); }
+            // Prozessstart und Registrierung im selben kritischen Abschnitt wie Abbrechen:
+            // entweder ist der Prozess registriert und wird beim Abbruch beendet, oder er
+            // startet nach bereits erfolgtem Abbruch gar nicht.
+            Process p;
+            lock (_prozessLock)
+            {
+                if (_abbrechen || lauf != _laufId)
+                {
+                    stderr = "Abgebrochen - kein Prozess gestartet.";
+                    return -2;
+                }
+                p = Process.Start(psi);
+                _prozesse.Add(p);
+            }
 
             // Groesse der Quelle als zweiter, unabhaengiger Fortschrittswert: am Ende des Remux
             // schreibt ffmpeg noch gepufferte Daten, waehrend out_time bereits am Ende steht.

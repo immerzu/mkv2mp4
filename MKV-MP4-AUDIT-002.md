@@ -265,3 +265,7 @@ bereinigt, `PruefWarnung` je Vorgang zurückgesetzt, Prozessende/stderr-Auswertu
 Untertitel-Extraktion auf Fortschritts-/Inaktivitätsüberwachung umgestellt. Der P0-Risikofall
 AUD2-007 wurde bereits in v3.50 behoben; die Dokumentation wurde nicht als Datenverlustnachweis
 ausgegeben.
+**FIX-038 (v3.52):** Task-Gültigkeit wird vor der ersten Analyse geprüft; Prozessstart und
+Registrierung liegen im selben Lock wie der Abbruch. Die Überschreibfreigabe gilt nur für die vor
+der Abfrage erfassten Zieldateien; während der Abfrage neu entstandene oder veränderte MP4s bleiben
+ohne erneute Freigabe unverändert.
