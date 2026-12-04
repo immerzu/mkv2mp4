@@ -31,7 +31,7 @@ Statuszeichen: **bestanden** · **Befund** · **teilweise** · **nicht prüfbar*
 | A03.1 | Änderungen FEATURE-033 / FIX-034/035 prüfen | bestanden | Forced-Erkennung, Konvertierung, Dispositionen, zentrale Freigabe und Hinweise im Code geprüft; v3.49-Tests bleiben gültig (Code unverändert). |
 | A03.2 | Forced-/Default, Titelverdacht, interne Forced-Einblendungen | teilweise | Track-Flag und Titelverdacht werden erkannt; einzelne Forced-Events in PGS/VobSub ohne Flag sind ohne OCR/Dekodierung nicht erkennbar und lösen die konservative Abfrage aus (dokumentiert, kein Programmierfehler). |
 | A03.3 | Text-Konvertierung: Inhalt und Zeiten | bestanden | `mov_text`, `forced=1`, Text und Zeiten (00:00:01–00:00:03) erhalten; ASS-Formatierung entfällt konstruktionsbedingt. |
-| A03.4 | Bildbasierte und unbekannte inkompatible Forced-Formate | bestanden | Jede inkompatible bildbasierte Spur löst die Abfrage aus; „Nein“ überspringt, „Ja“ wandelt ohne sie um. |
+| A03.4 | Bildbasierte und unbekannte inkompatible Forced-Formate | Befund | Bildbasierte Spuren lösten die Abfrage aus; **nicht bildbasierte inkompatible Forced-Formate** (z. B. fremde Text-Codecs) wurden ohne Abfrage ausgelassen (AUD2-015, in FIX-036 behoben). |
 | A03.5 | Sicherheitsabfragen, Freigaben, Überspringen, Warnungen | bestanden | Freigabe je Lauf; Warnhinweis bleibt bis Abschluss; Übersprungene zählen nicht als fertig; Protokoll nennt die ausgelassenen Spuren. |
 | A03.6 | Alle Startwege inkl. Spurauswahl, Drag & Drop, Nachzügler | teilweise | Stapelstart, Spurauswahl und nachträgliches Hinzufügen praktisch geprüft; Drag & Drop nutzt denselben `DateienHinzufuegen`-Pfad, nicht erneut praktisch geprüft. |
 | A03.7 | Mehrere betroffene Dateien, offene modale Dialoge | Befund | Während einer offenen Forced-Abfrage kann ein parallel endender Job `StarteNaechsten` erneut aufrufen und einen zweiten modalen Dialog öffnen (AUD2-004). |
@@ -74,7 +74,7 @@ Statuszeichen: **bestanden** · **Befund** · **teilweise** · **nicht prüfbar*
 | # | Prüfpunkt | Status | Ergebnis |
 |---|---|---|---|
 | A07.1 | Start, Einlesen, Audio-Prüfung, Remux, Paketprüfung messen | bestanden | Start bis Fenster 536 ms; 20 Dateien einlesen 1,6 s; 605 MB remux 0,7 s, Prüfung 0,7 s; Audio-Prüfung 40-s-Datei ~130 ms. |
-| A07.2 | CPU-, RAM-, Datenträgerbelastung | bestanden | 20 Dateien: 111,7 MB WorkingSet, 104,3 MB privat; 605-MB-Remux ohne Auffälligkeit. |
+| A07.2 | CPU-, RAM-, Datenträgerbelastung | teilweise | RAM gemessen (111,7 MB WorkingSet, 104,3 MB privat); CPU und Datenträger nicht separat gemessen. |
 | A07.3 | Netzwerkzugriffe, unnötige vollständige Durchläufe | teilweise | Keine Netzwerkdateien verfügbar; Code: Audio-Prüfung überspringt Netzwerk/Reparse-Points, Paketprüfung liest Quelle und Ziel vollständig (notwendig für Paketzahlen). |
 | A07.4 | Lokale und Netzwerkdateien getrennt | teilweise | Nur lokal gemessen; Netzwerkverhalten aus AUDIT-001 (198 Dateien/38 s) und Code. |
 | A07.5 | Verschlechterungen gegenüber früheren Messungen | bestanden | Keine Verschlechterung erkennbar; Einlesen ist seit v3.45 asynchron (vorher UI-blockierend). |
@@ -113,11 +113,13 @@ Statuszeichen: **bestanden** · **Befund** · **teilweise** · **nicht prüfbar*
 
 | Status | Anzahl |
 |---|---|
-| bestanden | 29 |
-| Befund | 16 |
-| teilweise | 9 |
+| bestanden | 27 |
+| Befund | 17 |
+| teilweise | 10 |
 | nicht prüfbar | 1 |
 | nicht anwendbar | 0 |
 | **Summe** | **55** |
 
-Befunde: **5 × P2, 6 × P3, 3 × P4**; kein P0/P1. Zusammenführung: AUD2-002 enthält Doppelstart und ungezählten Fehler (eine Ursache).
+Befunde: **5 × P2, 6 × P3, 3 × P4**; kein P0/P1. Korrektur nach dem Review von Agent A:
+A03.4 ist ein Befund (AUD2-015), A07.2 nur teilweise geprüft. Zusammenführung: AUD2-002 enthält
+Doppelstart und ungezählten Fehler (eine Ursache).

@@ -17,8 +17,9 @@ Checkliste: `MKV-MP4-AUDIT-002-CHECKLISTE.md` (55 Prüfpunkte)
 
 ## 2. Ergebnis im Überblick
 
-**55 Prüfpunkte: 29 bestanden, 16 mit Befund, 9 teilweise, 1 nicht prüfbar, 0 nicht anwendbar.**
-**14 eigenständige Befunde: 5 × P2, 6 × P3, 3 × P4. Kein P0, kein P1.**
+**55 Prüfpunkte: 27 bestanden, 17 mit Befund, 10 teilweise, 1 nicht prüfbar, 0 nicht anwendbar.**
+**15 eigenständige Befunde: 6 × P2, 6 × P3, 3 × P4. Kein P0, kein P1.** (Korrektur nach dem Review
+von Agent A: A03.4 ist ein Befund, A07.2 nur teilweise geprüft; AUD2-015 ergänzt.)
 
 Die Kernfunktion (verlustfreies Remux, Temp+atomarer Ersatz, Forced-Behandlung, asynchrones Einlesen, Log-Rotation) ist tragfähig. Die P2-Befunde betreffen Randabläufe: Aufräumen nach Abbruch, doppelte Einreihung, irreführende Fertig-Meldung bei beschädigter Quelle sowie zwei Dialog-/Einlese-Rennen.
 
@@ -146,7 +147,7 @@ Die Kernfunktion (verlustfreies Remux, Temp+atomarer Ersatz, Forced-Behandlung, 
 
 ## 6. Praktische Prüfungen und Messungen
 
-Testdaten: synthetische MKV mit Video/2 Audio/3 UT (2 normal, 1 forced), 2 Kapitel, Titel-Metadaten; 605-MB-MKV; defekte und tonlose MKV; vorhandene MP4; synthetische PGS (aus FIX-035).
+Testdaten: synthetische MKV mit Video/2 Audio/3 UT (2 normal, 1 forced), 2 Kapitel, Titel-Metadaten; 605-MB-MKV; defekte MKV und MKV ohne Videospur; vorhandene MP4; synthetische PGS (aus FIX-035).
 
 | Prüfung | Ergebnis |
 |---|---|
@@ -157,7 +158,7 @@ Testdaten: synthetische MKV mit Video/2 Audio/3 UT (2 normal, 1 forced), 2 Kapit
 | Überschreiben + Abbruch | alte 605-MB-MP4 byte-identisch erhalten; Temp-Rest 605,3 MB (AUD2-001) |
 | Doppelte Einreihung | d12 zweimal konvertiert, zweiter Lauf Fehler, Oberfläche „12 von 12, 0 Fehler“ (AUD2-002) |
 | Beschädigte Quelle | MP4 1,08 s statt 40 s, Status „Fertig“, Warnung nur im Log (AUD2-003) |
-| Tonlose MKV | Fehler „keine Videospur“, keine MP4, Quelle unverändert |
+| MKV ohne Videospur | Fehler "keine Videospur", keine MP4, Quelle unverändert |
 | Einlesen/Messung | Start bis Fenster 536 ms; 20 Dateien 1,6 s; RAM 111,7 MB WorkingSet / 104,3 MB privat |
 | Remux/Prüfung 605 MB | 0,7 s Remux, 0,7 s Prüfung |
 | Audio-Prüfung 40 s | ~130 ms (3 Stichproben) |
@@ -202,9 +203,36 @@ Testdaten: synthetische MKV mit Video/2 Audio/3 UT (2 normal, 1 forced), 2 Kapit
 8. **AUD2-012/013/014** (P4) — Härtungen und Wartbarkeit.
 
 ## 11. Nachweise
-
-- Testskripte (außerhalb des Repos): `C:\Users\lolo\AppData\Local\mkv2mp4-audit\audit002.ps1`, `aud2ut.ps1`, `aud2dup.ps1`, `aud2dup2.ps1`.
-- Testdaten: `C:\Users\lolo\AppData\Local\Temp\opencode\audit002\medien\` (synthetisch, nicht im Repo).
+- Testskripte (außerhalb des Repos): `%LOCALAPPDATA%\mkv2mp4-audit\audit002.ps1`, `aud2ut.ps1`, `aud2dup.ps1`, `aud2dup2.ps1`.
+- Testdaten: `%TEMP%\opencode\audit002\medien\` (synthetisch, nicht im Repo).
 - Logs: `%TEMP%\audit002\log\mkv2mp4_2026-12-04_14-58-*.log`, `…_15-00-22.log`, `…_15-01-10.log`.
 - Kontrollbuild: `%TEMP%\audit002\mkv2mp4_audit002.exe`.
 - Der 605-MB-Temp-Rest wurde nach der Dokumentation entfernt (Nachweis: Dateiname, Größe und Zeitstempel oben).
+
+## 12. Nachtrag FIX-036 (2026-12-04)
+
+Behebungsstand nach Version 3.50 (Details in `MKV-MP4-FIX-036.md`):
+
+| Befund | Status | Kurzbeleg |
+|---|---|---|
+| AUD2-001 Temp-Rest | behoben | Temp an den Task gebunden, Löschung unabhängig von `_laufId`; Abbruch-Test: 0 Reste |
+| AUD2-002 Doppel-Queue | behoben | `Einreihen()` mit Duplikatschutz; 12er-Stapel: 12×1 Start, 0 Fehler |
+| AUD2-003 Fertig trotz Prüfabweichung | behoben | Prüf-Warnung am Job und in der Abschlussmeldung; Überschreiben wird bei Befund verweigert |
+| AUD2-004 doppelter Forced-Dialog | behoben | `StarteNaechsten` prüft `_forcedFrageOffen` |
+| AUD2-005 Direktstart beim Einlesen | behoben | `SpurenWaehlen` prüft `_einleseLaeuft` |
+| AUD2-006 Codec-Fehler bei Konvertierung | behoben | Prüfung erwartet `mov_text`; Dauer nur Video/Ton; keine Warnung bei Forced-SRT |
+| AUD2-007 UT-Extraktion TOCTOU | behoben | eigene Temp + `File.Move` ohne Überschreiben; vorhandene Datei blieb unverändert |
+| AUD2-008 zwei Klicks beim Schließen | behoben | `Close()` nach Abbruch; WM_CLOSE-Test: Prozess endet |
+| AUD2-009 Doku-Widersprüche | behoben | README/AGENTS/HANDOVER/AGENT_STATUS aktualisiert, Pfade anonymisiert |
+| AUD2-010 toter `Aufraeumen(Job)` | behoben | Methode entfernt |
+| AUD2-011 unbegrenzte Wartezeit | behoben | Inaktivitäts-Watchdog 10 min / Untertitel 15 min; Hänger-Test (Testbuild 5 s) |
+| AUD2-012 `Helfer.Q` | behoben | Backslashes vor Quotes verdoppelt |
+| AUD2-013 Protokoll-Race | behoben | `GespeichertBis` nur um geschriebene Zeilen |
+| AUD2-014 Wartbarkeit | dokumentiert | bewusst nicht umgebaut (keine Architekturänderung nur wegen Zeilenzahl) |
+
+**AUD2-015 — P2 — Forced-Abfrage nur für Bildformate** (Restbefund aus der unabhängigen Prüfung):
+Inkompatible **nicht bildbasierte** Forced-Formate lösten keine Abfrage aus. Behoben: Die Bedingung
+umfasst jetzt jede inkompatible Spur mit Forced-Flag oder Verdacht; bildbasierte Spuren ohne Flag
+bleiben konservativ. Nachweis: Code + unveränderte PGS-Abfragen; ein praktischer Test mit einem
+fremden Text-Codec war nicht erzeugbar, weil der Matroska-Muxer z. B. `sami` nicht annimmt.
+

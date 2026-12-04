@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.49.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-04, v3.50.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -805,6 +805,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Duplikation:** 0 Klone.
 - Dokumente: `MKV-MP4-AUDIT-002-CHECKLISTE.md`, `MKV-MP4-AUDIT-002.md`.
 - Stand: Version 3.49.0.0, Auditdokumentation committet; **keine Codeänderung**.
+
+### v3.50 — FIX-036: Befunde aus AUDIT-002
+
+- **A01:** Temporäre Ausgabe an den Task gebunden (lokaler Pfad, eindeutiger Name); Löschung nach
+  Abbruch unabhängig von `_laufId`; Prozessstart nach Abbruch verhindert. Untertitel-Extraktion
+  schreibt in eine eigene Temp-Datei und stellt sie ohne Überschreiben bereit (`File.Move`,
+  fortlaufende Nummerierung); Fehler löschen nur die eigene Temp.
+- **A02:** `Einreihen()` mit Duplikatschutz; `StarteNaechsten` überspringt aktive/fertige Jobs;
+  `SpurenWaehlen` ist während des Einlesens und für laufende Jobs gesperrt; `_forcedFrageOffen`
+  verhindert verschachtelte Forced-Dialoge.
+- **A03:** Prüfung erwartet bei konvertierten Untertiteln `mov_text`; Dauerprüfung nur über Video/
+  Ton; Prüfbefund wird als Hinweis am Job und in der Abschlussmeldung („N mit Pruefwarnung“)
+  sichtbar; bei vorhandener MP4 verhindert ein Prüfbefund den stillen Ersatz.
+- **A04:** Forced-Abfrage gilt für **alle** inkompatiblen Untertitelspuren mit Forced-Flag oder
+  Verdacht (nicht nur Bildformate); bildbasierte Spuren ohne Flag bleiben konservativ.
+- **A05:** Inaktivitäts-Watchdog für den Remux (10 min ohne Fortschritt), 15-min-Limit für die
+  Untertitel-Extraktion; Schließen während eines Laufs beendet die App nach dem Abbruch ohne
+  zweiten Klick.
+- **A06:** `Aufraeumen(Job)` entfernt; `Helfer.Q` maskiert Backslashes vor Quotes; Protokoll
+  fortschreibt nur tatsächlich geschriebene Zeilen.
+- **A07:** README DE/EN/RU, AGENTS.md (Release nur mit Freigabe), HANDOVER und AGENT_STATUS auf
+  v3.50; Auditdokumente anonymisiert und A03.4/A07.2 korrigiert.
+- **Nachweise:** 12er-Stapel ohne Doppelstart (12×1), Abbruch ohne Temp-Rest bei unveränderter
+  MP4, beschädigte Quelle mit sichtbarer Prüfwarnung, Forced-SRT ohne falsche Codec-Warnung,
+  PGS-Abfragen unverändert, Hänger-Test (Testbuild 5 s) mit Fehler statt Hänger.
+- Stand: Version 3.50.0.0, `1Ausgabe\mkv2mp4_v3.50.exe`; Commit und Push auf `main`.
 
 ### AUDIT-001 (2026-12-02)
 

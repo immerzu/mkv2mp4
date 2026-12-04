@@ -77,7 +77,7 @@ Status: **B**estanden · **F** Befund · **T**eilweise · **N**icht prüfbar · 
 
 | Punkt | Status | Ergebnis |
 |---|---|---|
-| FFmpeg-/FFprobe-Version, Herkunft, Suchpfade | B | ffmpeg/ffprobe **9.1-full_build (gyan.dev)**, `C:\Users\lolo\AppData\Local\Microsoft\WinGet\Links\`; `FindTool` sucht zuerst neben der EXE, dann PATH. |
+| FFmpeg-/FFprobe-Version, Herkunft, Suchpfade | B | ffmpeg/ffprobe **9.1-full_build (gyan.dev)**, `%LOCALAPPDATA%\Microsoft\WinGet\Links\`; `FindTool` sucht zuerst neben der EXE, dann PATH. |
 | Sicherheitslücken, unsichere Aufrufe, manipulierte Medien | T | Keine Shell (`UseShellExecute=false`), Argumente gequotet, `-nostdin`; ffmpeg 9.1 aktuell (Security-Seite geprüft). Manipulierte Medien = Risiko im ffmpeg-Parser (extern). |
 | Portable-Regeln (`lastdir.txt`, `log\`) | B | `ProgrammOrdner()` = EXE-Verzeichnis; Logs in `log\`; keine AppData/Registry/Temp-Nutzung im Produktivcode (Tests getrennt). |
 | Protokollierung, Rotation, Grenzen, sensible Daten | F | MKV-AUD-004 (`ffmpeg_*.txt` ohne Rotation); `mkv2mp4_*.log` 20 Dateien/5 MB (B); keine sensiblen Daten beobachtet. |
@@ -87,7 +87,7 @@ Status: **B**estanden · **F** Befund · **T**eilweise · **N**icht prüfbar · 
 | Punkt | Status | Ergebnis |
 |---|---|---|
 | Buildskripte, Compiler, Manifest, Version, Artefakte | B | `build.ps1` (csc, /win32icon, /win32manifest, /resource), Version aus `version.txt`, `VersionInfo.cs` generiert; EXE in `dist\` und `1Ausgabe\`. |
-| Kontrollbuild isoliert, ohne Release-EXE zu überschreiben | B | Testbuilds nach `C:\Users\lolo\AppData\Local\mkv2mp4-audit\test-build\` (csc direkt) – Release-EXE unberührt. |
+| Kontrollbuild isoliert, ohne Release-EXE zu überschreiben | B | Testbuilds nach `%LOCALAPPDATA%\mkv2mp4-audit\test-build\` (csc direkt) – Release-EXE unberührt. |
 | Tests: Aussagekraft, Sicherheit, Abdeckung | T | Keine automatisierten Unit-Tests; Prüfungen über UI-Automation auf separatem Desktop (Skripte in `mkv2mp4-audit\`). |
 | Quelle/Version/Tag/Release | N | Audit ohne Netzwerkabgleich; lokal: Version 3.43, Tag v3.43 vorhanden (letzter veröffentlichter Stand geprüft in REL-027 für 3.34). |
 | README, AGENTS.md, AGENT_STATUS.md: Aktualität, Widersprüche | F | MKV-AUD-006 (README: „100 % am Ende" überholt); AGENTS.md Release-Body-Regel aktualisiert (B). |

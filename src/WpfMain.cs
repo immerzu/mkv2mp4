@@ -323,7 +323,7 @@ namespace Mkv2Mp4
                 : W("Konvertierung abgeschlossen", "Conversion finished");
         }
 
-        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt, int ohneVideo)
+        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt, int ohneVideo, int warnungen)
         {
             string s = De ? "Fertig: " + fertig + " von " + gesamt + " Datei(en)."
                           : "Done: " + fertig + " of " + gesamt + " file(s).";
@@ -331,6 +331,8 @@ namespace Mkv2Mp4
                                    : " " + ohneUt + " file(s) without subtitle tracks.";
             if (ohneVideo > 0) s += De ? " " + ohneVideo + " Datei(en) mit verworfener Videospur."
                                       : " " + ohneVideo + " file(s) with dropped video track.";
+            if (warnungen > 0) s += De ? " " + warnungen + " Datei(en) mit Pruefwarnung."
+                                       : " " + warnungen + " file(s) with verification warning.";
             return s;
         }
 
@@ -512,6 +514,9 @@ namespace Mkv2Mp4
         public bool Ueberschreiben { get; set; }
         public long ZielAltGroesse { get; set; }
         public DateTime ZielAltMtime { get; set; }
+        // Ergebnis der abschliessenden Paketpruefung (null = ohne Befund); bleibt als
+        // sichtbarer Hinweis bis zum Abschluss der Datei erhalten.
+        public string PruefWarnung { get; set; }
         // True, wenn die Datei erzwungene oder nicht abschliessend pruefbare bildbasierte
         // Untertitel enthaelt, die MP4 nicht aufnehmen kann (Entscheidung des Benutzers noetig).
         public bool ForcedBild { get; set; }
@@ -730,7 +735,27 @@ namespace Mkv2Mp4
 
         public static string Q(string s)
         {
-            return "\"" + s.Replace("\"", "\\\"") + "\"";
+            // Windows-Kommandozeile: Backslashes vor einem Anfuehrungszeichen und am Ende
+            // muessen verdoppelt werden, sonst wird die schliessende Quote escaped.
+            StringBuilder b = new StringBuilder((s ?? "").Length + 8);
+            b.Append('"');
+            int backslashes = 0;
+            foreach (char c in s ?? "")
+            {
+                if (c == '\\') { backslashes++; continue; }
+                if (c == '"')
+                {
+                    b.Append('\\', backslashes * 2 + 1);
+                    b.Append('"');
+                    backslashes = 0;
+                    continue;
+                }
+                if (backslashes > 0) { b.Append('\\', backslashes); backslashes = 0; }
+                b.Append(c);
+            }
+            if (backslashes > 0) b.Append('\\', backslashes * 2);
+            b.Append('"');
+            return b.ToString();
         }
 
         // Begrenzt einen Wert auf 0..max.
@@ -1081,7 +1106,7 @@ $BTNSTYLE$
         private bool _alleSpuren;
 
         // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
-        private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo;
+        private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo, _anzahlMitWarnung;
         private long _bytesGesamt;
 
 
@@ -1459,7 +1484,10 @@ $BTNSTYLE$
                 foreach (Spur s in spuren)
                 {
                     if (s.Typ != "subtitle") continue;
-                    if (!s.Kompatibel && IstBildUntertitel(s.Codec))
+                    // Jede inkompatible Spur mit nachgewiesener/vermuteter Forced-Kennzeichnung
+                    // braucht eine ausdrueckliche Entscheidung; bildbasierte Spuren ohne Flag
+                    // bleiben konservativ "nicht abschliessend pruefbar".
+                    if (!s.Kompatibel && (s.Forced || s.ForcedVerdacht || IstBildUntertitel(s.Codec)))
                     {
                         j.ForcedBild = true;
                         string art;
@@ -1558,7 +1586,7 @@ $BTNSTYLE$
                     j.Prozent = 0;
                     j.Fehler = null;
                     j.Hinweis = null;
-                    _warteschlange.Enqueue(j);
+                    Einreihen(j);
                 }
             }
             // Kumulativ: die Gesamtzahl ist die Zahl aller Dateien des Laufs (auch der bereits
@@ -1750,6 +1778,7 @@ $BTNSTYLE$
             _anzahlFertig = 0;
             _anzahlMitUt = 0;
             _anzahlMitVideo = 0;
+            _anzahlMitWarnung = 0;
             _bytesGesamt = 0;
             _barGesamt.Value = 0;
             _lblProzent.Text = Texte.ProzentNull;
@@ -2276,7 +2305,7 @@ $BTNSTYLE$
                     if (s.Typ == "subtitle") j.Untertitel++;
                     if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                 }
-                _warteschlange.Enqueue(j);
+                Einreihen(j);
             }
             if (_warteschlange.Count == 0)
             {
@@ -2294,6 +2323,10 @@ $BTNSTYLE$
             _laufStart = DateTime.Now;
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
             _fertigBytes = 0;
+            _anzahlFertig = 0;
+            _anzahlMitUt = 0;
+            _anzahlMitVideo = 0;
+            _anzahlMitWarnung = 0;
             _rateBytesProSek = 0;
             _restSek = 0;
             _letzteMessung = DateTime.MinValue;
@@ -2310,14 +2343,35 @@ $BTNSTYLE$
             StatistikAktualisieren();
         }
 
+        // Einreihen mit Duplikatschutz: jeder Job ist hoechstens einmal in der Warteschlange
+        // und nie gleichzeitig aktiv. Rueckgabe true, wenn tatsaechlich eingereiht wurde.
+        private bool Einreihen(Job j)
+        {
+            if (j == null) return false;
+            if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung || j.Status == JobStatus.Fertig)
+                return false;
+            if (_warteschlange.Contains(j)) return false;
+            _warteschlange.Enqueue(j);
+            return true;
+        }
+
         private void StarteNaechsten()
         {
             if (_abbrechen || _pausiert) return;
+            // Waehrend einer offenen Forced-Abfrage keine zweite modale Abfrage oeffnen.
+            if (_forcedFrageOffen) return;
 
             Job job = null;
             while (_warteschlange.Count > 0)
             {
                 job = _warteschlange.Dequeue();
+                // Bereits laufende oder abgeschlossene Jobs nie ein zweites Mal starten.
+                if (job.Status == JobStatus.Aktiv || job.Status == JobStatus.Pruefung
+                    || job.Status == JobStatus.Fertig)
+                {
+                    job = null;
+                    continue;
+                }
                 if (ForcedPruefen(job)) break;
                 if (_abbrechen) return;
                 job = null;
@@ -2333,7 +2387,7 @@ $BTNSTYLE$
 
             int slot = -1;
             for (int s = 0; s < MaxSlots; s++) if (!_slots[s]) { slot = s; break; }
-            if (slot < 0) { _warteschlange.Enqueue(job); return; }
+            if (slot < 0) { _warteschlange.Enqueue(job); return; }   // bereits aus der Queue entfernt
 
             _slots[slot] = true;
             job.Slot = slot + 1;
@@ -2351,6 +2405,7 @@ $BTNSTYLE$
             int lauf = _laufId;
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
+            string temp = null;
             try
             {
                 double dauer;
@@ -2361,27 +2416,28 @@ $BTNSTYLE$
                 if (!string.IsNullOrEmpty(ordner) && !Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
 
                 // Ausgabe zunaechst in eine eigene temporaere Datei im Zielordner - die vorhandene
-                // MP4 wird erst nach erfolgreichem Remux und bestandener Pruefung ersetzt.
-                j.Temp = j.Ziel + "." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
+                // MP4 wird erst nach erfolgreichem Remux und bestandener Pruefung ersetzt. Der
+                // Pfad bleibt als lokale Variable an diesen Task gebunden; ein spaeterer Lauf
+                // kann damit nie die Datei eines alten Tasks loeschen oder ueberschreiben.
+                temp = j.Ziel + "." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
+                j.Temp = temp;
+                if (_abbrechen || lauf != _laufId) { TempLoeschen(temp); return; }
 
                 Protokoll.Schreibe(ProtokollStufe.Info, "Konvertierung gestartet: " + j.Name
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
 
                 string stderr;
-                int code = StarteFfmpeg(j, lauf, out stderr);
+                int code = StarteFfmpeg(j, temp, lauf, out stderr);
                 remuxMs = uhr.ElapsedMilliseconds;
-                if (_abbrechen)
+                if (_abbrechen || lauf != _laufId)
                 {
-                    // Nur die eigene, unvollstaendige Datei entfernen (nicht die eines neuen Laufs).
-                    if (lauf == _laufId)
-                    {
-                        TempLoeschen(j);
+                    TempLoeschen(temp);
+                    if (_abbrechen)
                         Protokoll.Schreibe(ProtokollStufe.Warnung, "Abgebrochen: " + j.Name
                             + " nach " + Sekunden(remuxMs) + " - unvollstaendige Ausgabe entfernt.");
-                    }
                     return;
                 }
-                if (code != 0 || !File.Exists(j.Temp))
+                if (code != 0 || !File.Exists(temp))
                     throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
 
                 // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
@@ -2392,21 +2448,32 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Umwandlung fertig: " + j.Name + " (" + Sekunden(remuxMs) + ")");
 
                 long pruefStart = uhr.ElapsedMilliseconds;
-                string pruef = PruefePakete(j, lauf, j.Temp);
+                string pruef = PruefePakete(j, lauf, temp);
                 pruefMs = uhr.ElapsedMilliseconds - pruefStart;
-                // Die Integritaetspruefung blockiert nicht mehr: Der Remux ist der Massstab.
-                // Abweichungen werden als Warnung protokolliert, die MP4 bleibt erhalten.
+                // Die Integritaetspruefung blockiert nicht: Der Remux ist der Massstab.
+                // Abweichungen werden als Warnung protokolliert und bleiben als Hinweis sichtbar.
                 if (pruef != null)
+                {
+                    j.PruefWarnung = pruef;
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "Pruefung: " + j.Name + ": " + pruef
                         + " - MP4 bleibt erhalten (Remux war erfolgreich).");
+                    // Eine bereits vorhandene MP4 wird bei nachgewiesener Abweichung nicht
+                    // stillschweigend durch die mangelhafte Ausgabe ersetzt.
+                    if (j.Ueberschreiben)
+                    {
+                        TempLoeschen(temp);
+                        throw new InvalidOperationException("Pruefung: " + pruef
+                            + " - vorhandene MP4 bleibt erhalten.");
+                    }
+                }
 
                 // Erst jetzt bereitstellen: atomarer Ersatz, vorhandene MP4 bleibt bei Fehler erhalten.
                 if (_abbrechen || lauf != _laufId)
                 {
-                    TempLoeschen(j);
+                    TempLoeschen(temp);
                     return;
                 }
-                string ersatzFehler = Bereitstellen(j, j.Temp);
+                string ersatzFehler = Bereitstellen(j, temp);
                 if (ersatzFehler != null)
                     throw new InvalidOperationException(ersatzFehler);
 
@@ -2433,7 +2500,7 @@ $BTNSTYLE$
                 if (lauf == _laufId && !_abbrechen) { j.Status = JobStatus.Fehler; j.Fehler = grund; j.Hinweis = grund; }
                 if (lauf == _laufId)
                 {
-                    TempLoeschen(j);
+                    TempLoeschen(temp);
                     if (!_abbrechen)
                     {
                         if (fa != null)
@@ -2477,6 +2544,7 @@ $BTNSTYLE$
                             foreach (Spur s in j.Spuren)
                                 if (s.Typ == "video" && !s.Ausgewaehlt) videoVerworfen = true;
                         if (videoVerworfen) _anzahlMitVideo++;
+                        if (!string.IsNullOrEmpty(j.PruefWarnung)) _anzahlMitWarnung++;
                         _jobs.Remove(j);
                     }
                     StatistikAktualisieren();
@@ -2502,12 +2570,8 @@ $BTNSTYLE$
         }
 
         // Eindeutiger Name neben der MKV: <Basis>.<sprache>.<ext>, bei Kollision .2.
-        private static string UntertitelZiel(Job j, Spur s, string format, HashSet<string> belegt)
+        private static string UntertitelZiel(string basis, string sprache, string format, HashSet<string> belegt)
         {
-            string ordner = Path.GetDirectoryName(j.Ziel);
-            string basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(j.Ziel));
-            string sprache = string.IsNullOrEmpty(s.SpracheCode) || s.SpracheCode == "und"
-                ? "und" : s.SpracheCode.ToLowerInvariant();
             string kandidat = basis + "." + sprache + "." + format;
             int n = 2;
             while (belegt.Contains(kandidat) || File.Exists(kandidat))
@@ -2538,12 +2602,17 @@ $BTNSTYLE$
                     fehler++;
                     continue;
                 }
-                string ziel = UntertitelZiel(j, s, format, belegt);
+                string ordner = Path.GetDirectoryName(j.Ziel);
+                string basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(j.Ziel));
+                string sprache = string.IsNullOrEmpty(s.SpracheCode) || s.SpracheCode == "und"
+                    ? "und" : s.SpracheCode.ToLowerInvariant();
+                string ziel = UntertitelZiel(basis, sprache, format, belegt);
+                string gespeichert;
                 string utGrund;
-                if (ExtrahiereUntertitel(j, s, format, ziel, lauf, out utGrund))
+                if (ExtrahiereUntertitel(j, s, format, basis, sprache, lauf, out gespeichert, out utGrund))
                 {
                     ok++;
-                    Protokoll.Schreibe(ProtokollStufe.Erfolg, "Untertitel gespeichert: " + Path.GetFileName(ziel)
+                    Protokoll.Schreibe(ProtokollStufe.Erfolg, "Untertitel gespeichert: " + Path.GetFileName(gespeichert)
                         + " (" + s.Codec + ")");
                 }
                 else if (!_abbrechen && lauf == _laufId)
@@ -2557,12 +2626,18 @@ $BTNSTYLE$
             if (ok > 0 || fehler > 0) j.UtHinweis = Texte.UtErgebnis(ok, fehler);
         }
 
-        private bool ExtrahiereUntertitel(Job j, Spur s, string format, string ziel, int lauf, out string grund)
+        private bool ExtrahiereUntertitel(Job j, Spur s, string format, string basis, string sprache,
+            int lauf, out string gespeichert, out string grund)
         {
+            gespeichert = null;
             grund = null;
+            // Eigene temporaere Datei: eine zwischenzeitlich entstandene Zieldatei wird nie
+            // ueberschrieben; bereitgestellt wird erst nach erfolgreichem Schreiben.
+            string temp = basis + "." + Process.GetCurrentProcess().Id + "."
+                + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-part";
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg,
                 "-nostdin -hide_banner -loglevel error -i " + Helfer.Q(j.Quelle)
-                + " -map 0:s:" + s.TypNr + " -c copy -f " + format + " -y " + Helfer.Q(ziel));
+                + " -map 0:s:" + s.TypNr + " -c copy -f " + format + " -y " + Helfer.Q(temp));
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
@@ -2572,21 +2647,32 @@ $BTNSTYLE$
             {
                 p = Process.Start(psi);
                 lock (_prozessLock) { _prozesse.Add(p); }
-                string err = p.StandardError.ReadToEnd();
-                p.WaitForExit();
-                if (_abbrechen || lauf != _laufId)
+                Task<string> errTask = p.StandardError.ReadToEndAsync();
+                if (!p.WaitForExit(UntertitelTimeoutMs))
                 {
-                    try { if (!File.Exists(ziel)) return false; File.Delete(ziel); } catch { }
+                    ProzessBaumBeenden(p);
+                    try { p.WaitForExit(3000); } catch { }
+                    grund = "Zeitlimit " + (UntertitelTimeoutMs / 1000) + " s ueberschritten - Prozess beendet.";
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
                     return false;
                 }
-                if (p.ExitCode != 0 || !File.Exists(ziel) || new FileInfo(ziel).Length == 0)
+                string err = errTask.Result;
+                if (_abbrechen || lauf != _laufId) return false;
+                if (p.ExitCode != 0 || !File.Exists(temp) || new FileInfo(temp).Length == 0)
                 {
                     string erste = ErsteZeile(err);
                     grund = p.ExitCode != 0
                         ? (string.IsNullOrEmpty(erste) ? Texte.FehlerOhneMeldung : erste) + " (Exitcode " + CodeText(p.ExitCode) + ")"
                         : Texte.FehlerMp4Fehlt;
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
-                    try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
+                    return false;
+                }
+                string fehler;
+                gespeichert = UntertitelBereitstellen(temp, basis, sprache, format, out fehler);
+                if (gespeichert == null)
+                {
+                    grund = fehler;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "  Untertitel nicht bereitstellbar: " + fehler);
                     return false;
                 }
                 return true;
@@ -2595,17 +2681,50 @@ $BTNSTYLE$
             {
                 grund = ex.Message;
                 Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + ex.Message);
-                try { if (File.Exists(ziel)) File.Delete(ziel); } catch { }
                 return false;
             }
             finally
             {
+                // Nur die eigene temporaere Ausgabe entfernen (nach erfolgreichem Move ein No-op).
+                TempLoeschen(temp);
                 if (p != null)
                 {
                     lock (_prozessLock) { _prozesse.Remove(p); }
                     p.Dispose();
                 }
             }
+        }
+
+        // Stellt die fertige Untertiteldatei ohne Ueberschreiben bereit; ein zwischenzeitlich
+        // belegter Name wird fortlaufend nummeriert (File.Move ueberschreibt nie).
+        private static string UntertitelBereitstellen(string temp, string basis, string sprache,
+            string format, out string fehler)
+        {
+            fehler = null;
+            for (int n = 1; n < 1000; n++)
+            {
+                string kandidat = n == 1
+                    ? basis + "." + sprache + "." + format
+                    : basis + "." + sprache + "." + n + "." + format;
+                try
+                {
+                    File.Move(temp, kandidat);
+                    return kandidat;
+                }
+                catch (IOException)
+                {
+                    if (File.Exists(kandidat)) continue;   // belegt: naechster Name
+                    fehler = "Ziel nicht anlegbar: " + kandidat;
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    fehler = ex.Message;
+                    return null;
+                }
+            }
+            fehler = "kein freier Dateiname gefunden";
+            return null;
         }
 
         // Millisekunden als Sekundenangabe fuer das Protokoll.
@@ -2637,12 +2756,19 @@ $BTNSTYLE$
         // Entfernt ausschliesslich die eigene temporaere Ausgabedatei eines Jobs.
         private static void TempLoeschen(Job j)
         {
-            if (j == null || string.IsNullOrEmpty(j.Temp)) return;
-            try { if (File.Exists(j.Temp)) File.Delete(j.Temp); }
+            if (j == null) return;
+            TempLoeschen(j.Temp);
+        }
+
+        // Entfernt genau den uebergebenen temporaeren Pfad (an den Task gebunden).
+        private static void TempLoeschen(string pfad)
+        {
+            if (string.IsNullOrEmpty(pfad)) return;
+            try { if (File.Exists(pfad)) File.Delete(pfad); }
             catch (Exception ex)
             {
                 Protokoll.Schreibe(ProtokollStufe.Warnung, "Temporaere Ausgabe nicht entfernt ("
-                    + j.Temp + "): " + ex.Message);
+                    + pfad + "): " + ex.Message);
             }
         }
 
@@ -2714,26 +2840,6 @@ $BTNSTYLE$
             }
         }
 
-        private string Aufraeumen(Job j)
-        {
-            string letzterFehler = null;
-            for (int versuch = 0; versuch < 15; versuch++)
-            {
-                try
-                {
-                    if (!File.Exists(j.Ziel)) return null;
-                    File.Delete(j.Ziel);
-                    return null;
-                }
-                catch (Exception ex)
-                {
-                    letzterFehler = ex.Message;
-                    System.Threading.Thread.Sleep(100);
-                }
-            }
-            return letzterFehler;
-        }
-
         // Meldet einen Dateifortschritt monoton (nie rueckwaerts) an die Oberflaeche.
         private void MeldeFortschritt(Job j, int lauf, int prozent)
         {
@@ -2773,6 +2879,16 @@ $BTNSTYLE$
         private const int PruefParallel = 2;
         private const int PruefLimitMs = 5000;
         private const double PruefStichprobeSek = 2.0;
+#if AUDIT_FAST
+        // Nur Testbuild (csc /define:AUDIT_FAST): kurze Limits fuer den Haenger-Test.
+        private const int RemuxInaktivitaetMs = 5000;
+        private const int UntertitelTimeoutMs = 5000;
+#else
+        // Kein Fortschritt (bei -progress alle 0,5 s) seit 10 Minuten: Prozess gilt als haengend.
+        private const int RemuxInaktivitaetMs = 10 * 60 * 1000;
+        // Untertitel-Extraktion hat keinen Fortschrittsstrom; grosszuegiges Gesamtlimit.
+        private const int UntertitelTimeoutMs = 15 * 60 * 1000;
+#endif
 
         // Nur interne/externe lokale Datentraeger. UNC, Netzlaufwerke und Verknuepfungen
         // (deren Ziel ein Netzwerk sein kann) werden uebersprungen.
@@ -3123,14 +3239,14 @@ $BTNSTYLE$
             foreach (string z in d.Zeilen) Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
         }
 
-        private int StarteFfmpeg(Job j, int lauf, out string stderr)
+        private int StarteFfmpeg(Job j, string temp, int lauf, out string stderr)
         {
             string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
                 + " -i " + Helfer.Q(j.Quelle)
                 + Mapping(j)
                 + Dispositionen(j)
-                + " -c copy -map_metadata 0 -map_chapters 0" + Konvertierungen(j) + movflags + " -f mp4 -y " + Helfer.Q(j.Temp);
+                + " -c copy -map_metadata 0 -map_chapters 0" + Konvertierungen(j) + movflags + " -f mp4 -y " + Helfer.Q(temp);
 
             ProcessStartInfo psi = new ProcessStartInfo(_ffmpeg, args);
             psi.UseShellExecute = false;
@@ -3146,42 +3262,75 @@ $BTNSTYLE$
             long quellGroesse = 0;
             try { quellGroesse = new FileInfo(j.Quelle).Length; } catch { }
 
-            Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
-            string line;
-            double anteilZeit = 0, anteilGroesse = 0;
-            long letzterTotalSize = 0;
-            while ((line = p.StandardOutput.ReadLine()) != null)
+            // Inaktivitaetswaechter: beendet nur den eigenen Prozess, wenn seit dem Limit keine
+            // Fortschrittszeile mehr kam. Legitime lange Laeufe melden weiter Fortschritt.
+            long letzteAktivitaet = DateTime.UtcNow.Ticks;
+            int haengt = 0;
+            System.Threading.Timer waechter = new System.Threading.Timer(delegate
             {
-                if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                double wert;
-                if (!double.TryParse(line.Substring(eq + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out wert)) continue;
-                if (line.StartsWith("out_time_"))
+                try
                 {
-                    if (j.Dauer > 0.1) anteilZeit = wert / (j.Dauer * 1000000.0);
-                }
-                else if (line.StartsWith("total_size="))
-                {
-                    // Tatsaechlich geschriebene Bytes (ffmpeg -progress) fuer die Durchsatzmessung.
-                    long geschrieben = (long)wert;
-                    if (geschrieben > letzterTotalSize)
+                    long ms = (DateTime.UtcNow.Ticks - Interlocked.Read(ref letzteAktivitaet)) / TimeSpan.TicksPerMillisecond;
+                    if (!p.HasExited && ms > RemuxInaktivitaetMs)
                     {
-                        Interlocked.Add(ref _messBytes, geschrieben - letzterTotalSize);
-                        letzterTotalSize = geschrieben;
+                        Interlocked.Exchange(ref haengt, 1);
+                        ProzessBaumBeenden(p);
                     }
-                    if (quellGroesse > 0) anteilGroesse = wert / quellGroesse;
                 }
-                else continue;
+                catch { }
+            }, null, 5000, 5000);
 
-                double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
-                MeldeFortschritt(j, lauf, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
+            try
+            {
+                Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
+                string line;
+                double anteilZeit = 0, anteilGroesse = 0;
+                long letzterTotalSize = 0;
+                while ((line = p.StandardOutput.ReadLine()) != null)
+                {
+                    Interlocked.Exchange(ref letzteAktivitaet, DateTime.UtcNow.Ticks);
+                    if (_abbrechen || lauf != _laufId) { ProzessBaumBeenden(p); break; }
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    double wert;
+                    if (!double.TryParse(line.Substring(eq + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out wert)) continue;
+                    if (line.StartsWith("out_time_"))
+                    {
+                        if (j.Dauer > 0.1) anteilZeit = wert / (j.Dauer * 1000000.0);
+                    }
+                    else if (line.StartsWith("total_size="))
+                    {
+                        // Tatsaechlich geschriebene Bytes (ffmpeg -progress) fuer die Durchsatzmessung.
+                        long geschrieben = (long)wert;
+                        if (geschrieben > letzterTotalSize)
+                        {
+                            Interlocked.Add(ref _messBytes, geschrieben - letzterTotalSize);
+                            letzterTotalSize = geschrieben;
+                        }
+                        if (quellGroesse > 0) anteilGroesse = wert / quellGroesse;
+                    }
+                    else continue;
+
+                    double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
+                    MeldeFortschritt(j, lauf, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
+                }
+                p.WaitForExit();
+                string err = fehlerTask.Result;
+                if (haengt != 0)
+                {
+                    stderr = (err ?? "") + Environment.NewLine + "Keine Fortschrittsmeldung seit "
+                        + (RemuxInaktivitaetMs / 1000) + " s - Prozess beendet.";
+                    return -1;
+                }
+                stderr = err;
+                return p.ExitCode;
             }
-            p.WaitForExit();
-            string err = fehlerTask.Result;
-            lock (_prozessLock) { _prozesse.Remove(p); }
-            stderr = err;
-            return p.ExitCode;
+            finally
+            {
+                try { waechter.Dispose(); } catch { }
+                lock (_prozessLock) { _prozesse.Remove(p); }
+                p.Dispose();
+            }
         }
 
         // Zentrale ffprobe-Abfrage: Exitcode und stdout; stderr nur fuer die Fehlerdiagnose.
@@ -3567,6 +3716,9 @@ $BTNSTYLE$
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Ausgewaehlt) continue;
+                // Untertitel koennen laenger sein als Bild/Ton und sind fuer die Containerdauer
+                // nicht massgeblich.
+                if (s.Typ != "video" && s.Typ != "audio") continue;
                 List<SpurInfo> liste;
                 if (!quellNachTyp.TryGetValue(s.Typ, out liste) || s.TypNr >= liste.Count) continue;
                 double d = liste[s.TypNr].Dauer;
@@ -3591,9 +3743,10 @@ $BTNSTYLE$
                 }
             }
 
-            // Codecs je Spur in der Zieldatei
+            // Codecs je Spur in der Zieldatei (konvertierte Untertitel erwarten mov_text)
             List<string> erwartetCodecs = new List<string>();
-            foreach (Spur s in j.Spuren) if (s.Ausgewaehlt) erwartetCodecs.Add(s.Codec);
+            foreach (Spur s in j.Spuren)
+                if (s.Ausgewaehlt) erwartetCodecs.Add(s.Konvertieren ? "mov_text" : s.Codec);
             List<string> vorhanden = new List<string>();
             foreach (SpurInfo si in zielSpuren)
             {
@@ -3818,7 +3971,8 @@ $BTNSTYLE$
             }
             string text = Texte.Verworfen(ut, video, daten);
             if (!string.IsNullOrEmpty(j.UtHinweis)) text = (text.Length > 0 ? text + " " : "") + j.UtHinweis;
-            // Forced-Warnung bleibt bis zum Abschluss der Datei erhalten.
+            // Pruef- und Forced-Warnungen bleiben bis zum Abschluss der Datei erhalten.
+            if (!string.IsNullOrEmpty(j.PruefWarnung)) text = (text.Length > 0 ? text + " " : "") + j.PruefWarnung;
             if (!string.IsNullOrEmpty(j.ForcedWarnung)) text = (text.Length > 0 ? text + " " : "") + j.ForcedWarnung;
             return text;
         }
@@ -3838,6 +3992,18 @@ $BTNSTYLE$
                 SetzeStatus(Texte.AuswahlNichtBestaetigt, Helfer.Rot);
                 return;
             }
+            if (_einleseLaeuft)
+            {
+                // Waehrend des Einlesens ist die Liste noch nicht belastbar.
+                SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
+                return;
+            }
+            if (j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung)
+            {
+                SetzeStatus(Texte.W("Datei wird bereits verarbeitet.", "File is already being processed."),
+                    Helfer.Rot);
+                return;
+            }
             if (SpurauswahlDialog(j))
             {
                 j.AuswahlBestaetigt = true;
@@ -3854,8 +4020,9 @@ $BTNSTYLE$
                 StatistikAktualisieren();
                 if (_laeuft && !_pausiert)
                 {
-                    _warteschlange.Enqueue(j);
-                    StarteNaechsten();
+                    // Bereits wartende Jobs bleiben einfach in der Warteschlange; die Auswahl
+                    // gilt beim naechsten Dequeue. Kein zweites Einreihen.
+                    if (Einreihen(j)) StarteNaechsten();
                 }
                 else if (!_laeuft)
                 {
@@ -3870,7 +4037,7 @@ $BTNSTYLE$
                     _stRechts.Foreground = Helfer.TextGrau;
                     for (int s = 0; s < MaxSlots; s++) _slots[s] = false;
                     _warteschlange.Clear();
-                    _warteschlange.Enqueue(j);
+                    Einreihen(j);
                     StarteNaechsten();
                 }
             }
@@ -4030,6 +4197,7 @@ $BTNSTYLE$
             _anzahlFertig = 0;
             _anzahlMitUt = 0;
             _anzahlMitVideo = 0;
+            _anzahlMitWarnung = 0;
 
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
@@ -4065,6 +4233,7 @@ $BTNSTYLE$
 
             Zaehlung z = Zaehlen();
             int fehler = z.Fehler, fertig = _anzahlFertig, ut = _anzahlMitUt, vid = _anzahlMitVideo;
+            int warnungen = _anzahlMitWarnung;
             string fehlerName = z.ErsterFehlerName, fehlerGrund = z.ErsterFehlerGrund;
 
             // Wegen nicht uebernehmbarer Forced-Untertitel uebersprungene Dateien.
@@ -4076,7 +4245,7 @@ $BTNSTYLE$
                 ? Texte.AbschlussUebersprungen(forcedUebersprungen)
                 : Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ut, vid);
+            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ut, vid, warnungen);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
@@ -4087,6 +4256,7 @@ $BTNSTYLE$
                 "Lauf beendet nach " + sekunden + " s: " + fertig + " von " + _anzahlGesamt + " Datei(en) fertig"
                 + (fehler > 0 ? ", " + fehler + " Fehler" : "")
                 + (forcedUebersprungen > 0 ? ", " + forcedUebersprungen + " uebersprungen (Forced-Untertitel)" : "")
+                + (warnungen > 0 ? ", " + warnungen + " mit Pruefwarnung" : "")
                 + (ut > 0 ? ", " + ut + " ohne Untertitelspur(en)" : "")
                 + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
             if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
@@ -4244,6 +4414,9 @@ $BTNSTYLE$
             {
                 e.Cancel = true;
                 Abbrechen();
+                // Nach abgeschlossenem Abbruch das Schliessen ohne zweiten Klick fortsetzen.
+                Dispatcher.BeginInvoke(new Action(delegate { Close(); }),
+                    System.Windows.Threading.DispatcherPriority.Background);
             }
         }
     }
@@ -4640,7 +4813,9 @@ $BTNSTYLE$
                 Aufraeumen(ordner, ergebnis);
                 // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im Puffer,
                 // damit das Protokollfenster auch nach dem Lauf den gesamten Inhalt zeigt.
-                lock (Sperre) { GespeichertBis = Puffer.Count; }
+                // Nur die tatsaechlich geschriebenen Zeilen gelten als gespeichert; parallel
+                // hinzugekommene Eintraege bleiben fuer den naechsten Aufruf offen.
+                lock (Sperre) { GespeichertBis = Math.Min(Puffer.Count, GespeichertBis + index); }
                 // Bestaetigung nur anzeigen, nicht in den Puffer: sonst entstuenden beim
                 // naechsten Abschluss leere Folgedateien.
                 ProtokollZeile z = new ProtokollZeile();

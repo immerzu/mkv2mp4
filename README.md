@@ -97,8 +97,9 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   exit code in decimal and hex with the AVERROR name, and ffmpeg's original messages (at most five
   lines). The reason is derived from those messages only, e.g. "Invalid AAC audio data – MP4
   creation failed.".
-- Subtitle tracks are not copied (MP4 cannot hold PGS); the file is still remuxed and marked
-  "Done (no subs)", with the count shown in the status bar. Extra video tracks (e.g. cover art)
+- Subtitle tracks that MP4 cannot hold (e.g. PGS) are not copied; the file is still remuxed and
+  marked "Done (no subs)", with the count shown in the status bar. Text-based forced subtitles are
+  converted to mov_text (see below). Extra video tracks (e.g. cover art)
   are dropped as well and reported as "Done (1st video)".
 - **Forced subtitles** are detected (`disposition:forced`, independent of default) and shown as
   "Untertitel 1 (forced)" in the list. Text-based forced tracks (SRT/ASS) are converted to mov_text
@@ -265,10 +266,11 @@ not versioned; the EXE is attached as a release asset.
   dezimal und hexadezimal mit AVERROR-Namen und die Originalmeldungen von ffmpeg (höchstens fünf
   Zeilen). Der Grund wird aus den tatsächlichen Meldungen abgeleitet, z. B. „Ungültige
   AAC-Audiodaten – MP4-Erstellung fehlgeschlagen.".
-- Untertitelspuren werden nur übernommen, wenn MP4 sie direkt aufnehmen kann (mov_text). Andere
-  Untertitel (z. B. SRT/ASS/PGS) bleiben außen vor; die Datei wird trotzdem umgepackt und als
-  "Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen sich solche Untertitel **einzeln** als
-  eigene Datei neben der MKV speichern (SRT/ASS/SUP, verlustfrei, ohne OCR).
+- Normale Untertitelspuren werden nur übernommen, wenn MP4 sie direkt aufnehmen kann (mov_text).
+  Andere Untertitel (z. B. SRT/ASS/PGS) bleiben außen vor (Ausnahme: Forced-Text, siehe unten); die
+  Datei wird trotzdem umgepackt und als "Fertig (ohne UT)" gekennzeichnet. Im Spurdialog lassen
+  sich solche Untertitel **einzeln** als eigene Datei neben der MKV speichern (SRT/ASS/SUP,
+  verlustfrei, ohne OCR).
 - **Erzwungene Untertitel (Forced)** werden erkannt (`disposition:forced`, unabhängig von
   Default) und in der Liste als „Untertitel 1 (forced)" gekennzeichnet. Textbasierte Forced-Spuren
   (SRT/ASS) werden gezielt nach mov_text konvertiert und mit dem `forced`-Flag in der MP4
@@ -402,8 +404,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   forced-статус растровой дорожки нельзя проверить окончательно (нет флага дорожки), программа
   также спрашивает перед запуском. Решение действует на весь запуск, но фиксируется в протоколе
   по каждому файлу; сознательно снятые forced-дорожки отмечаются как пропущенные.
-- Субтитры, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием; файл
-  всё равно перепаковывается и помечается «Готово (без субтитров)». В диалоге дорожек такие
+- Субтитры, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием (кроме
+  текстовых forced, см. выше); файл всё равно перепаковывается и помечается «Готово (без
+  субтитров)». В диалоге дорожек такие
   субтитры можно сохранить отдельно рядом с MKV (SRT/ASS/SUP, без OCR).
 - Дополнительные видеодорожки копируются, если они совместимы и выбраны; невыбранные
   помечаются «Готово (1-е видео)».

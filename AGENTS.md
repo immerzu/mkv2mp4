@@ -31,7 +31,8 @@ pwsh -NoProfile -File .\build.ps1
 # Ergebnis: dist\mkv2mp4_v<version>.exe
 ```
 
-**Nach jeder Version:** committen, pushen, Release anlegen und EXE anhängen:
+**Nach jeder Version:** committen und pushen. Ein Release (Tag + EXE-Upload) wird **nur auf
+ausdrückliche Freigabe** des Nutzers angelegt; ohne Freigabe keine Veröffentlichung. Mit Freigabe:
 
 ```powershell
 gh release create v<version> --title "v<version>" --notes-file RELEASE_NOTES.md --target main

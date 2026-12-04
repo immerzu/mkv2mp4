@@ -142,7 +142,7 @@ Prüfungen in einem ffmpeg-Lauf mit `-f null` und `-bsf` kombinieren.
 
 ## 10. Nachweise
 
-- `C:\Users\lolo\AppData\Local\mkv2mp4-audit\aud04.ps1` — Überschreiben + Abbruch (MP4-Verlust). Die Skripte liegen bewusst außerhalb des Repos (keine lokalen Pfade im Repo).
-- `C:\Users\lolo\AppData\Local\mkv2mp4-audit\` — UI-Testskripte (a29, v340, a39, a43, fix028*).
+- `%LOCALAPPDATA%\mkv2mp4-audit\aud04.ps1` — Überschreiben + Abbruch (MP4-Verlust). Die Skripte liegen bewusst außerhalb des Repos (keine lokalen Pfade im Repo).
+- `%LOCALAPPDATA%\mkv2mp4-audit\` — UI-Testskripte (a29, v340, a39, a43, fix028*).
 - Logs: `1Ausgabe\log\mkv2mp4_2026-12-02_07-23-04.log` (198 Dateien, 2 Fehler),
   `…_11-27-03.log` (Regression v3.43).

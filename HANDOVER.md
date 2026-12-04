@@ -1,4 +1,4 @@
-# mkv2mp4 — Übergabe / Handover (v3.12 / FIX-004, 2026-11-27)
+# mkv2mp4 — Übergabe / Handover (v3.50 / FIX-036, 2026-12-04)
 
 ## Deutsch
 
@@ -9,26 +9,29 @@ Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
 
 ### Stand
 
-- **v3.07 veröffentlicht** (v3.08–v3.12 vorbereitet, nicht veröffentlicht):
-  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
-- Ablage: MP4 neben der MKV; Zielordner optional (dann flach); kein `MP4`-Unterordner.
+- **v3.43 veröffentlicht** (v3.44–v3.50 vorbereitet, nicht veröffentlicht):
+  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.43>
+- Ablage: MP4 neben der MKV; der Zielordner ist fest (kein separater Zielordner).
 - Drag und Drop: Ordner/Datei irgendwo ins Fenster ziehen setzt die Quelle und liest ein.
 - Zähler in Titel und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
 - Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.07.exe` und `1Ausgabe\mkv2mp4_v3.07.exe` (Release-Ablage); im Repo nicht.
+- EXE: `dist\mkv2mp4_v3.50.exe` und `1Ausgabe\mkv2mp4_v3.50.exe` (Release-Ablage); im Repo nicht.
 - Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
   Titelleiste/Taskleiste/Explorer).
 - Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
   `-sprache de|en`.
 - Oberfläche: WPF, DPI-unabhängig (bei 175 % getestet, 1435×728 physisch, scharf).
 - Konvertierung: 1–3 parallel, Fortschritt je Datei aus `ffmpeg -progress`, Gesamtbalken und
-  Zähler laufen mit, Pause (stoppt Nachschub), Abbruch (beendet Prozesse, löscht angefangene
-  Dateien), Start setzt danach ohne Neu-Einlesen fort.
-- Prüfung je Datei: gleiche Videopaketzahl, Dauer ±0,5 s; sonst Fehler.
-- Untertitel: nicht übernommen, aber sichtbar gemeldet („Fertig (ohne UT)", Anzahl in Statuszeile).
-- Fehler: Grund sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle; Zieldatei wird
-  gelöscht.
-- Weitere Videospuren: nur die erste wird übernommen, Rest als „Fertig (1. Video)" gemeldet.
+  Zähler laufen mit, Pause (stoppt Nachschub), Abbruch (beendet Prozesse, entfernt die eigene
+  temporäre Ausgabe; eine vorhandene MP4 bleibt erhalten), Start setzt danach ohne Neu-Einlesen fort.
+- Prüfung je Datei blockiert nicht: Paket-/Dauerabweichungen werden als Warnung protokolliert und
+  am Job sowie in der Abschlussmeldung angezeigt; der Remux entscheidet.
+- Untertitel: Text-Forced wird nach mov_text konvertiert und mit `forced`-Flag übernommen; andere
+  nicht MP4-fähige Spuren bleiben Hinweis („Fertig (ohne UT)", Anzahl in der Statuszeile).
+- Fehler: Grund sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle; die angefangene
+  temporäre Ausgabe wird entfernt, eine vorhandene MP4 bleibt unverändert.
+- Videospuren: alle kompatiblen ausgewählten Spuren werden übernommen; nicht ausgewählte als
+  „Fertig (1. Video)" gemeldet.
 
 ### Architektur
 
