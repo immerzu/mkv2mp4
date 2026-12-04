@@ -30,5 +30,6 @@ Ausgangscommit `00ba8e2346e5035fe99155a9949098f5b9562298` · Version 3.59 · 202
 - [x] Gezielte Regressionstests (Multi-Spur/Forced, beschädigte Quelle, 12er-Stapel).
 - [x] Duplikations-Audit: 0 Klone.
 - [x] Dokumentation und `AGENT_STATUS.md` aktualisiert.
-- [x] Version 3.59 gebaut (`739.328 B`, 3.59.0.0); ältere EXEs 3.46–3.58 unverändert.
+- [x] Version 3.59 gebaut (`739.328 B`, 3.59.0.0); vorhandene ältere EXEs 3.54–3.58 unverändert,
+  3.59 neu abgelegt.
 - [x] Commit und Push auf `main`; kein Tag/Release/Force-Push.
