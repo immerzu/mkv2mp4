@@ -14,6 +14,11 @@ in players and on TV devices.
   (junctions/symlinks) are not followed.
 - **Track selection** with a compatibility check before conversion: all compatible video and audio
   tracks are copied, languages/titles/flags, chapters and metadata are kept.
+- **Additional audio files**: add one or more external files (MKV, MKA, MP4, M4A, MP3, AAC, AC3,
+  E-AC3, DTS, FLAC, OPUS, OGG, WAV and other containers ffmpeg can read) in the track dialog; their
+  audio tracks are detected by ffprobe, shown with file name, selectable individually and copied
+  as-is with optional language, title, default flag and millisecond offset. Existing audio can be
+  kept or replaced; "OK" never starts a conversion.
 - **Subtitles** that MP4 cannot hold (e.g. PGS) are skipped with a note and can be saved separately
   as SRT/ASS/SUP next to the MKV.
 - **Data integrity check** after every conversion; differences are reported, the finished MP4 is
@@ -36,6 +41,8 @@ in players and on TV devices.
 - Codecs that MP4 cannot hold (e.g. TrueHD) cause an error instead of re-encoding. DTS is copied.
 - Source files are never modified or deleted.
 - A file that cannot be remuxed is reported with its exact reason; nothing is repaired silently.
+- MP4 does not store per-track titles; an edited title stays in the UI. A single audio track is
+  always the default in MP4; with several audio tracks the chosen default applies.
 - Only the EXE from the release assets is needed — no installer.
 
 ---
@@ -56,6 +63,12 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   Verknüpfungen (Junction/Symlink) nicht verfolgt.
 - **Spurauswahl** mit Kompatibilitätsprüfung vor der Umwandlung: alle kompatiblen Video- und
   Tonspuren werden kopiert, Sprache/Titel/Kennzeichnungen, Kapitel und Metadaten bleiben erhalten.
+- **Zusätzliche Audiodateien**: eine oder mehrere externe Dateien (MKV, MKA, MP4, M4A, MP3, AAC,
+  AC3, E-AC3, DTS, FLAC, OPUS, OGG, WAV und weitere von ffmpeg lesbare Container) im Spurdialog
+  hinzufügen; die Tonspuren werden per ffprobe erkannt, mit Dateiname angezeigt, einzeln auswählbar
+  und unverändert übernommen — wahlweise mit Sprache, Titel, Standardkennzeichnung und
+  Millisekunden-Versatz. Vorhandene Tonspuren können bleiben oder ersetzt werden; „OK" startet nie
+  eine Umwandlung.
 - **Untertitel**, die MP4 nicht aufnehmen kann (z. B. PGS), werden mit Hinweis übersprungen und
   können separat als SRT/ASS/SUP neben der MKV gespeichert werden.
 - **Datenintegritätsprüfung** nach jeder Umwandlung; Abweichungen werden gemeldet, die fertige MP4
@@ -80,6 +93,8 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - Quelldateien werden nie verändert oder gelöscht.
 - Eine Datei, die sich nicht umpacken lässt, wird mit ihrem genauen Grund gemeldet; nichts wird
   stillschweigend repariert.
+- MP4 speichert keine Spurtitel; ein bearbeiteter Titel bleibt in der Oberfläche. Eine einzelne
+  Tonspur ist in MP4 immer Default; bei mehreren Tonspuren wirkt die gewählte Kennzeichnung.
 - Es genügt die EXE aus den Release-Assets — kein Installer.
 
 ---
@@ -100,6 +115,12 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   ссылки (junction/symlink) не отслеживаются.
 - **Выбор дорожек** с проверкой совместимости перед преобразованием: все совместимые видео- и
   аудиодорожки копируются, язык/названия/флаги, главы и метаданные сохраняются.
+- **Дополнительные аудиофайлы**: один или несколько внешних файлов (MKV, MKA, MP4, M4A, MP3, AAC,
+  AC3, E-AC3, DTS, FLAC, OPUS, OGG, WAV и другие читаемые ffmpeg контейнеры) добавляются в диалоге
+  дорожек; звуковые дорожки определяются через ffprobe, показываются с именем файла, выбираются
+  по отдельности и копируются без изменений — при желании с языком, названием, флагом default и
+  смещением в миллисекундах. Существующие дорожки можно сохранить или заменить; «OK» никогда не
+  запускает преобразование.
 - **Субтитры**, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием и могут
   быть сохранены отдельно как SRT/ASS/SUP рядом с MKV.
 - **Проверка целостности данных** после каждого преобразования; расхождения сообщаются, готовый
@@ -125,4 +146,6 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - Исходные файлы никогда не изменяются и не удаляются.
 - Файл, который невозможно перепаковать, сообщается с точной причиной; ничего не исправляется
   молча.
+- MP4 не хранит названия дорожек; изменённое название остаётся в интерфейсе. Единственная
+  звуковая дорожка в MP4 всегда default; при нескольких дорожках действует выбранный флаг.
 - Достаточно EXE из релизных ассетов — установщик не нужен.

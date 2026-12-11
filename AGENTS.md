@@ -7,6 +7,11 @@
 MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`). **Kein Neukodieren** — Bitrate,
 Auflösung und Bildrate müssen unverändert bleiben. Grund: Ruckler beim Spulen in Kodi.
 
+Zusätzlich lassen sich im Spurdialog externe Audiodateien (MKV, MKA, MP4, M4A, MP3, AAC, AC3,
+E-AC3, DTS, FLAC, OPUS, OGG, WAV u. a.) hinzufügen und ihre Tonspuren einzeln übernehmen. Auch
+dort gilt ausschließlich Stream Copy; kein `-shortest`, keine Laufzeitkorrektur. Sprache, Titel,
+Standardkennzeichnung und ein Millisekunden-Versatz sind je externer Spur einstellbar.
+
 ## Aufbau
 
 | Datei | Zweck |

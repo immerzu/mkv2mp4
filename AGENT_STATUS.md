@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-04, v3.59.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-11, v3.60.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -955,6 +955,53 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Prüfwarnung; Testbuild `AUDIT_ZIELFEHLER`: Fehler, vorhandene MP4 SHA-256-unverändert;
   fehlerfreie MKV ohne Warnung; `kaputt.mkv`-Schutz unverändert; 12er-Stapel 12×1.
 - Stand: Version 3.59.0.0, `1Ausgabe\mkv2mp4_v3.59.exe`; Commit und Push auf `main`; kein Release.
+
+### v3.60 — FEATURE-046: Externe Audiospuren
+
+- **Dialog:** `SpurDialog` (`src/WpfMain.cs:5213`) um „Audiodateien hinzufügen …“ (nativer
+  `OpenFileDialog`, Mehrfachauswahl), „Hinzugefügte Spur entfernen“, Herkunft/Sprache/Titel/
+  Standard/Laufzeit/Versatz erweitert. Fremde Spuren sind über Dateiname und
+  `Audio N [extern: Datei]` von den Hauptspuren getrennt; der Dialog arbeitet auf einer Kopie,
+  „OK“ übernimmt, „Abbrechen“ verwirft alles. Der frühere Direktstart nach „OK“ ist entfernt.
+- **Analyse:** `AnalysiereAudioDatei` (`src/WpfMain.cs:3994`) bestimmt Container und Audiospuren
+  per ffprobe (nicht per Endung), inkl. Sprache, Titel, Kanälen, Bitrate, Laufzeit, Default und
+  Kompatibilität. Dateien ohne Audiospur und die Videodatei selbst werden mit Meldung abgewiesen;
+  Duplikate (Datei + Streamindex) werden nicht übernommen.
+- **FFmpeg:** `ExterneEingaben` (`4155`) erzeugt je ausgewählter externer Spur eine eigene Eingabe
+  mit optionalem `-itsoffset`; `Mapping` (`4136`) mappt über Eingabenummer und absoluten
+  Streamindex; `Metadaten` (`4169`) setzt Sprache/Titel, `Dispositionen` die Standard-/Forced-Flags.
+  Weiterhin `-c copy`, `-map_metadata 0 -map_chapters 0`, kein `-shortest`.
+- **Prüfung:** `PruefePakete` (`4334`) liest alle Quellen (Hauptdatei + externe Dateien) und prüft
+  Dauer, Codecs und Paketanzahlen je ausgewählter Spur in ihrer tatsächlichen Quelle; der
+  Zeitversatz fließt in die erwartete Dauer ein. `ExternePruefen` (`4312`) erkennt vor der
+  Verarbeitung entfernte oder seit der Auswahl geänderte Dateien mit Grund.
+- **Praxis (Originaldateien des Auftraggebers, unveränderte Kopien):**
+  `Affection.mkv` ist tatsächlich MP4 (`mov,mp4,…`) mit h264 1920×816, 24 fps, 5360,000 s, ohne
+  Ton; `Affection_A.mkv` ist MP4 mit AAC stereo 44,1 kHz, deu, 5360,023 s. Ergebnis:
+  `Affection.mp4`, 1.694.346.068 B, h264 + AAC, 5360,023 s, Sprache deu, beide default, Video- und
+  Audio-MD5 Quelle = Ziel (`cd55adec…` bzw. `fd0e1e49…`), MP4-Datum = MKV-Datum. SHA-256 der
+  Originale vor/nach identisch (`53D4223C…` / `FF31A4F9…`). 60-s-Dekodierlauf und ffplay 6 s ab
+  120 s fehlerfrei; Startzeiten beider Spuren 0,000 s. Screenshots:
+  `1Ausgabe\FEATURE-046-Spurdialog.png`, `1Ausgabe\FEATURE-046-Wiedergabe.png`.
+- **Regression (kleine Testdateien):** MP3, MKA, audio-only MKV, AC3, zwei Zusatzdateien, MKV mit
+  Untertiteln/Kapiteln + AAC, externe MKV mit Video + zwei Tonspuren, Behalten/Ersetzen, Entfernen,
+  Duplikatschutz, Abbrechen/erneut Öffnen, kein Autostart, Titel/Sprache/Default, ±500 ms Versatz,
+  8-s-Ton zu 5-s-Bild, PCM-WAV inkompatibel, fehlende und geänderte Datei, Abbruch ohne Rest,
+  Überschreibschutz, zwei getrennte Jobs, aktive Datei gesperrt, reguläre Konvertierung ohne
+  Zusatzdatei. Details: `MKV-MP4-FEATURE-046-CHECKLISTE.md`.
+- **Duplikations-Audit:** jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60) — Produktivcode
+  0 Klone; gesamt 5 Klone, ausschließlich zwischen `legacy/` und `src/` (41 Zeilen, 0,58 %), keine
+  neuen Klone im Produktivcode.
+- **Einschränkungen:** MP4 speichert keine Spurtitel (UI-Wert wird vom Muxer nicht geschrieben);
+  eine einzelne Tonspur ist in MP4 immer Default (Standardwahl wirkt ab zwei Tonspuren); die
+  visuelle Bild-Ton-Synchronität wurde nicht durch den Agenten beurteilt (Messwerte, Dauer,
+  Paketanzahlen und bitidentische Streams liegen vor).
+- **Hinweis EXE-Bestand:** Beim ersten Kompilierlauf wurde `1Ausgabe\mkv2mp4_v3.59.exe`
+  versehentlich überschrieben. Sie wurde anschließend aus dem Ausgangscommit `24e2ec8` neu gebaut
+  (739.328 B, gleiche Größe); 3.54–3.58 sind unverändert.
+- Stand: Version 3.60.0.0, `1Ausgabe\mkv2mp4_v3.60.exe` (769.024 B, SHA-256
+  `ACA77395D9A1C9D170D11284D42D64E237E09DBDF81A7F1793DBFFF357EF3929`); Commit und Push auf
+  `main`; kein Tag, kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

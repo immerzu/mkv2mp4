@@ -27,16 +27,76 @@ namespace Mkv2Mp4
     internal sealed class Spur : INotifyPropertyChanged
     {
         private bool _ausgewaehlt;
+        private string _spracheCode;
+        private string _titel;
+        private bool _standard;
 
         public string Typ { get; set; }          // video, audio, subtitle, attachment, data
         public int TypNr { get; set; }           // Index innerhalb des Typs (0,1,2 ...)
         public string Bezeichnung { get; set; }  // "Video 1", "Audio 2", "Untertitel 1"
         public string Codec { get; set; }
         public string Details { get; set; }      // Auflösung/FPS bzw. Kanäle/Bitrate
-        public string Sprache { get; set; }      // z. B. "Deutsch"; "-" wenn unbekannt
-        public string SpracheCode { get; set; }  // tag:language (deu, eng ...)
-        public string Titel { get; set; }
-        public bool Standard { get; set; }
+        public string Sprache { get { return Helfer.SpracheName(_spracheCode); } }  // z. B. "Deutsch"
+        public string SpracheCode
+        {
+            get { return _spracheCode; }
+            set
+            {
+                if (_spracheCode == value) return;
+                _spracheCode = value;
+                Melde("SpracheCode");
+                Melde("Sprache");
+            }
+        }
+        public string Titel
+        {
+            get { return _titel; }
+            set
+            {
+                if (_titel == value) return;
+                _titel = value;
+                Melde("Titel");
+            }
+        }
+        public bool Standard
+        {
+            get { return _standard; }
+            set
+            {
+                if (_standard == value) return;
+                _standard = value;
+                Melde("Standard");
+            }
+        }
+        // Zusaetzliche Audiodatei (null = Spur der Videodatei selbst) und der absolute
+        // Streamindex in dieser Datei. TypNr bleibt der Index innerhalb des Typs.
+        public string Datei { get; set; }
+        public int DateiIndex { get; set; }
+        public double Dauer { get; set; }        // Laufzeit der Spur in Sekunden (0 = unbekannt)
+        // Zustand der externen Datei bei der Auswahl (Aenderungserkennung vor dem Lauf).
+        public long ExternGroesse { get; set; }
+        public DateTime ExternMtime { get; set; }
+        // Zeitversatz in Millisekunden (positiv oder negativ); nur fuer externe Tonspuren.
+        public int VersatzMs { get; set; }
+        public string VersatzText { get; set; }
+
+        public bool Extern { get { return !string.IsNullOrEmpty(Datei); } }
+        public bool Bearbeitbar { get { return Extern && Typ == "audio"; } }
+        public Visibility BearbeitenSichtbar { get { return Bearbeitbar ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility AnzeigeSichtbar { get { return Bearbeitbar ? Visibility.Collapsed : Visibility.Visible; } }
+        public string HerkunftText
+        {
+            get { return Extern ? Path.GetFileName(Datei) : Texte.Hauptdatei; }
+        }
+        public string DauerText
+        {
+            get
+            {
+                if (Dauer <= 0) return "-";
+                TimeSpan t = TimeSpan.FromSeconds(Dauer);
+                return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"mm\:ss");
+            }
+        }
         // Erzwungene Untertitel (disposition:forced) - unabhaengig von Standard/default.
         public bool Forced { get; set; }
         // Spurtitel deutet auf erzwungene Untertitel, ohne nachgewiesene Forced-Kennzeichnung.
@@ -87,6 +147,14 @@ namespace Mkv2Mp4
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
+
+        public override string ToString() { return Bezeichnung ?? ""; }
+
+        private void Melde(string name)
+        {
+            PropertyChangedEventHandler h = PropertyChanged;
+            if (h != null) h(this, new PropertyChangedEventArgs(name));
+        }
     }
 
 
@@ -207,6 +275,80 @@ namespace Mkv2Mp4
         // Spurauswahl-Dialog
         public static string SpurenTitel { get { return W("Spuren auswählen", "Select tracks"); } }
         public static string SpurenWaehlen { get { return W("Spuren auswählen …", "Select tracks …"); } }
+
+        // Externe Audiodateien (FEATURE-046)
+        public static string AudioHinzufuegen { get { return W("Audiodateien hinzufügen …", "Add audio files …"); } }
+        public static string AudioEntfernen { get { return W("Hinzugefügte Spur entfernen", "Remove added track"); } }
+        public static string AudioFilter
+        {
+            get
+            {
+                return W(
+                    "Audiodateien (*.mkv;*.mka;*.mp4;*.m4a;*.mp3;*.aac;*.ac3;*.eac3;*.dts;*.flac;*.opus;*.ogg;*.wav;*.m4v;*.mov;*.ts;*.webm)|*.mkv;*.mka;*.mp4;*.m4a;*.mp3;*.aac;*.ac3;*.eac3;*.dts;*.flac;*.opus;*.ogg;*.wav;*.m4v;*.mov;*.ts;*.webm|Alle Dateien (*.*)|*.*",
+                    "Audio files (*.mkv;*.mka;*.mp4;*.m4a;*.mp3;*.aac;*.ac3;*.eac3;*.dts;*.flac;*.opus;*.ogg;*.wav;*.m4v;*.mov;*.ts;*.webm)|*.mkv;*.mka;*.mp4;*.m4a;*.mp3;*.aac;*.ac3;*.eac3;*.dts;*.flac;*.opus;*.ogg;*.wav;*.m4v;*.mov;*.ts;*.webm|All files (*.*)|*.*");
+            }
+        }
+        public static string SpalteHerkunft { get { return W("Herkunft", "Origin"); } }
+        public static string SpalteTitel { get { return W("Titel", "Title"); } }
+        public static string SpalteStandard { get { return W("Standard", "Default"); } }
+        public static string SpalteLaufzeit { get { return W("Laufzeit", "Duration"); } }
+        public static string SpalteVersatz { get { return W("Versatz (ms)", "Offset (ms)"); } }
+        public static string Hauptdatei { get { return W("Hauptdatei", "Main file"); } }
+        public static string Extern { get { return W("extern", "external"); } }
+        public static string VersatzTip { get { return W("Zeitversatz in Millisekunden, z. B. 250 oder -250", "Time offset in milliseconds, e.g. 250 or -250"); } }
+        public static string SprachCodeTip { get { return W("Sprachcode nach ISO 639-2, z. B. deu, eng, fra", "Language code per ISO 639-2, e.g. deu, eng, fra"); } }
+        public static string VersatzUngueltig(string spur)
+        {
+            return W("Zeitversatz ungültig (ganze Millisekunden, z. B. 250 oder -250): " + spur,
+                     "Invalid time offset (whole milliseconds, e.g. 250 or -250): " + spur);
+        }
+        public static string AudioKeineSpur(string datei)
+        {
+            return W("Keine Audiospur gefunden: " + System.IO.Path.GetFileName(datei),
+                     "No audio track found: " + System.IO.Path.GetFileName(datei));
+        }
+        public static string AudioAnalyseFehler(string datei, string grund)
+        {
+            return W("Audiodatei nicht lesbar: " + System.IO.Path.GetFileName(datei) + (string.IsNullOrEmpty(grund) ? "" : " (" + grund + ")"),
+                     "Audio file not readable: " + System.IO.Path.GetFileName(datei) + (string.IsNullOrEmpty(grund) ? "" : " (" + grund + ")"));
+        }
+        public static string AudioBereitsVorhanden(string datei, string spur)
+        {
+            return W("Bereits hinzugefügt: " + System.IO.Path.GetFileName(datei) + " – " + spur,
+                     "Already added: " + System.IO.Path.GetFileName(datei) + " – " + spur);
+        }
+        public static string AudioIstQuelle
+        {
+            get { return W("Die Videodatei selbst kann nicht als zusätzliche Audiodatei dienen.", "The video file itself cannot be used as an additional audio file."); }
+        }
+        public static string AudioNichtsMarkiert
+        {
+            get { return W("Bitte zuerst eine hinzugefügte Audiospur in der Liste markieren.", "Select an added audio track in the list first."); }
+        }
+        public static string AudioHinzugefuegt(int n)
+        {
+            return W(n == 1 ? "1 Audiospur hinzugefügt." : n + " Audiospuren hinzugefügt.",
+                     n == 1 ? "1 audio track added." : n + " audio tracks added.");
+        }
+        public static string AudioEntfernt(int n)
+        {
+            return W(n == 1 ? "1 hinzugefügte Audiospur entfernt." : n + " hinzugefügte Audiospuren entfernt.",
+                     n == 1 ? "1 added audio track removed." : n + " added audio tracks removed.");
+        }
+        public static string ExternFehlt(string datei)
+        {
+            return W("Externe Audiodatei nicht gefunden: " + datei, "External audio file not found: " + datei);
+        }
+        public static string ExternGeaendert(string datei)
+        {
+            return W("Externe Audiodatei wurde seit der Auswahl geändert – bitte erneut hinzufügen: " + datei,
+                     "External audio file changed since selection – please add it again: " + datei);
+        }
+        public static string QuelldateiPruefung(string datei)
+        {
+            return W("Prüfung der Quelldatei nicht möglich: " + System.IO.Path.GetFileName(datei),
+                     "cannot verify source file: " + System.IO.Path.GetFileName(datei));
+        }
 
         // Protokoll
         public static string Protokoll { get { return W("Protokoll", "Log"); } }
@@ -652,6 +794,8 @@ namespace Mkv2Mp4
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
+        public override string ToString() { return Name ?? ""; }
+
         private void Melde(string name)
         {
             PropertyChangedEventHandler h = PropertyChanged;
@@ -773,6 +917,24 @@ namespace Mkv2Mp4
         public static string Prozent(int wert)
         {
             return wert + " %";
+        }
+
+        // Anzeigename einer Sprachkennung (tag:language).
+        public static string SpracheName(string code)
+        {
+            switch ((code ?? "").ToLowerInvariant())
+            {
+                case "ger": case "deu": case "de": return "Deutsch";
+                case "eng": case "en": return "Englisch";
+                case "fre": case "fra": case "fr": return "Französisch";
+                case "spa": case "es": return "Spanisch";
+                case "ita": case "it": return "Italienisch";
+                case "rus": case "ru": return "Russisch";
+                case "pol": case "pl": return "Polnisch";
+                case "tur": case "tr": return "Türkisch";
+                case "": case "und": return "-";
+                default: return code;
+            }
         }
 
         // Zerlegt ffprobe-Ausgaben der Form "schluessel=wert" (ein Paar je Zeile).
@@ -2571,8 +2733,20 @@ $BTNSTYLE$
                 // selbst muss den Abbruch abfangen (kein erneuter Lauf-Check hier).
                 System.Threading.Thread.Sleep(3000);
 #endif
+                // Zusaetzliche Audiodateien vor der Verarbeitung pruefen: entfernte oder seit der
+                // Auswahl geaenderte Dateien werden mit Grund gemeldet, nie stillschweigend ersetzt.
+                string externFehler = ExternePruefen(j);
+                if (externFehler != null) throw new InvalidOperationException(externFehler);
                 double dauer;
                 if (!SpurDauer(j.Quelle, "video", 0, kontext, out dauer) && !DauerErmitteln(j.Quelle, kontext, out dauer)) dauer = 0;
+                // Externe Tonspuren koennen laenger sein als das Bild; der Fortschritt richtet
+                // sich nach dem tatsaechlich laengsten Strom (inkl. Zeitversatz).
+                foreach (Spur s in j.Spuren)
+                {
+                    if (!s.Ausgewaehlt || !s.Extern) continue;
+                    double d = s.Dauer + s.VersatzMs / 1000.0;
+                    if (d > dauer) dauer = d;
+                }
 #if AUDIT_DELAY
                 // Nur Testbuild: Fenster nach der Dauerermittlung, vor der Uebernahme der
                 // Ergebnisse, um Abbruch/Neustart gezielt zu provozieren.
@@ -3302,7 +3476,9 @@ $BTNSTYLE$
             if (_pruefungStopp || j.Spuren == null) return;
             if (_ffmpeg == null) return;
             int tonspuren = 0;
-            foreach (Spur s in j.Spuren) if (s.Typ == "audio") tonspuren++;
+            // Nur die Tonspuren der Videodatei selbst pruefen; zusaetzliche Audiodateien sind
+            // eigene Quellen und werden bei der abschliessenden Paketpruefung geprueft.
+            foreach (Spur s in j.Spuren) if (s.Typ == "audio" && !s.Extern) tonspuren++;
             if (tonspuren == 0)
             {
                 Protokoll.Schreibe(ProtokollStufe.Info, "Audio-Pruefung: " + j.Name + " - keine Tonspur, nichts zu pruefen.");
@@ -3526,7 +3702,9 @@ $BTNSTYLE$
             string args = "-nostdin -hide_banner -loglevel error -stats_period 0.5 -progress pipe:1 -nostats"
                 + " -analyzeduration 30M -probesize 20M -fflags +discardcorrupt"
                 + " -i " + Helfer.Q(j.Quelle)
+                + ExterneEingaben(j)
                 + Mapping(j)
+                + Metadaten(j)
                 + Dispositionen(j)
                 + " -c copy -map_metadata 0 -map_chapters 0" + Konvertierungen(j) + movflags + " -f mp4 -y " + Helfer.Q(temp);
 
@@ -3663,23 +3841,6 @@ $BTNSTYLE$
 
         // ------------------------------------------------------------ Spuren
 
-        private static string SpracheName(string code)
-        {
-            switch ((code ?? "").ToLowerInvariant())
-            {
-                case "ger": case "deu": case "de": return "Deutsch";
-                case "eng": case "en": return "Englisch";
-                case "fre": case "fra": case "fr": return "Französisch";
-                case "spa": case "es": return "Spanisch";
-                case "ita": case "it": return "Italienisch";
-                case "rus": case "ru": return "Russisch";
-                case "pol": case "pl": return "Polnisch";
-                case "tur": case "tr": return "Türkisch";
-                case "": case "und": return "-";
-                default: return code;
-            }
-        }
-
         // MP4-Kompatibilitaet einer Spur (nur Stream Copy, keine Neukodierung).
         // ignorierbar: technischer Zusatzstrom ohne Wiedergabeinhalt, blockiert die Konvertierung nicht.
         private static bool IstKompatibel(string typ, string codec, bool attachedPic, bool forced, out string grund, out bool ignorierbar)
@@ -3737,7 +3898,7 @@ $BTNSTYLE$
             fehler = null;
             kapitel = 0;
             string stdout, stderr;
-            if (!Probe("-show_entries stream=codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate:stream_tags=language,title:stream_disposition=default,attached_pic,forced -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
+            if (!Probe("-show_entries stream=index,codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate,duration:stream_tags=language,title:stream_disposition=default,attached_pic,forced -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
             {
                 string grund = ErsteZeile(stderr);
                 fehler = string.IsNullOrEmpty(grund) ? Texte.ProbeFehlt : Texte.FfprobeFehler(Path.GetFileName(datei), grund);
@@ -3764,13 +3925,16 @@ $BTNSTYLE$
                 bool attached = Feld(felder, "disposition:attached_pic") == "1";
                 bool standard = Feld(felder, "disposition:default") == "1";
                 bool forced = Feld(felder, "disposition:forced") == "1";
+                int dateiIndex;
+                int.TryParse(Feld(felder, "index"), out dateiIndex);
                 string grund;
                 Spur s = new Spur();
                 s.Typ = typ;
                 s.TypNr = nr;
                 s.Codec = codec;
+                s.DateiIndex = dateiIndex;
+                s.Dauer = Zahl(Feld(felder, "duration"));
                 s.SpracheCode = Feld(felder, "tag:language");
-                s.Sprache = SpracheName(s.SpracheCode);
                 s.Titel = Feld(felder, "tag:title");
                 s.Standard = standard;
                 s.Forced = forced;
@@ -3815,6 +3979,96 @@ $BTNSTYLE$
         {
             string v;
             return d.TryGetValue(name, out v) ? v : null;
+        }
+
+        private static double Zahl(string wert)
+        {
+            double d;
+            if (string.IsNullOrEmpty(wert)) return 0;
+            double.TryParse(wert, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
+            return d;
+        }
+
+        // Liest die Audiospuren einer zusaetzlichen Datei (jeder lesbare Container).
+        // Das Format wird ueber ffprobe bestimmt, nicht ueber die Dateiendung.
+        internal static List<Spur> AnalysiereAudioDatei(string ffprobe, string datei, out string fehler)
+        {
+            fehler = null;
+            string stdout, stderr;
+            string args = "-v error -show_entries stream=index,codec_type,codec_name,channels,channel_layout,sample_rate,bit_rate,duration"
+                + ":stream_tags=language,title:stream_disposition=default,forced"
+                + ":format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei);
+            if (Helfer.Run(ffprobe, args, out stdout, out stderr) != 0)
+            {
+                string grund = ErsteZeile(stderr);
+                fehler = Texte.AudioAnalyseFehler(datei, grund);
+                return null;
+            }
+
+            List<Dictionary<string, string>> zeilen = new List<Dictionary<string, string>>();
+            double container = 0;
+            foreach (string roh in stdout.Split('\n'))
+            {
+                string zeile = roh.Trim();
+                if (zeile.Length == 0) continue;
+                Dictionary<string, string> f = Felder(zeile);
+                if (!f.ContainsKey("index"))
+                {
+                    string wert;
+                    if (f.TryGetValue("duration", out wert)) container = Zahl(wert);
+                    continue;
+                }
+                zeilen.Add(f);
+            }
+
+            List<Spur> spuren = new List<Spur>();
+            int nr = 0;
+            foreach (Dictionary<string, string> f in zeilen)
+            {
+                string typ;
+                f.TryGetValue("codec_type", out typ);
+                if (!string.Equals(typ, "audio", StringComparison.OrdinalIgnoreCase)) continue;
+
+                int index;
+                int.TryParse(Feld(f, "index"), out index);
+                string codec = Feld(f, "codec_name") ?? "-";
+                bool standard = Feld(f, "disposition:default") == "1";
+                string grund;
+                bool ignorierbar;
+                Spur s = new Spur();
+                s.Typ = "audio";
+                s.TypNr = nr;
+                s.Datei = datei;
+                s.DateiIndex = index;
+                s.Codec = codec;
+                s.SpracheCode = Feld(f, "tag:language");
+                s.Titel = Feld(f, "tag:title");
+                s.Standard = standard;
+                s.Dauer = Zahl(Feld(f, "duration"));
+                if (s.Dauer <= 0) s.Dauer = container;
+                s.Kompatibel = IstKompatibel("audio", codec, false, false, out grund, out ignorierbar);
+                s.Grund = grund;
+                s.Ausgewaehlt = s.Kompatibel;
+                s.Details = Details("audio", f);
+                string bez = "Audio " + (nr + 1);
+                if (!string.IsNullOrEmpty(s.Titel)) bez += " (" + s.Titel + ")";
+                s.Bezeichnung = bez + " [" + Texte.Extern + ": " + Path.GetFileName(datei) + "]";
+                try
+                {
+                    FileInfo fi = new FileInfo(datei);
+                    s.ExternGroesse = fi.Length;
+                    s.ExternMtime = fi.LastWriteTimeUtc;
+                }
+                catch { }
+                spuren.Add(s);
+                nr++;
+            }
+            if (spuren.Count == 0)
+            {
+                fehler = Texte.AudioKeineSpur(datei);
+                return null;
+            }
+            return spuren;
         }
         private static string Details(string typ, Dictionary<string, string> f)
         {
@@ -3877,12 +4131,54 @@ $BTNSTYLE$
             return s;
         }
 
-        // Mapping fuer ffmpeg: nur die ausgewaehlten Spuren (Kurzform v/a/s).
+        // Mapping fuer ffmpeg: nur die ausgewaehlten Spuren. Spuren der Videodatei ueber
+        // 0:<typ>:<nr>, Spuren zusaetzlicher Dateien ueber <eingabe>:<streamindex>.
         private static string Mapping(Job j)
         {
             StringBuilder b = new StringBuilder();
+            int eingabe = 1;
             foreach (Spur s in j.Spuren)
-                if (s.Ausgewaehlt) b.Append(" -map 0:" + TypKurz(s.Typ) + ":" + s.TypNr);
+            {
+                if (!s.Ausgewaehlt) continue;
+                if (s.Extern)
+                {
+                    b.Append(" -map " + eingabe + ":" + s.DateiIndex);
+                    eingabe++;
+                }
+                else b.Append(" -map 0:" + TypKurz(s.Typ) + ":" + s.TypNr);
+            }
+            return b.ToString();
+        }
+
+        // Zusaetzliche Eingabedateien: je ausgewaehlter externer Tonspur eine eigene Eingabe,
+        // damit jeder Spur ihr eigener Zeitversatz (-itsoffset) zugeordnet bleibt.
+        private static string ExterneEingaben(Job j)
+        {
+            StringBuilder b = new StringBuilder();
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt || !s.Extern) continue;
+                if (s.VersatzMs != 0)
+                    b.Append(" -itsoffset " + ((double)s.VersatzMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture));
+                b.Append(" -analyzeduration 30M -probesize 20M -fflags +discardcorrupt -i " + Helfer.Q(s.Datei));
+            }
+            return b.ToString();
+        }
+
+        // Sprach- und Titelangaben der Ausgabespuren setzen (auch bearbeitete externe Spuren).
+        private static string Metadaten(Job j)
+        {
+            StringBuilder b = new StringBuilder();
+            int index = 0;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt) continue;
+                if (!string.IsNullOrEmpty(s.SpracheCode) && s.SpracheCode != "und")
+                    b.Append(" -metadata:s:" + index + " " + Helfer.Q("language=" + s.SpracheCode));
+                if (!string.IsNullOrEmpty(s.Titel))
+                    b.Append(" -metadata:s:" + index + " " + Helfer.Q("title=" + s.Titel));
+                index++;
+            }
             return b.ToString();
         }
 
@@ -4012,42 +4308,68 @@ $BTNSTYLE$
             return liste;
         }
 
+        // Prueft die ausgewaehlten zusaetzlichen Audiodateien unmittelbar vor der Verarbeitung.
+        private static string ExternePruefen(Job j)
+        {
+            if (j == null || j.Spuren == null) return null;
+            foreach (Spur s in j.Spuren)
+            {
+                if (!s.Ausgewaehlt || !s.Extern) continue;
+                if (!File.Exists(s.Datei)) return Texte.ExternFehlt(s.Datei);
+                try
+                {
+                    FileInfo fi = new FileInfo(s.Datei);
+                    if (s.ExternGroesse > 0
+                        && (fi.Length != s.ExternGroesse || fi.LastWriteTimeUtc != s.ExternMtime))
+                        return Texte.ExternGeaendert(s.Datei);
+                }
+                catch { return Texte.ExternFehlt(s.Datei); }
+            }
+            return null;
+        }
+
         // Prueft Dauer, Spuranzahl/-codecs der Auswahl und Paketanzahl je ausgewaehlter Spur.
         // Rueckgabe != null: nachgewiesene Abweichung (blockiert das Ersetzen einer vorhandenen MP4).
         // unvollstaendig != null: Pruefung nicht abschliessbar (kein Verlustnachweis, MP4 bleibt nutzbar).
         private string PruefePakete(Job j, LaufKontext kontext, string ziel, out string unvollstaendig)
         {
             unvollstaendig = null;
-            List<SpurInfo> quellSpuren, zielSpuren;
-            double quellContainer, zielContainer;
-            if (!DateiInfo(j.Quelle, kontext, out quellSpuren, out quellContainer)) return Texte.QuellePruefung;
+
+            // Quellen: Videodatei und alle ausgewaehlten zusaetzlichen Audiodateien.
+            List<string> quellen = new List<string>();
+            quellen.Add(j.Quelle);
+            foreach (Spur s in j.Spuren)
+                if (s.Ausgewaehlt && s.Extern && !EnthaeltPfad(quellen, s.Datei)) quellen.Add(s.Datei);
+
+            Dictionary<string, List<SpurInfo>> quellSpuren =
+                new Dictionary<string, List<SpurInfo>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, double> quellContainer =
+                new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (string q in quellen)
+            {
+                List<SpurInfo> sp;
+                double d;
+                if (!DateiInfo(q, kontext, out sp, out d))
+                    return string.Equals(q, j.Quelle, StringComparison.OrdinalIgnoreCase)
+                        ? Texte.QuellePruefung : Texte.QuelldateiPruefung(q);
+                quellSpuren[q] = sp;
+                quellContainer[q] = d;
+            }
+
+            List<SpurInfo> zielSpuren;
+            double zielContainer;
             if (!DateiInfo(ziel, kontext, out zielSpuren, out zielContainer)) return Texte.ZielPruefung;
             if (zielContainer <= 0) return Texte.ZielPruefung;
 
-            // Dauer je ausgewaehlter Spur (MP4-Quellen liefern sie; MKV meist N/A).
-            Dictionary<string, List<SpurInfo>> quellNachTyp = new Dictionary<string, List<SpurInfo>>();
-            foreach (SpurInfo si in quellSpuren)
-            {
-                List<SpurInfo> liste;
-                if (!quellNachTyp.TryGetValue(si.Typ ?? "", out liste))
-                {
-                    liste = new List<SpurInfo>();
-                    quellNachTyp[si.Typ ?? ""] = liste;
-                }
-                liste.Add(si);
-            }
-
+            // Erwartete Dauer: laengste ausgewaehlte Video-/Tonspur aus ihrer jeweiligen Quelle;
+            // externe Tonspuren mit ihrem Zeitversatz.
             double erwartet = 0;
             bool dauerBekannt = false;
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Ausgewaehlt) continue;
-                // Untertitel koennen laenger sein als Bild/Ton und sind fuer die Containerdauer
-                // nicht massgeblich.
                 if (s.Typ != "video" && s.Typ != "audio") continue;
-                List<SpurInfo> liste;
-                if (!quellNachTyp.TryGetValue(s.Typ, out liste) || s.TypNr >= liste.Count) continue;
-                double d = liste[s.TypNr].Dauer;
+                double d = SpurDauerInQuelle(quellSpuren, quellContainer, j, s) + s.VersatzMs / 1000.0;
                 if (d > 0)
                 {
                     dauerBekannt = true;
@@ -4055,8 +4377,8 @@ $BTNSTYLE$
                 }
             }
             // Nur eine kuerzere Zieldauer deutet auf Verlust. Eine laengere entsteht bei Quellen
-            // mit Zeitstempelspruengen (z. B. TS mit .mkv-Endung): Der Remux ist vollstaendig,
-            // die Quellangabe zu klein. Die Paketzaehlung unten bleibt der zweite Nachweis.
+            // mit Zeitstempelspruengen (z. B. TS mit .mkv-Endung) oder durch laengere externe
+            // Tonspuren: Der Remux ist vollstaendig, die Quellangabe zu klein.
             if (dauerBekannt)
             {
                 if (zielContainer < erwartet - 1.0) return Texte.DauerWeicht(erwartet, zielContainer);
@@ -4071,11 +4393,12 @@ $BTNSTYLE$
                 foreach (Spur s in j.Spuren) if (!s.Ausgewaehlt) verworfeneSpuren = true;
                 if (!verworfeneSpuren)
                 {
-                    if (quellContainer <= 0) return Texte.QuellePruefung;
-                    if (zielContainer < quellContainer - 0.5) return Texte.DauerWeicht(quellContainer, zielContainer);
-                    if (zielContainer > quellContainer + 0.5)
+                    double qc;
+                    if (!quellContainer.TryGetValue(j.Quelle, out qc) || qc <= 0) return Texte.QuellePruefung;
+                    if (zielContainer < qc - 0.5) return Texte.DauerWeicht(qc, zielContainer);
+                    if (zielContainer > qc + 0.5)
                         Protokoll.Schreibe(ProtokollStufe.Info, "Pruefung: " + j.Name
-                            + ": Zieldauer ueber Quellangabe (" + quellContainer + " -> " + zielContainer
+                            + ": Zieldauer ueber Quellangabe (" + qc + " -> " + zielContainer
                             + ") - Dauerangabe der Quelle abweichend.");
                 }
             }
@@ -4095,17 +4418,42 @@ $BTNSTYLE$
             for (int i = 0; i < erwartetCodecs.Count; i++)
                 if (erwartetCodecs[i] != vorhanden[i]) return Texte.SpurWeicht(erwartetCodecs[i], vorhanden[i]);
 
-            // Pakete zaehlen und dabei echten Fortschritt melden: Quelle 50-70 %, Ziel 70-100 %.
-            // Die Zieldatei wird unabhaengig von der Quellzaehlung vollstaendig geprueft.
-            Dictionary<int, long> quellPakete, zielPakete;
-            bool quelleVollstaendig = ZaehlePakete(j, j.Quelle, 50, 70, kontext, out quellPakete);
-            if (!quelleVollstaendig)
+            // Pakete zaehlen und dabei echten Fortschritt melden: alle Quellen 50-70 %, Ziel
+            // 70-100 %. Die Zieldatei wird unabhaengig von den Quellzaehlungen vollstaendig geprueft.
+            Dictionary<string, Dictionary<int, long>> quellPakete =
+                new Dictionary<string, Dictionary<int, long>>(StringComparer.OrdinalIgnoreCase);
+            long gesamtGroesse = 0;
+            foreach (string q in quellen)
             {
-                // Benutzerabbruch ist keine unvollstaendige Medienpruefung.
-                if (kontext.IstAbgebrochen) return null;
-                // Beschaedigte Quelle: Zaehlung unvollstaendig - kein Verlustnachweis.
-                unvollstaendig = Texte.PruefungUnvollstaendigQuelle;
+                try
+                {
+                    long l = new FileInfo(q).Length;
+                    if (l > 0) gesamtGroesse += l;
+                }
+                catch { }
             }
+            long gelesen = 0;
+            bool alleQuellenVollstaendig = true;
+            foreach (string q in quellen)
+            {
+                long groesse = 0;
+                try { groesse = new FileInfo(q).Length; } catch { }
+                if (groesse < 0) groesse = 0;
+                double von = 50, bis = 70;
+                if (gesamtGroesse > 0)
+                {
+                    von = 50.0 + 20.0 * ((double)gelesen / gesamtGroesse);
+                    bis = 50.0 + 20.0 * ((double)(gelesen + groesse) / gesamtGroesse);
+                }
+                gelesen += groesse;
+                Dictionary<int, long> pk;
+                if (!ZaehlePakete(j, q, von, bis, kontext, out pk)) alleQuellenVollstaendig = false;
+                quellPakete[q] = pk;
+            }
+            if (!alleQuellenVollstaendig && kontext.IstAbgebrochen) return null;
+            if (!alleQuellenVollstaendig) unvollstaendig = Texte.PruefungUnvollstaendigQuelle;
+
+            Dictionary<int, long> zielPakete;
             bool zielVollstaendig = ZaehlePakete(j, ziel, 70, 100, kontext, out zielPakete);
 #if AUDIT_ZIELFEHLER
             if (!kontext.IstAbgebrochen) zielVollstaendig = false;   // Testbuild: Zielpruefung scheitert
@@ -4116,7 +4464,7 @@ $BTNSTYLE$
                 // Ziel nicht pruefbar: bestehender Integritaetsschutz, blockiert das Ersetzen.
                 return Texte.ZielPruefung;
             }
-            if (!quelleVollstaendig)
+            if (!alleQuellenVollstaendig)
             {
                 long zielSumme = 0;
                 foreach (long n in zielPakete.Values) zielSumme += n;
@@ -4125,28 +4473,29 @@ $BTNSTYLE$
                 return null;
             }
 
-            List<int> qv = Indizes(quellSpuren, "video"), zV = Indizes(zielSpuren, "video");
-            List<int> qa = Indizes(quellSpuren, "audio"), zA = Indizes(zielSpuren, "audio");
-
+            List<int> zV = Indizes(zielSpuren, "video"), zA = Indizes(zielSpuren, "audio");
             int vZiel = 0, aZiel = 0;
             foreach (Spur s in j.Spuren)
             {
                 if (!s.Ausgewaehlt) continue;
-                int qIdx, zIdx;
+                int zIdx;
                 if (s.Typ == "video")
                 {
-                    if (s.TypNr >= qv.Count || vZiel >= zV.Count) return Texte.QuellePruefung;
-                    qIdx = qv[s.TypNr]; zIdx = zV[vZiel++];
+                    if (vZiel >= zV.Count) return Texte.ZielPruefung;
+                    zIdx = zV[vZiel++];
                 }
                 else if (s.Typ == "audio")
                 {
-                    if (s.TypNr >= qa.Count || aZiel >= zA.Count) return Texte.QuellePruefung;
-                    qIdx = qa[s.TypNr]; zIdx = zA[aZiel++];
+                    if (aZiel >= zA.Count) return Texte.ZielPruefung;
+                    zIdx = zA[aZiel++];
                 }
                 else continue;
 
+                string datei = s.Extern ? s.Datei : j.Quelle;
+                Dictionary<int, long> pk;
                 long p1, p2;
-                if (!quellPakete.TryGetValue(qIdx, out p1)) return Texte.QuellePruefung;
+                if (!quellPakete.TryGetValue(datei, out pk)) return Texte.QuellePruefung;
+                if (!pk.TryGetValue(s.DateiIndex, out p1)) return Texte.QuellePruefung;
                 if (!zielPakete.TryGetValue(zIdx, out p2)) return Texte.ZielPruefung;
                 // MPEG-TS buendelt mehrere Frames je Paket; beim Remux entstehen daraus einzelne
                 // Pakete. Ein Ziel mit MEHR Paketen ist daher kein Verlust (Dauer wurde oben
@@ -4157,6 +4506,26 @@ $BTNSTYLE$
                         + p1 + " -> " + p2 + " - kein Paketverlust.");
             }
             return null;
+        }
+
+        private static bool EnthaeltPfad(List<string> liste, string pfad)
+        {
+            foreach (string p in liste)
+                if (string.Equals(p, pfad, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // Dauer einer Spur in ihrer tatsaechlichen Quelldatei; Ersatz ist die Containerdauer.
+        private static double SpurDauerInQuelle(Dictionary<string, List<SpurInfo>> spuren,
+            Dictionary<string, double> container, Job j, Spur s)
+        {
+            string datei = s.Extern ? s.Datei : j.Quelle;
+            List<SpurInfo> liste;
+            if (spuren.TryGetValue(datei, out liste))
+                foreach (SpurInfo si in liste)
+                    if (si.Index == s.DateiIndex && si.Dauer > 0) return si.Dauer;
+            double d;
+            return container.TryGetValue(datei, out d) ? d : 0;
         }
         // Beendet einen Prozess samt Kindern (cmd.exe startet z. B. ping; das Kind haelt sonst die
         // stdout-Pipe offen und das Lesen blockiert weiter).
@@ -4384,39 +4753,23 @@ $BTNSTYLE$
                 }
                 Protokoll.Schreibe(ProtokollStufe.Info, "Spurauswahl bestaetigt: " + j.Name + ": "
                     + (auswahl.Length > 0 ? auswahl.ToString() : "keine Spur"));
+                foreach (Spur sp in j.Spuren)
+                {
+                    if (!sp.Extern) continue;
+                    Protokoll.Schreibe(sp.Ausgewaehlt ? ProtokollStufe.Info : ProtokollStufe.Warnung,
+                        (sp.Ausgewaehlt ? "Externe Audiodatei: " : "Externe Audiodatei abgewaehlt: ")
+                        + sp.Bezeichnung + " - " + Path.GetFileName(sp.Datei)
+                        + (sp.VersatzMs != 0 ? ", Versatz " + sp.VersatzMs + " ms" : ""));
+                }
                 if (j.Status == JobStatus.Auswahl) j.Status = JobStatus.Wartet;
                 StatistikAktualisieren();
+                // Kein Direktstart: "OK" bestaetigt nur die Auswahl. Die Konvertierung beginnt
+                // ausschliesslich ueber den regulaeren Start-Knopf.
                 if (_laeuft && !_pausiert)
                 {
                     // Bereits wartende Jobs bleiben einfach in der Warteschlange; die Auswahl
                     // gilt beim naechsten Dequeue. Kein zweites Einreihen.
                     if (Einreihen(j)) StarteNaechsten();
-                }
-                else if (!_laeuft)
-                {
-                    // Nur diese Datei starten (keine globale Ueberschreib-Frage ausloesen).
-                    // Neuer Verarbeitungslauf: fruehere Forced- und Ueberschreibfreigaben gelten
-                    // nicht weiter; eine vorhandene MP4 wird ohne aktuelle Freigabe nicht ersetzt.
-                    _forcedFreigabe = null;
-                    _laeuft = true;
-                    lock (_laufLock)
-                    {
-                        _laufId++;
-                        _abbrechen = false;
-                        _pausiert = false;
-                        _laufKontext = new LaufKontext(_laufId);
-                    }
-                    j.Ueberschreiben = false;
-                    j.UeberschreibLauf = 0;
-                    j.ZielAltGroesse = 0;
-                    j.ZielAltMtime = DateTime.MinValue;
-                    Knoepfe(LaufZustand.Laeuft);
-                    _stRechts.Text = Texte.Laeuft;
-                    _stRechts.Foreground = Helfer.TextGrau;
-                    for (int s = 0; s < MaxSlots; s++) _slots[s] = false;
-                    _warteschlange.Clear();
-                    Einreihen(j);
-                    StarteNaechsten();
                 }
             }
         }
@@ -4493,7 +4846,7 @@ $BTNSTYLE$
         // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).
         private bool SpurauswahlDialog(Job j)
         {
-            SpurDialog dialog = new SpurDialog(j.Name, j.Spuren, j.Kapitel);
+            SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe);
             dialog.Owner = this;
             dialog.ShowDialog();
             return dialog.Bestaetigt;
@@ -4796,9 +5149,11 @@ $BTNSTYLE$
             s.AppendLine();
             foreach (Spur sp in spuren)
             {
-                string zeile = sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
+                string zeile = (sp.Extern ? "[" + Path.GetFileName(sp.Datei) + "] " : "")
+                    + sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
                     + sp.Codec + (string.IsNullOrEmpty(sp.Details) ? "" : ", " + sp.Details);
                 if (sp.Standard) zeile += "  [Standard]";
+                if (sp.VersatzMs != 0) zeile += "  [Versatz " + sp.VersatzMs + " ms]";
                 if (!sp.Kompatibel) zeile += "  (nicht MP4-fähig" + (string.IsNullOrEmpty(sp.Grund) ? "" : ": " + sp.Grund) + ")";
                 else if (!sp.Ausgewaehlt) zeile += "  (abgewählt)";
                 s.AppendLine(zeile);
@@ -4859,7 +5214,7 @@ $BTNSTYLE$
     {
         private const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='$TITEL$' Width='880' Height='520' MinWidth='720' MinHeight='420'
+        Title='$TITEL$' Width='1170' Height='620' MinWidth='900' MinHeight='460'
         $FENSTERKOPF$
   <Window.Resources>
     $BTNSTYLE$
@@ -4867,53 +5222,109 @@ $BTNSTYLE$
   <Grid Margin='10'>
     <Grid.RowDefinitions>
       <RowDefinition Height='Auto'/>
+      <RowDefinition Height='Auto'/>
       <RowDefinition Height='*'/>
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
       <RowDefinition Height='Auto'/>
     </Grid.RowDefinitions>
     <TextBlock x:Name='LblDatei' Grid.Row='0' FontWeight='Bold' Foreground='#1F2937' Margin='0,0,0,6'/>
-    <ListView x:Name='Liste' Grid.Row='1' BorderBrush='#D8DDE4' BorderThickness='1' Background='White'
-              ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
+    <Grid Grid.Row='1' Margin='0,0,0,6'>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width='Auto'/>
+        <ColumnDefinition Width='Auto'/>
+        <ColumnDefinition Width='*'/>
+      </Grid.ColumnDefinitions>
+      <Button x:Name='BtnHinzu' Grid.Column='0' Content='$HINZU$' Style='{StaticResource Btn}' Width='200' Height='26' Margin='0,0,6,0'/>
+      <Button x:Name='BtnWeg' Grid.Column='1' Content='$WEG$' Style='{StaticResource Btn}' Width='210' Height='26' Margin='0,0,10,0'/>
+      <TextBlock x:Name='LblMeldung' Grid.Column='2' VerticalAlignment='Center' TextWrapping='Wrap' Foreground='#4B5563'/>
+    </Grid>
+    <ListView x:Name='Liste' Grid.Row='2' BorderBrush='#D8DDE4' BorderThickness='1' Background='White'
+              SelectionMode='Extended' ScrollViewer.HorizontalScrollBarVisibility='Auto'>
       <ListView.View>
         <GridView>
-          <GridViewColumn Header='$AUSWAHL$' Width='60'>
+          <GridViewColumn Header='$AUSWAHL$' Width='50'>
             <GridViewColumn.CellTemplate>
               <DataTemplate>
-                <CheckBox IsChecked='{Binding Ausgewaehlt, Mode=TwoWay}' IsEnabled='{Binding Kompatibel}' HorizontalAlignment='Center'/>
+                <CheckBox AutomationProperties.AutomationId='AuswahlCheck' IsChecked='{Binding Ausgewaehlt, Mode=TwoWay}' IsEnabled='{Binding Kompatibel}' HorizontalAlignment='Center'/>
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$UTSEP$' Width='74'>
+          <GridViewColumn Header='$UTSEP$' Width='62'>
             <GridViewColumn.CellTemplate>
               <DataTemplate>
-                <CheckBox IsChecked='{Binding Extrahieren, Mode=TwoWay}' IsEnabled='{Binding KannExtrahieren}'
+                <CheckBox AutomationProperties.AutomationId='UtCheck' IsChecked='{Binding Extrahieren, Mode=TwoWay}' IsEnabled='{Binding KannExtrahieren}'
                           Visibility='{Binding ExtrahierenSichtbar}' HorizontalAlignment='Center'
                           ToolTip='$UTTIP$'/>
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$SPUR$' Width='200'>
+          <GridViewColumn Header='$SPUR$' Width='165'>
             <GridViewColumn.CellTemplate>
-              <DataTemplate><TextBlock Text='{Binding Bezeichnung}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+              <DataTemplate><TextBlock Text='{Binding Bezeichnung}' Foreground='{Binding ZeilenFarbe}' ToolTip='{Binding Bezeichnung}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$SPRACHE$' Width='100'>
+          <GridViewColumn Header='$HERKUNFT$' Width='115'>
             <GridViewColumn.CellTemplate>
-              <DataTemplate><TextBlock Text='{Binding Sprache}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
+              <DataTemplate><TextBlock Text='{Binding HerkunftText}' Foreground='{Binding ZeilenFarbe}' ToolTip='{Binding HerkunftText}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$CODEC$' Width='120'>
+          <GridViewColumn Header='$SPRACHE$' Width='70'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <Grid>
+                  <TextBlock Text='{Binding Sprache}' Foreground='{Binding ZeilenFarbe}' Visibility='{Binding AnzeigeSichtbar}'/>
+                  <TextBox AutomationProperties.AutomationId='SpracheEdit' Text='{Binding SpracheCode, Mode=TwoWay, UpdateSourceTrigger=LostFocus}' Visibility='{Binding BearbeitenSichtbar}'
+                           Height='20' Padding='2,0' BorderBrush='#C9D0D9' ToolTip='$SPRACHTIP$'/>
+                </Grid>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$TITELSPALTE$' Width='95'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <Grid>
+                  <TextBlock Text='{Binding Titel}' Foreground='{Binding ZeilenFarbe}' Visibility='{Binding AnzeigeSichtbar}'/>
+                  <TextBox AutomationProperties.AutomationId='TitelEdit' Text='{Binding Titel, Mode=TwoWay, UpdateSourceTrigger=LostFocus}' Visibility='{Binding BearbeitenSichtbar}'
+                           Height='20' Padding='2,0' BorderBrush='#C9D0D9'/>
+                </Grid>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$CODEC$' Width='62'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding Codec}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$DETAILS$' Width='170'>
+          <GridViewColumn Header='$DETAILS$' Width='120'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding Details}' Foreground='{Binding ZeilenFarbe}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$KOMPAT$' Width='300'>
+          <GridViewColumn Header='$STANDARD$' Width='52'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <CheckBox AutomationProperties.AutomationId='StandardCheck' IsChecked='{Binding Standard, Mode=TwoWay}' IsEnabled='{Binding Bearbeitbar}' HorizontalAlignment='Center'/>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$LAUFZEIT$' Width='68'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate><TextBlock Text='{Binding DauerText}' Foreground='{Binding ZeilenFarbe}' HorizontalAlignment='Center'/></DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$VERSATZ$' Width='70'>
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <Grid>
+                  <TextBlock Text='-' Foreground='{Binding ZeilenFarbe}' HorizontalAlignment='Center' Visibility='{Binding AnzeigeSichtbar}'/>
+                  <TextBox AutomationProperties.AutomationId='VersatzEdit' Text='{Binding VersatzText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}' Visibility='{Binding BearbeitenSichtbar}'
+                           Height='20' Padding='2,0' BorderBrush='#C9D0D9' ToolTip='$VERSTIP$'/>
+                </Grid>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header='$KOMPAT$' Width='180'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding KompatibilitaetText}' Foreground='{Binding ZeilenFarbe}' TextWrapping='Wrap'/></DataTemplate>
             </GridViewColumn.CellTemplate>
@@ -4921,9 +5332,9 @@ $BTNSTYLE$
         </GridView>
       </ListView.View>
     </ListView>
-    <TextBlock x:Name='LblInfo' Grid.Row='2' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#4B5563'/>
-    <TextBlock x:Name='LblHinweis' Grid.Row='3' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#B91C1C' MaxHeight='95'/>
-    <StackPanel Grid.Row='4' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,8,0,0'>
+    <TextBlock x:Name='LblInfo' Grid.Row='3' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#4B5563'/>
+    <TextBlock x:Name='LblHinweis' Grid.Row='4' Margin='0,6,0,0' TextWrapping='Wrap' Foreground='#B91C1C' MaxHeight='95'/>
+    <StackPanel Grid.Row='5' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,8,0,0'>
       <Button x:Name='BtnAlle' Content='$ALLE$' Style='{StaticResource Btn}' Width='200' Height='28' Margin='0,0,6,0'/>
       <Button x:Name='BtnOk' Content='$OK$' Style='{StaticResource Btn}' Width='260' Height='28' Margin='0,0,6,0'/>
       <Button x:Name='BtnAbbr' Content='$ABBR$' Style='{StaticResource Btn}' Width='110' Height='28'/>
@@ -4931,24 +5342,47 @@ $BTNSTYLE$
   </Grid>
 </Window>";
 
-        private readonly List<Spur> _spuren;
+        private readonly List<Spur> _spuren;                 // Original des Jobs (nur bei OK ersetzt)
+        private readonly ObservableCollection<Spur> _arbeit; // Arbeitskopie (Abbrechen verwirft sie)
+        private readonly string _datei;
+        private readonly string _ffprobe;
+        private readonly int _kapitel;
+        private ListView _liste;
+        private TextBlock _lblMeldung, _lblHinweis, _lblInfo;
 
         public bool Bestaetigt { get; private set; }
 
-        public SpurDialog(string datei, List<Spur> spuren, int kapitel)
+        public SpurDialog(string datei, List<Spur> spuren, int kapitel, string ffprobe)
         {
+            _datei = datei;
             _spuren = spuren;
+            _ffprobe = ffprobe;
+            _kapitel = kapitel;
+
+            // Arbeitskopie: Aenderungen (Auswahl, neue Spuren, Sprache/Titel/Versatz) wirken erst
+            // mit OK auf den Job. Abbrechen verwirft sie vollstaendig.
+            _arbeit = new ObservableCollection<Spur>();
+            foreach (Spur s in spuren) _arbeit.Add(Kopie(s));
 
             string xaml = Xaml
                 .Replace("$TITEL$", Texte.SpurenTitel)
                 .Replace("$AUSWAHL$", Texte.SpalteAuswahl)
                 .Replace("$SPUR$", Texte.SpalteSpur)
+                .Replace("$HERKUNFT$", Texte.SpalteHerkunft)
                 .Replace("$SPRACHE$", Texte.SpalteSprache)
+                .Replace("$TITELSPALTE$", Texte.SpalteTitel)
                 .Replace("$CODEC$", Texte.SpalteCodec)
                 .Replace("$DETAILS$", Texte.SpalteDetails)
+                .Replace("$STANDARD$", Texte.SpalteStandard)
+                .Replace("$LAUFZEIT$", Texte.SpalteLaufzeit)
+                .Replace("$VERSATZ$", Texte.SpalteVersatz)
+                .Replace("$VERSTIP$", Texte.VersatzTip)
+                .Replace("$SPRACHTIP$", Texte.SprachCodeTip)
                 .Replace("$UTSEP$", Texte.SpalteUt)
                 .Replace("$UTTIP$", Texte.UtTip)
                 .Replace("$KOMPAT$", Texte.SpalteKompatibel)
+                .Replace("$HINZU$", Texte.AudioHinzufuegen)
+                .Replace("$WEG$", Texte.AudioEntfernen)
                 .Replace("$ALLE$", Texte.AlleKompatiblen)
                 .Replace("$OK$", Texte.Fortfahren)
                 .Replace("$ABBR$", Texte.Abbrechen)
@@ -4958,34 +5392,206 @@ $BTNSTYLE$
             Window w = (Window)XamlReader.Parse(xaml);
             Helfer.UebernehmeFenster(this, w);
 
-
-            ((TextBlock)w.FindName("LblDatei")).Text = datei;
-            ListView liste = (ListView)w.FindName("Liste");
-            liste.ItemsSource = _spuren;
-
-            StringBuilder hinweis = new StringBuilder();
-            foreach (Spur s in spuren)
-                if (!s.Kompatibel) hinweis.AppendLine(s.Bezeichnung + ": " + s.Grund);
-            if (kapitel > 0) hinweis.AppendLine(Texte.KapitelHinweis(kapitel));
-            ((TextBlock)w.FindName("LblHinweis")).Text = hinweis.ToString();
-
-            int videos = 0;
-            foreach (Spur s in spuren) if (s.Typ == "video") videos++;
-            ((TextBlock)w.FindName("LblInfo")).Text = videos > 1 ? Texte.SpurenGeltenFuerDatei : "";
+            ((TextBlock)w.FindName("LblDatei")).Text = Path.GetFileName(datei);
+            _liste = (ListView)w.FindName("Liste");
+            _liste.ItemsSource = _arbeit;
+            _lblMeldung = (TextBlock)w.FindName("LblMeldung");
+            _lblHinweis = (TextBlock)w.FindName("LblHinweis");
+            _lblInfo = (TextBlock)w.FindName("LblInfo");
+            HinweisAktualisieren();
 
             ((Button)w.FindName("BtnAlle")).Click += delegate
             {
-                foreach (Spur s in _spuren) if (s.Kompatibel) s.Ausgewaehlt = true;
+                foreach (Spur s in _arbeit) if (s.Kompatibel) s.Ausgewaehlt = true;
             };
+            ((Button)w.FindName("BtnHinzu")).Click += delegate { AudiodateienHinzufuegen(); };
+            ((Button)w.FindName("BtnWeg")).Click += delegate { SpurenEntfernen(); };
             ((Button)w.FindName("BtnOk")).Click += delegate { Fortfahren(); };
             ((Button)w.FindName("BtnAbbr")).Click += delegate { Bestaetigt = false; Close(); };
         }
 
+        private static Spur Kopie(Spur s)
+        {
+            Spur k = new Spur();
+            k.Typ = s.Typ;
+            k.TypNr = s.TypNr;
+            k.Bezeichnung = s.Bezeichnung;
+            k.Codec = s.Codec;
+            k.Details = s.Details;
+            k.SpracheCode = s.SpracheCode;
+            k.Titel = s.Titel;
+            k.Standard = s.Standard;
+            k.Forced = s.Forced;
+            k.ForcedVerdacht = s.ForcedVerdacht;
+            k.Konvertieren = s.Konvertieren;
+            k.Kompatibel = s.Kompatibel;
+            k.Ignorierbar = s.Ignorierbar;
+            k.Grund = s.Grund;
+            k.Datei = s.Datei;
+            k.DateiIndex = s.DateiIndex;
+            k.Dauer = s.Dauer;
+            k.ExternGroesse = s.ExternGroesse;
+            k.ExternMtime = s.ExternMtime;
+            k.VersatzMs = s.VersatzMs;
+            k.VersatzText = s.VersatzMs != 0 ? s.VersatzMs.ToString(CultureInfo.InvariantCulture) : "";
+            k.Ausgewaehlt = s.Ausgewaehlt;
+            k.Extrahieren = s.Extrahieren;
+            return k;
+        }
+
+        private void SetzeMeldung(string text, Brush farbe)
+        {
+            _lblMeldung.Text = text ?? "";
+            _lblMeldung.Foreground = farbe;
+        }
+
+        // Hinweise (inkompatible Spuren, Kapitel) nach jeder Aenderung neu aufbauen.
+        private void HinweisAktualisieren()
+        {
+            StringBuilder hinweis = new StringBuilder();
+            foreach (Spur s in _arbeit)
+                if (!s.Kompatibel) hinweis.AppendLine(s.Bezeichnung + ": " + s.Grund);
+            if (_kapitel > 0) hinweis.AppendLine(Texte.KapitelHinweis(_kapitel));
+            _lblHinweis.Text = hinweis.ToString();
+
+            int videos = 0;
+            foreach (Spur s in _arbeit) if (s.Typ == "video") videos++;
+            _lblInfo.Text = videos > 1 ? Texte.SpurenGeltenFuerDatei : "";
+        }
+
+        // Nativer Windows-Dateidialog mit Mehrfachauswahl; jede Datei wird per ffprobe
+        // analysiert (Containerformat und Audiospuren, nicht die Dateiendung).
+        private void AudiodateienHinzufuegen()
+        {
+            if (string.IsNullOrEmpty(_ffprobe))
+            {
+                SetzeMeldung(Texte.FfmpegFehlt, Helfer.Rot);
+                return;
+            }
+            using (System.Windows.Forms.OpenFileDialog d = new System.Windows.Forms.OpenFileDialog())
+            {
+                d.Title = Texte.AudioHinzufuegen;
+                d.Filter = Texte.AudioFilter;
+                d.Multiselect = true;
+                d.CheckFileExists = true;
+                d.CheckPathExists = true;
+                string start = Path.GetDirectoryName(_datei);
+                if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) d.InitialDirectory = start;
+                if (d.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+                Cursor alt = Cursor;
+                Cursor = Cursors.Wait;
+                int neu = 0;
+                string meldung = null;
+                try
+                {
+                    foreach (string f in d.FileNames)
+                    {
+                        if (string.Equals(f, _datei, StringComparison.OrdinalIgnoreCase))
+                        {
+                            meldung = Texte.AudioIstQuelle;
+                            continue;
+                        }
+                        string fehler;
+                        List<Spur> gefunden = MainWindow.AnalysiereAudioDatei(_ffprobe, f, out fehler);
+                        if (gefunden == null)
+                        {
+                            meldung = fehler;
+                            Protokoll.Schreibe(ProtokollStufe.Warnung, "Audiodatei nicht uebernommen: " + f
+                                + (string.IsNullOrEmpty(fehler) ? "" : ": " + fehler));
+                            continue;
+                        }
+                        foreach (Spur s in gefunden)
+                        {
+                            bool doppelt = false;
+                            foreach (Spur vorhanden in _arbeit)
+                                if (vorhanden.Extern
+                                    && string.Equals(vorhanden.Datei, f, StringComparison.OrdinalIgnoreCase)
+                                    && vorhanden.DateiIndex == s.DateiIndex)
+                                {
+                                    doppelt = true;
+                                    break;
+                                }
+                            if (doppelt)
+                            {
+                                meldung = Texte.AudioBereitsVorhanden(f, s.Bezeichnung);
+                                continue;
+                            }
+                            _arbeit.Add(s);
+                            neu++;
+                        }
+                    }
+                }
+                finally { Cursor = alt; }
+
+                if (neu > 0) SetzeMeldung(Texte.AudioHinzugefuegt(neu), Helfer.TextGrau);
+                else if (meldung != null) SetzeMeldung(meldung, Helfer.Rot);
+                else SetzeMeldung("", Helfer.TextGrau);
+                HinweisAktualisieren();
+            }
+        }
+
+        // Entfernt ausschliesslich hinzugefuegte (externe) Spuren; Spuren der Videodatei bleiben.
+        private void SpurenEntfernen()
+        {
+            List<Spur> weg = new List<Spur>();
+            foreach (object o in _liste.SelectedItems)
+            {
+                Spur s = o as Spur;
+                if (s != null && s.Extern && !weg.Contains(s)) weg.Add(s);
+            }
+            if (weg.Count == 0)
+            {
+                SetzeMeldung(Texte.AudioNichtsMarkiert, Helfer.Rot);
+                return;
+            }
+            foreach (Spur s in weg) _arbeit.Remove(s);
+            SetzeMeldung(Texte.AudioEntfernt(weg.Count), Helfer.TextGrau);
+            HinweisAktualisieren();
+        }
+
         private void Fortfahren()
         {
+            // Zeitversatz pruefen (ganze Millisekunden, positiv oder negativ).
+            foreach (Spur s in _arbeit)
+            {
+                if (!s.Bearbeitbar) continue;
+                string t = (s.VersatzText ?? "").Trim();
+                if (t.Length == 0)
+                {
+                    s.VersatzMs = 0;
+                    continue;
+                }
+                int ms;
+                if (!int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out ms)
+                    || ms < -3600000 || ms > 3600000)
+                {
+                    SetzeMeldung(Texte.VersatzUngueltig(s.Bezeichnung), Helfer.Rot);
+                    MeldungDialog fehler = new MeldungDialog(Title, Texte.VersatzUngueltig(s.Bezeichnung), 2);
+                    fehler.Owner = this;
+                    fehler.ShowDialog();
+                    return;
+                }
+                s.VersatzMs = ms;
+            }
+
+            // Ausgewaehlte externe Dateien muessen noch vorhanden sein.
+            foreach (Spur s in _arbeit)
+            {
+                if (!s.Extern || !s.Ausgewaehlt) continue;
+                if (!File.Exists(s.Datei))
+                {
+                    SetzeMeldung(Texte.ExternFehlt(s.Datei), Helfer.Rot);
+                    MeldungDialog fehler = new MeldungDialog(Title, Texte.ExternFehlt(s.Datei), 2);
+                    fehler.Owner = this;
+                    fehler.ShowDialog();
+                    return;
+                }
+            }
+
             bool hatVideo = false;
             List<string> entfaellt = new List<string>();
-            foreach (Spur s in _spuren)
+            foreach (Spur s in _arbeit)
             {
                 if (s.Typ == "video" && s.Ausgewaehlt) hatVideo = true;
                 if (!s.Ausgewaehlt)
@@ -5006,6 +5612,10 @@ $BTNSTYLE$
                 frage.ShowDialog();
                 if (!frage.Bestaetigt) return;
             }
+
+            // Erst jetzt die bestaetigte Auswahl auf den Job uebernehmen.
+            _spuren.Clear();
+            foreach (Spur s in _arbeit) _spuren.Add(s);
             Bestaetigt = true;
             Close();
         }

@@ -72,6 +72,17 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
   selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
   opens the same dialog even for fully compatible files.
+- **Additional audio files:** "Add audio files …" in the track dialog opens the Windows file dialog
+  (multi-select, any accessible folder). Container format and audio tracks are determined by
+  ffprobe, not by the file extension; supported are MKV, MKA, MP4, M4A, MP3, AAC/ADTS, AC3/E-AC3,
+  DTS, FLAC, OPUS, OGG and WAV, plus files that contain video and audio (only their audio tracks are
+  offered). Each track can be enabled, disabled and removed individually and given a language,
+  title, default flag and a time offset in milliseconds (positive or negative); the same track is
+  never added twice. Incompatible codecs are red and cannot be selected; files without an audio
+  track are rejected with a message. Added tracks show their file name as origin and are kept
+  separate from the video file's own tracks. Everything is stream-copied; existing audio tracks can
+  be kept or replaced by the added ones. "OK" only confirms the selection – conversion starts with
+  "Start". "Cancel" discards all unconfirmed changes; each file keeps its own selection.
 - Progress: 0-50 % remux (from ffmpeg time and bytes already written), 50-70 % source check,
   70-100 % target check; both checks report their real packet progress. A single file shows 100 %
   when it is done; the **overall bar** shows the run's progress and is reset to 0 % after the run
@@ -84,6 +95,11 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   shares; the row shows "Verifying" while it runs.
 - Audio: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC and **DTS** are copied as-is. TrueHD is rejected
   (experimental in MP4). DTS inside MP4 is not playable everywhere.
+- Added audio tracks are copied without `-shortest`; the result is as long as the longest selected
+  stream. Deviating durations and the time offset are shown and taken into account by the
+  post-check. MP4 does not store track titles – an edited title stays in the UI but is not written
+  by the MP4 muxer. A single audio track is always the default in MP4; with several audio tracks the
+  default selection takes effect.
 - Data streams such as `timed_id3` (TV metadata) do not block conversion; they are not copied and
   are reported in the status bar.
 - Default flags from the source are carried over. If the source has no default flag, MP4 sets the
@@ -243,6 +259,19 @@ not versioned; the EXE is attached as a release asset.
   vorausgewählt und einzeln abwählbar; inkompatible sind rot und nicht wählbar. Vor dem Fortfahren
   wird ausdrücklich auf entfallende Inhalte hingewiesen. „Spuren auswählen …" öffnet denselben
   Dialog auch bei vollständig kompatiblen Dateien.
+- **Zusätzliche Audiodateien:** „Audiodateien hinzufügen …" im Spurdialog öffnet den
+  Windows-Dateidialog (Mehrfachauswahl, beliebige zugängliche Ordner). Containerformat und
+  Audiospuren werden per ffprobe bestimmt, nicht anhand der Dateiendung; unterstützt werden u. a.
+  MKV, MKA, MP4, M4A, MP3, AAC/ADTS, AC3/E-AC3, DTS, FLAC, OPUS, OGG und WAV sowie Dateien mit
+  Video und Audio (nur die Tonspuren werden angeboten). Jede Spur lässt sich einzeln aktivieren,
+  deaktivieren und wieder entfernen sowie mit Sprache, Titel, Standardkennzeichnung und einem
+  Zeitversatz in Millisekunden (positiv oder negativ) versehen; dieselbe Spur wird nicht doppelt
+  aufgenommen. Inkompatible Codecs sind rot und nicht wählbar, Dateien ohne Tonspur werden mit
+  Meldung abgewiesen. Fremde Spuren erscheinen mit Dateiname als Herkunft getrennt von den Spuren
+  der Videodatei. Übernommen wird ausschließlich per Stream Copy; vorhandene Tonspuren können
+  behalten oder durch die fremden ersetzt werden. „OK" bestätigt nur die Auswahl – die
+  Konvertierung startet erst mit „Start". „Abbrechen" verwirft alle noch nicht bestätigten
+  Änderungen; jede Datei behält ihre eigene Auswahl.
 - Fortschritt: 0-50 % Remux (aus ffmpeg-Zeit und bereits geschriebener Datenmenge), 50-70 %
   Quellprüfung, 70-100 % Zielprüfung; beide Prüfungen melden ihren echten Paketfortschritt.
   Eine Datei steht bei 100 %, sobald sie fertig ist. Der **Gesamtbalken** zeigt den Fortschritt
@@ -253,6 +282,11 @@ not versioned; the EXE is attached as a release asset.
   Netzlaufwerken; während der Prüfung steht die Zeile auf „Prüfung".
 - Tonspuren: AAC, AC3, E-AC3, MP3, ALAC, Opus, FLAC und **DTS** werden per Stream Copy übernommen.
   TrueHD wird abgelehnt (MP4 nur experimentell). DTS im MP4 spielt nicht jeder Player.
+- Zusätzliche Tonspuren werden ohne `-shortest` übernommen; das Ergebnis ist so lang wie der
+  längste ausgewählte Strom. Abweichende Laufzeiten und der Zeitversatz werden angezeigt und in der
+  Nachprüfung berücksichtigt. MP4 speichert keine Spurtitel – ein bearbeiteter Titel bleibt in der
+  Oberfläche, wird vom MP4-Muxer aber nicht geschrieben. Eine einzelne Tonspur ist in MP4 technisch
+  immer Default; bei mehreren Tonspuren wirkt die Standard-Auswahl.
 - Datenströme wie `timed_id3` (TV-Zusatzdaten) blockieren nicht; sie werden nicht übernommen und in
   der Statuszeile genannt.
 - Standardspur: Default-Kennzeichnungen der Quelle werden übertragen. Hat die Quelle keine
@@ -396,6 +430,19 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 - Выбор дорожек: при несовместимых дорожках перед преобразованием появляется диалог;
   совместимые дорожки отмечены, несовместимые красные. Перед продолжением явно указывается,
   что будет потеряно.
+- **Дополнительные аудиофайлы:** кнопка «Добавить аудиофайлы…» в диалоге дорожек открывает
+  стандартный диалог Windows (множественный выбор, любые доступные папки). Формат контейнера и
+  звуковые дорожки определяются через ffprobe, а не по расширению файла; поддерживаются, в
+  частности, MKV, MKA, MP4, M4A, MP3, AAC/ADTS, AC3/E-AC3, DTS, FLAC, OPUS, OGG и WAV, а также
+  файлы с видео и звуком (предлагаются только звуковые дорожки). Каждую дорожку можно отдельно
+  включить, отключить и удалить, задать язык, название, флаг default и смещение по времени в
+  миллисекундах (положительное или отрицательное); одна и та же дорожка не добавляется дважды.
+  Несовместимые кодеки выделены красным и недоступны, файлы без звуковой дорожки отклоняются с
+  сообщением. Добавленные дорожки показывают имя файла как источник и отделены от дорожек
+  видеофайла. Всё копируется потоком (stream copy); существующие звуковые дорожки можно
+  сохранить или заменить добавленными. «OK» только подтверждает выбор — преобразование
+  начинается по кнопке «Старт». «Отмена» отменяет все неподтверждённые изменения; у каждого файла
+  свой выбор.
 - **Принудительные субтитры (forced)** распознаются (`disposition:forced`, независимо от default)
   и помечаются в списке как «Untertitel 1 (forced)». Текстовые forced-дорожки (SRT/ASS)
   конвертируются в mov_text и сохраняются в MP4 с флагом `forced`, поэтому плеер показывает их
@@ -425,6 +472,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   hex, AVERROR) и исходные сообщения ffmpeg; полный вывод сохраняется в файл.
 - Кодеки, которые MP4 не поддерживает (например, TrueHD), приводят к ошибке, а не к
   перекодированию. DTS копируется как есть.
+- Дополнительные звуковые дорожки копируются без `-shortest`; результат имеет длину самого
+  длинного выбранного потока. Отличия длительности и смещение по времени отображаются и
+  учитываются при проверке. MP4 не хранит названия дорожек — изменённое название остаётся в
+  интерфейсе, но не записывается мультиплексором MP4. Единственная звуковая дорожка в MP4
+  технически всегда default; при нескольких дорожках выбор стандарта действует.
 
 ### Портативность
 
