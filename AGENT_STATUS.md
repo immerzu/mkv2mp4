@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-11, v3.62.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-11, v3.63.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1082,6 +1082,39 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Stand: Version 3.62.0.0, `1Ausgabe\mkv2mp4_v3.62.exe` (780.288 B, SHA-256
   `DB8BF53F38DE0A930A86F86599DB52E712CB8C1641F7040F8BB6E8CFE74C94C6`); Checkliste
   `MKV-MP4-FIX-048-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
+
+### v3.63 — FIX-049: Stabile Datei- und Zielregistrierung
+
+- **Ursache:** `LaufKontext` speicherte Reservierungen/Ziele unter der zum Anmeldezeitpunkt
+  berechneten Datei-ID und berechnete die ID bei Freigabe/Abmeldung **neu**. Bei einer zunächst
+  nicht vorhandenen MP4 war die Anmeldung ein Pfadschlüssel; nach der Erzeugung lieferte die
+  Abmeldung eine Datei-ID und entfernte den Pfadeintrag nicht. Wurde eine reservierte Datei
+  zwischen Auswahl und Freigabe ausgetauscht, traf die Freigabe die neue ID nicht. Beides hinterließ
+  veraltete Einträge.
+- **Korrektur:** Stabile Registrierungsobjekte `QuellReservierung` und `Zielregistrierung`;
+  `QuellEintrag` hält Pfadschlüssel **und** Datei-ID. `Reserviere` (1277) gibt einen Token zurück,
+  `ReservierungFreigeben`/`ReservierungUebernehmen` (1299/1305) arbeiten ausschließlich mit diesem
+  Token. `ZielAnmelden` (1317) liefert einen Token, der an `Arbeite` übergeben und im `finally`
+  über `ZielAbmelden` (1328) entfernt wird – unabhängig von zwischenzeitlicher Dateierzeugung oder
+  -ersetzung. Trefferprüfung nutzt Datei-ID **oder** Pfad; `BereitstellenGeschuetzt` (1368) prüft beide.
+- **Praktische Nachweise (Release 3.63):**
+  - Reflection gegen die gebaute EXE: Reservierung vor/nach Dateiaustausch erkannt, per Token
+    freigegeben; Übernahme entfernt Reservierung und schützt die Quelle; Ziel vor Neuanlage
+    angemeldet, nach Neuanlage erkannt, nach Abmeldung entfernt; aktives Ziel als Quelle
+    abgewiesen; Hardlink als Quelle erkannt.
+  - GUI: vorhandene MP4 (`xbig2.mp4`) mit Freigabe ersetzt; danach als externe Quelle im Dialog
+    akzeptiert (2 Zeilen), keine Meldung „laufender Job“.
+  - GUI: `titles.mkv` + `ext.mka` verlustfrei (Video-/Audio-MD5 identisch), `handler_name`
+    `KommentarDE`, `KommentarEN`, `ExtTitel`.
+  - Der GUI-Test „Ziel war zunächst nicht vorhanden“ war im Testtreiber nicht stabil
+    (Dialog-/Timing); die Registrierungssequenz wurde direkt über die gebaute Assembly geprüft.
+- **Build:** Abgesichertes `build.ps1` unverändert; Testbuild 3.63 nach `dist\test`, Release 3.63
+  nach `1Ausgabe`. 3.54–3.62 SHA-256-unverändert; 3.60 und 3.61 nicht neu gebaut.
+- **Duplikations-Audit:** jscpd 5.4.3 — Produktivcode 0 Klone; Gesamtrepo 5 Klone ausschließlich
+  `legacy/` ↔ `src/` (41 Zeilen, 0,53 %).
+- Stand: Version 3.63.0.0, `1Ausgabe\mkv2mp4_v3.63.exe` (781.312 B, SHA-256
+  `7D394FF60A913773DDB2C00A821BDCC1428310C9A6DD75AC0D471FBEB844B99E`); Checkliste
+  `MKV-MP4-FIX-049-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
 
 ### AUDIT-001 (2026-12-02)
 
