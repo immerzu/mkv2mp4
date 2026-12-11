@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-11, v3.60.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-11, v3.61.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1002,6 +1002,43 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Stand: Version 3.60.0.0, `1Ausgabe\mkv2mp4_v3.60.exe` (769.024 B, SHA-256
   `ACA77395D9A1C9D170D11284D42D64E237E09DBDF81A7F1793DBFFF357EF3929`); Commit und Push auf
   `main`; kein Tag, kein Release.
+
+### v3.61 — FIX-047: Externe Audiospuren absichern
+
+- **A01 Quellenschutz:** Ursache war, dass eine vorhandene Zieldatei nach Freigabe ersetzt wurde,
+  ohne zu prüfen, ob sie Quelle desselben oder eines anderen Jobs ist. Neu:
+  `Helfer.DateiIdentitaet` (`src/WpfMain.cs:1111`) vergleicht Datenträger-Seriennummer und
+  Dateiindex (erkennt Hardlinks/Symlinks/Schreibweisen); `QuellkonfliktePruefen` (2610) sperrt
+  betroffene Jobs vor jedem Start, `ZielKonflikt` (2569) prüft auch beim Spurdialog und bei
+  nachträglich hinzugefügten Dateien. `LaufKontext.Schuetze/IstQuelle` (1175/1182) schützt alle
+  Quellen während des Laufs; `Bereitstellen` (3485) verweigert das Ersetzen einer Quelle **vor**
+  jeder Überschreibfreigabe. Dialog prüft eigene Zieldatei beim Hinzufügen und bei OK.
+- **A02 Spurbezeichnungen:** Ursache war die Annahme, MP4 könne keine Spurtitel speichern; `title`
+  wird von movenc ignoriert. Neu: `Metadaten` (4450) schreibt `handler_name`; `SpurTitel` (4262)
+  und `HandlerName` (4255) lesen `title` bzw. eine nicht-generische MP4-`handler_name`.
+  Nachweis: `titles.mp4` mit `KommentarDE`, `KommentarEN`, `ExtTitelNeu` (extern bearbeitet) und
+  `VideoHandler`; `h.m4a` mit `HandlerX` wird als „Audio 1 (HandlerX)“ angezeigt und gespeichert.
+- **A03 Dialog/Warteschlange:** Ursache war der modale Dialog mit verschachtelter
+  Dispatcher-Schleife: Ein fertig werdender Job konnte den bearbeiteten Job aus der Warteschlange
+  starten. Neu: `_spurenBearbeitet`, `WarteschlangeEntfernen` (2878), Entfernen vor dem Dialog,
+  Wieder-Einreihen nach OK/Abbrechen, Sperre in `StarteNaechsten` (`Starten` springt bei offenem
+  Dialog ab). Nachweis: A (1,5 GB) läuft, B-Dialog offen, A fertig → B bleibt „Wartet“, kein
+  `b.mp4`; OK startet nicht (Lauf beendet); „Start“ konvertiert B. Aktive Datei gesperrt,
+  Abbrechen verworfen, frischer Job ohne Autostart.
+- **Regression:** Reale Kopien `Affection.mkv` + `Affection_A.mkv` → `Affection.mp4`, 5360,023 s,
+  Video/Audio-MD5 identisch (`cd55adec…` / `fd0e1e49…`), deu, default. Drei interne + eine externe
+  Tonspur verlustfrei; +500 ms (Audio-Start 0,479 s); Kapitel 2 und Forced `mov_text`
+  (`forced=1`) erhalten; Sprach-Tags/default unverändert.
+- **Duplikations-Audit:** jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60) —
+  Produktivcode 0 Klone; keine neuen Duplikate.
+- **Einschränkung:** Der Fall „externe Quelle wird erst während eines laufenden Ziel-Remux
+  hinzugefügt“ wurde nicht in Echtzeit reproduziert; der Schutz in `Bereitstellen` ist vorhanden.
+- **EXE-Bestand:** Beim ersten 3.61-Build wurde `1Ausgabe\mkv2mp4_v3.60.exe` überschrieben
+  (build.ps1 nutzt `version.txt`). 3.60 wurde aus Commit `0eb44dc` neu gebaut, gleiche Größe
+  769.024 B, SHA-256 `7E2CEA06…` (vorher `ACA77395…`); 3.54–3.59 unverändert.
+- Stand: Version 3.61.0.0, `1Ausgabe\mkv2mp4_v3.61.exe` (775.680 B, SHA-256
+  `1CA10A2FB3D929866A73801F8A27771B4937F7EBA2A46F41F6D4577459E67B90`); Checkliste
+  `MKV-MP4-FIX-047-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

@@ -83,6 +83,13 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   separate from the video file's own tracks. Everything is stream-copied; existing audio tracks can
   be kept or replaced by the added ones. "OK" only confirms the selection – conversion starts with
   "Start". "Cancel" discards all unconfirmed changes; each file keeps its own selection.
+- **Source protection:** a job's target file must never be one of its own or another job's source
+  files. The check uses the Windows file identity (volume + file index), so hard links, symlinks,
+  case differences and other path spellings are detected. Affected jobs are not started and state
+  the reason; an overwrite approval never bypasses this protection.
+- **Serialised track editing:** while the track dialog is open for a job, that job is removed from
+  the run queue and cannot be started by a finishing parallel job. Files already being processed
+  cannot be edited. "OK" does not start a conversion while the program is idle.
 - Progress: 0-50 % remux (from ffmpeg time and bytes already written), 50-70 % source check,
   70-100 % target check; both checks report their real packet progress. A single file shows 100 %
   when it is done; the **overall bar** shows the run's progress and is reset to 0 % after the run
@@ -97,9 +104,9 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   (experimental in MP4). DTS inside MP4 is not playable everywhere.
 - Added audio tracks are copied without `-shortest`; the result is as long as the longest selected
   stream. Deviating durations and the time offset are shown and taken into account by the
-  post-check. MP4 does not store track titles – an edited title stays in the UI but is not written
-  by the MP4 muxer. A single audio track is always the default in MP4; with several audio tracks the
-  default selection takes effect.
+  post-check. MP4 stores track labels as `handler_name` (e.g. "KommentarDE"); some players show
+  this field only in the track menu or not at all. A single audio track is always the default in
+  MP4; with several audio tracks the default selection takes effect.
 - Data streams such as `timed_id3` (TV metadata) do not block conversion; they are not copied and
   are reported in the status bar.
 - Default flags from the source are carried over. If the source has no default flag, MP4 sets the
@@ -272,6 +279,14 @@ not versioned; the EXE is attached as a release asset.
   behalten oder durch die fremden ersetzt werden. „OK" bestätigt nur die Auswahl – die
   Konvertierung startet erst mit „Start". „Abbrechen" verwirft alle noch nicht bestätigten
   Änderungen; jede Datei behält ihre eigene Auswahl.
+- **Quellenschutz:** Die Zieldatei eines Jobs darf keine Quelle desselben oder eines anderen Jobs
+  sein. Die Prüfung nutzt die Windows-Dateiidentität (Datenträger + Dateiindex); damit werden auch
+  Hardlinks, Symlinks, Groß-/Kleinschreibung und andere Pfadschreibweisen erkannt. Betroffene Jobs
+  werden mit Grund nicht gestartet; eine Überschreibfreigabe hebt den Schutz nie auf.
+- **Spurbearbeitung seriell:** Während der Spurdialog für einen Job offen ist, ist dieser Job aus
+  der Warteschlange genommen und kann nicht durch einen gerade fertig werdenden parallelen Job
+  gestartet werden. Bereits laufende Dateien sind nicht bearbeitbar. „OK" startet bei inaktivem
+  Programm keine Konvertierung.
 - Fortschritt: 0-50 % Remux (aus ffmpeg-Zeit und bereits geschriebener Datenmenge), 50-70 %
   Quellprüfung, 70-100 % Zielprüfung; beide Prüfungen melden ihren echten Paketfortschritt.
   Eine Datei steht bei 100 %, sobald sie fertig ist. Der **Gesamtbalken** zeigt den Fortschritt
@@ -284,9 +299,10 @@ not versioned; the EXE is attached as a release asset.
   TrueHD wird abgelehnt (MP4 nur experimentell). DTS im MP4 spielt nicht jeder Player.
 - Zusätzliche Tonspuren werden ohne `-shortest` übernommen; das Ergebnis ist so lang wie der
   längste ausgewählte Strom. Abweichende Laufzeiten und der Zeitversatz werden angezeigt und in der
-  Nachprüfung berücksichtigt. MP4 speichert keine Spurtitel – ein bearbeiteter Titel bleibt in der
-  Oberfläche, wird vom MP4-Muxer aber nicht geschrieben. Eine einzelne Tonspur ist in MP4 technisch
-  immer Default; bei mehreren Tonspuren wirkt die Standard-Auswahl.
+  Nachprüfung berücksichtigt. MP4 speichert Spurbezeichnungen als `handler_name` (z. B.
+  „KommentarDE"); manche Wiedergabeprogramme zeigen dieses Feld nur im Spurenmenü oder gar nicht.
+  Eine einzelne Tonspur ist in MP4 technisch immer Default; bei mehreren Tonspuren wirkt die
+  Standard-Auswahl.
 - Datenströme wie `timed_id3` (TV-Zusatzdaten) blockieren nicht; sie werden nicht übernommen und in
   der Statuszeile genannt.
 - Standardspur: Default-Kennzeichnungen der Quelle werden übertragen. Hat die Quelle keine
@@ -443,6 +459,14 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   сохранить или заменить добавленными. «OK» только подтверждает выбор — преобразование
   начинается по кнопке «Старт». «Отмена» отменяет все неподтверждённые изменения; у каждого файла
   свой выбор.
+- **Защита источников:** целевой файл задания не может быть источником того же или другого
+  задания. Проверка использует идентичность файла Windows (том + индекс файла), поэтому
+  распознаются жёсткие ссылки, символьные ссылки, различия регистра и другие варианты пути.
+  Затронутые задания не запускаются и называют причину; разрешение на перезапись никогда не
+  отменяет эту защиту.
+- **Последовательное редактирование дорожек:** пока открыт диалог дорожек задания, оно удалено из
+  очереди и не может быть запущено параллельным заданием, которое завершается. Уже обрабатываемые
+  файлы не редактируются. «OK» не запускает преобразование при неактивной программе.
 - **Принудительные субтитры (forced)** распознаются (`disposition:forced`, независимо от default)
   и помечаются в списке как «Untertitel 1 (forced)». Текстовые forced-дорожки (SRT/ASS)
   конвертируются в mov_text и сохраняются в MP4 с флагом `forced`, поэтому плеер показывает их
@@ -474,9 +498,10 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   перекодированию. DTS копируется как есть.
 - Дополнительные звуковые дорожки копируются без `-shortest`; результат имеет длину самого
   длинного выбранного потока. Отличия длительности и смещение по времени отображаются и
-  учитываются при проверке. MP4 не хранит названия дорожек — изменённое название остаётся в
-  интерфейсе, но не записывается мультиплексором MP4. Единственная звуковая дорожка в MP4
-  технически всегда default; при нескольких дорожках выбор стандарта действует.
+  учитываются при проверке. MP4 хранит названия дорожек как `handler_name` (например,
+  «KommentarDE»); некоторые плееры показывают это поле только в меню дорожек или не показывают
+  вовсе. Единственная звуковая дорожка в MP4 технически всегда default; при нескольких дорожках
+  выбор стандарта действует.
 
 ### Портативность
 

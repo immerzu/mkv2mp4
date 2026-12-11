@@ -12,6 +12,12 @@ E-AC3, DTS, FLAC, OPUS, OGG, WAV u. a.) hinzufügen und ihre Tonspuren einzeln �
 dort gilt ausschließlich Stream Copy; kein `-shortest`, keine Laufzeitkorrektur. Sprache, Titel,
 Standardkennzeichnung und ein Millisekunden-Versatz sind je externer Spur einstellbar.
 
+**Quellenschutz (verbindlich):** Keine Zieldatei darf eine Quelle desselben oder eines anderen Jobs
+sein. Die Prüfung erfolgt über die Windows-Dateiidentität (Datenträger + Dateiindex, erkennt auch
+Hardlinks/Symlinks und andere Schreibweisen). Eine Überschreibfreigabe hebt den Schutz nicht auf.
+Während der Spurdialog offen ist, ist der Job aus der Warteschlange genommen. Spurbezeichnungen
+werden in MP4 als `handler_name` gespeichert.
+
 ## Aufbau
 
 | Datei | Zweck |

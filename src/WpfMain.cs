@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -58,6 +59,9 @@ namespace Mkv2Mp4
                 Melde("Titel");
             }
         }
+        // In der Quelle gespeicherte MP4-Spurbezeichnung (handler_name); dient als
+        // Ausgangswert fuer bearbeitbare externe Spuren.
+        public string Handler { get; set; }
         public bool Standard
         {
             get { return _standard; }
@@ -343,6 +347,28 @@ namespace Mkv2Mp4
         {
             return W("Externe Audiodatei wurde seit der Auswahl geändert – bitte erneut hinzufügen: " + datei,
                      "External audio file changed since selection – please add it again: " + datei);
+        }
+        public static string ZielIstQuelle(string ziel, string quelle)
+        {
+            return W("Zieldatei ist gleichzeitig Quelldatei: " + ziel + " (Quelle: " + quelle
+                     + "). Die Datei wird nicht überschrieben.",
+                     "Target is also a source file: " + ziel + " (source: " + quelle
+                     + "). The file will not be overwritten.");
+        }
+        public static string ZielIstQuelleLauf(string ziel)
+        {
+            return W("Zieldatei ist eine Quelldatei dieses Laufs und wird nicht überschrieben: " + ziel,
+                     "Target is a source file of this run and will not be overwritten: " + ziel);
+        }
+        public static string AudioIstZiel(string datei)
+        {
+            return W("Diese Datei ist die Zieldatei des Jobs und kann nicht als Audioquelle dienen: " + datei,
+                     "This file is the job's target and cannot be used as an audio source: " + datei);
+        }
+        public static string QuellkonfliktKurz(int n)
+        {
+            return W(n + " Datei(en) nicht gestartet: Zieldatei ist gleichzeitig Quelldatei.",
+                     n + " file(s) not started: target is also a source file.");
         }
         public static string QuelldateiPruefung(string datei)
         {
@@ -647,6 +673,9 @@ namespace Mkv2Mp4
         private string _fehler;
         private string _hinweis;
 
+        // Grund, warum der Job nicht gestartet werden darf (z. B. Zieldatei ist Quelldatei).
+        // Wird vor jedem Lauf neu ermittelt; eine Ueberschreibfreigabe hebt sie nie auf.
+        public string Sperre { get; set; }
         public string Name { get; set; }
         public string ZielName { get; set; }
         public string Quelle { get; set; }
@@ -1049,6 +1078,78 @@ namespace Mkv2Mp4
             catch { }
             return null;
         }
+
+        // Stabile Dateiidentitaet fuer den Quellenschutz: Volumen-Seriennummer + Dateiindex.
+        // Damit werden derselbe Datentraeger und dieselbe Datei auch bei anderer Schreibweise,
+        // Gross-/Kleinschreibung, kurzem Namen, Hardlink oder Symlink erkannt. Fehlt die Datei,
+        // dient der normalisierte vollstaendige Pfad als Rueckfall.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ByHandleFileInformation
+        {
+            public uint FileAttributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME LastAccessTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME LastWriteTime;
+            public uint VolumeSerialNumber;
+            public uint FileSizeHigh;
+            public uint FileSizeLow;
+            public uint NumberOfLinks;
+            public uint FileIndexHigh;
+            public uint FileIndexLow;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandle(IntPtr handle, out ByHandleFileInformation info);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        public static string DateiIdentitaet(string pfad)
+        {
+            if (string.IsNullOrEmpty(pfad)) return "";
+            try
+            {
+                IntPtr h = CreateFileW(pfad, 0x0080 /* FILE_READ_ATTRIBUTES */, 0x0007 /* share read/write/delete */,
+                    IntPtr.Zero, 3 /* OPEN_EXISTING */, 0x02000000 /* FILE_FLAG_BACKUP_SEMANTICS */, IntPtr.Zero);
+                if (h != new IntPtr(-1))
+                {
+                    try
+                    {
+                        ByHandleFileInformation info;
+                        if (GetFileInformationByHandle(h, out info))
+                            return "id:" + info.VolumeSerialNumber.ToString("X8") + ":"
+                                + info.FileIndexHigh.ToString("X8") + info.FileIndexLow.ToString("X8");
+                    }
+                    finally { CloseHandle(h); }
+                }
+            }
+            catch { }
+            try
+            {
+                return "path:" + Path.GetFullPath(pfad).TrimEnd('\\').ToLowerInvariant();
+            }
+            catch { return "path:" + (pfad ?? "").ToLowerInvariant(); }
+        }
+
+        public static bool PfadGleich(string a, string b)
+        {
+            return string.Equals(DateiIdentitaet(a), DateiIdentitaet(b), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Technische Standardbezeichnungen, die keine Benutzer-Spurbezeichnung sind.
+        public static bool IstAllgemeineSpurbezeichnung(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return true;
+            string n = name.Trim();
+            return string.Equals(n, "VideoHandler", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "SoundHandler", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "SubtitleHandler", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "DataHandler", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     // Ein Verarbeitungslauf: alle Prozesse und Tasks werden hier gebuendelt. Abbrechen und
@@ -1058,6 +1159,7 @@ namespace Mkv2Mp4
         private readonly object _lock = new object();
         private readonly List<Process> _prozesse = new List<Process>();
         private readonly ManualResetEventSlim _leer = new ManualResetEventSlim(true);
+        private readonly HashSet<string> _quellen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool _abgebrochen;
         private int _offeneTasks;
 
@@ -1068,6 +1170,20 @@ namespace Mkv2Mp4
         public bool IstAbgebrochen { get { lock (_lock) return _abgebrochen; } }
         public bool IstAktiv { get { lock (_lock) return !_abgebrochen; } }
         public bool IstBeendet { get { lock (_lock) return _offeneTasks == 0; } }
+
+        // Quelldateien dieses Laufs gegen versehentliches Ueberschreiben schuetzen.
+        public void Schuetze(string pfad)
+        {
+            string id = Helfer.DateiIdentitaet(pfad);
+            if (id.Length == 0) return;
+            lock (_lock) { _quellen.Add(id); }
+        }
+
+        public bool IstQuelle(string pfad)
+        {
+            string id = Helfer.DateiIdentitaet(pfad);
+            lock (_lock) { return _quellen.Contains(id); }
+        }
 
         // Startet einen Prozess nur, wenn der Lauf noch nicht abgebrochen ist, und registriert
         // ihn im selben kritischen Abschnitt. null = Abbruch, kein Prozess gestartet.
@@ -1824,15 +1940,24 @@ $BTNSTYLE$
 
                 _jobs.Add(j);
                 _alleJobs.Add(j);
+                // Neue Quellen sofort in den Schutz des laufenden Auftrags aufnehmen.
+                QuellkonfliktSetzen(j, false);
                 hinzu.Add(j);
                 _bytesGesamt += j.Groesse;
                 ProtokollDatei(j);
                 neu++;
 
-                if (_laeuft)
+                if (j.Status == JobStatus.Vorhanden)
+                {
+                    // vorhandene MP4: keine Konvertierung, aber Konflikt bleibt sichtbar
+                }
+                else if (!string.IsNullOrEmpty(j.Sperre))
+                {
+                    // gesperrt: nicht in die Warteschlange
+                }
+                else if (_laeuft)
                 {
                     // Laufender Auftrag bleibt unberuehrt: neue Datei wartet in der Schlange.
-                    if (j.Status == JobStatus.Vorhanden) continue;
                     j.Status = JobStatus.Wartet;
                     j.Prozent = 0;
                     j.Fehler = null;
@@ -2426,9 +2551,98 @@ $BTNSTYLE$
             _btnPause.Content = zustand == LaufZustand.Pausiert ? Texte.Fortsetzen : Texte.Pause;
         }
 
+        // Alle Quelldateien eines Jobs: Videodatei und alle hinzugefuegten Audiodateien.
+        private static List<string> JobQuellen(Job j)
+        {
+            List<string> q = new List<string>();
+            if (j == null) return q;
+            if (!string.IsNullOrEmpty(j.Quelle)) q.Add(j.Quelle);
+            if (j.Spuren != null)
+                foreach (Spur s in j.Spuren)
+                    if (s.Extern && !string.IsNullOrEmpty(s.Datei) && !EnthaeltPfad(q, s.Datei))
+                        q.Add(s.Datei);
+            return q;
+        }
+
+        // Zieldatei gegen alle Quellen aller Jobs pruefen. Die Dateiidentitaet erkennt auch
+        // andere Schreibweisen, Gross-/Kleinschreibung, Hardlinks und Symlinks.
+        private string ZielKonflikt(Job j)
+        {
+            if (j == null || string.IsNullOrEmpty(j.Ziel)) return null;
+            string zielId = Helfer.DateiIdentitaet(j.Ziel);
+            if (zielId.Length == 0) return null;
+            foreach (Job q in _alleJobs)
+            {
+                foreach (string p in JobQuellen(q))
+                {
+                    if (string.Equals(Helfer.DateiIdentitaet(p), zielId, StringComparison.OrdinalIgnoreCase))
+                        return Texte.ZielIstQuelle(Path.GetFileName(j.Ziel),
+                            q.Name + " (" + Path.GetFileName(p) + ")");
+                }
+            }
+            return null;
+        }
+
+        // Quellen des Jobs in den laufenden Schutz aufnehmen und einen Quellkonflikt am Job
+        // vermerken. melden=true zeigt den Grund zusaetzlich in der Statuszeile.
+        private bool QuellkonfliktSetzen(Job j, bool melden)
+        {
+            if (_laufKontext != null)
+                foreach (string p in JobQuellen(j))
+                    _laufKontext.Schuetze(p);
+            j.Sperre = ZielKonflikt(j);
+            if (string.IsNullOrEmpty(j.Sperre)) return false;
+            j.Status = JobStatus.Fehler;
+            j.Fehler = j.Sperre;
+            j.Hinweis = j.Sperre;
+            Protokoll.Schreibe(ProtokollStufe.Warnung, "Quellenschutz: " + j.Name + ": " + j.Sperre);
+            if (melden)
+            {
+                SetzeStatus(j.Sperre, Helfer.Rot);
+                StatistikAktualisieren();
+            }
+            return true;
+        }
+
+        // Vor jedem Start: Quellenschutz fuer alle Jobs neu ermitteln. Ein Job, dessen Zieldatei
+        // gleichzeitig eine Quelle ist, wird nicht gestartet - unabhaengig von einer
+        // Ueberschreibfreigabe.
+        private int QuellkonfliktePruefen()
+        {
+            Dictionary<string, string> geschuetzt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Job q in _alleJobs)
+            {
+                foreach (string p in JobQuellen(q))
+                {
+                    string id = Helfer.DateiIdentitaet(p);
+                    if (id.Length == 0 || geschuetzt.ContainsKey(id)) continue;
+                    geschuetzt[id] = q.Name + " (" + Path.GetFileName(p) + ")";
+                }
+            }
+
+            foreach (Job j in _jobs) j.Sperre = null;
+            int anzahl = 0;
+            foreach (Job j in _jobs)
+            {
+                if (j.Status == JobStatus.Fertig || j.Spuren == null) continue;
+                string id = Helfer.DateiIdentitaet(j.Ziel);
+                string quelle;
+                if (id.Length == 0 || !geschuetzt.TryGetValue(id, out quelle)) continue;
+                j.Sperre = Texte.ZielIstQuelle(Path.GetFileName(j.Ziel), quelle);
+                j.Status = JobStatus.Fehler;
+                j.Fehler = j.Sperre;
+                j.Hinweis = j.Sperre;
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Quellenschutz: " + j.Name + ": " + j.Sperre);
+                anzahl++;
+            }
+            if (anzahl > 0) SetzeStatus(Texte.QuellkonfliktKurz(anzahl), Helfer.Rot);
+            return anzahl;
+        }
+
         private void Starten()
         {
             if (_laeuft || _jobs.Count == 0) return;
+            if (_spurenBearbeitet != null) return;   // offener Spurdialog: kein Laufstart
             if (_einleseLaeuft)
             {
                 // Noch kein Start, solange das Einlesen laeuft (sonst unvollstaendige Liste).
@@ -2445,6 +2659,9 @@ $BTNSTYLE$
                 return;
             }
 
+            // Quellenschutz: Zieldateien, die gleichzeitig Quellen sind, werden gesperrt.
+            int konflikte = QuellkonfliktePruefen();
+
             // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
             // Der Status kann veraltet sein (MP4 zwischen Einlesen und Start entfernt) - dann
             // wird die Datei wieder als Bereit gefuehrt und neu erzeugt.
@@ -2452,6 +2669,7 @@ $BTNSTYLE$
             foreach (Job j in _jobs)
             {
                 if (j.Status == JobStatus.Fertig) continue;
+                if (!string.IsNullOrEmpty(j.Sperre)) continue;
                 j.ZielAltGroesse = 0;
                 j.ZielAltMtime = DateTime.MinValue;
                 if (File.Exists(j.Ziel))
@@ -2540,6 +2758,7 @@ $BTNSTYLE$
             {
                 if (j.Status == JobStatus.Fertig) continue;
                 if (j.Spuren == null) continue;
+                if (!string.IsNullOrEmpty(j.Sperre)) continue;
                 // Freigabe gilt nur fuer die konkrete Zieldatei aus der Abfrage.
                 j.Ueberschreiben = false;
                 j.UeberschreibLauf = 0;
@@ -2593,6 +2812,13 @@ $BTNSTYLE$
             }
             if (_warteschlange.Count == 0)
             {
+                if (konflikte > 0)
+                {
+                    _stRechts.Text = Texte.QuellkonfliktKurz(konflikte);
+                    _stRechts.Foreground = Helfer.Rot;
+                    StatistikAktualisieren();
+                    return;
+                }
                 SetzeStatus(vorhanden.Count > 0 ? Texte.NichtsZuTunVorhanden(vorhanden.Count) : Texte.NichtsZuTun,
                     Helfer.Grau);
                 _stRechts.Text = Texte.Bereit;
@@ -2608,6 +2834,10 @@ $BTNSTYLE$
                 _pausiert = false;
                 _laufKontext = new LaufKontext(_laufId);
             }
+            // Alle Quellen dieses Laufs gegen versehentliches Ueberschreiben schuetzen.
+            foreach (Job q in _alleJobs)
+                foreach (string p in JobQuellen(q))
+                    _laufKontext.Schuetze(p);
             _laufStart = DateTime.Now;
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
             _fertigBytes = 0;
@@ -2643,6 +2873,22 @@ $BTNSTYLE$
             return true;
         }
 
+        // Nimmt genau diesen Job aus der Warteschlange (Reihenfolge der uebrigen bleibt erhalten).
+        // Waehrend der Spurbearbeitung darf der Job nicht vom Scheduler gestartet werden.
+        private bool WarteschlangeEntfernen(Job j)
+        {
+            if (j == null || _warteschlange.Count == 0) return false;
+            bool gefunden = false;
+            int anzahl = _warteschlange.Count;
+            for (int i = 0; i < anzahl; i++)
+            {
+                Job x = _warteschlange.Dequeue();
+                if (object.ReferenceEquals(x, j)) gefunden = true;
+                else _warteschlange.Enqueue(x);
+            }
+            return gefunden;
+        }
+
         private void StarteNaechsten()
         {
             if (_abbrechen || _pausiert) return;
@@ -2661,6 +2907,18 @@ $BTNSTYLE$
                 {
                     job = null;
                     continue;
+                }
+                // Quellenschutz: ein gesperrter Job wird nie gestartet.
+                if (!string.IsNullOrEmpty(job.Sperre))
+                {
+                    job = null;
+                    continue;
+                }
+                // Defensiv: der gerade bearbeitete Job bleibt liegen, bis der Dialog schliesst.
+                if (object.ReferenceEquals(job, _spurenBearbeitet))
+                {
+                    _warteschlange.Enqueue(job);
+                    return;
                 }
                 if (ForcedPruefen(job)) break;
                 if (_abbrechen) return;
@@ -2860,7 +3118,7 @@ $BTNSTYLE$
                         TempLoeschen(temp);
                         return;
                     }
-                    ersatzFehler = Bereitstellen(j, temp, lauf);
+                    ersatzFehler = Bereitstellen(j, temp, lauf, kontext);
                 }
                 if (ersatzFehler != null)
                     throw new InvalidOperationException(ersatzFehler);
@@ -3223,9 +3481,12 @@ $BTNSTYLE$
         // Stellt die gepruefte temporaere Ausgabe am endgueltigen Ziel bereit. Eine vorhandene MP4
         // wird nur mit Freigabe fuer genau diese Datei und nur ersetzt, wenn sie sich seit dem
         // Start nicht geaendert hat. Bei jedem Fehler bleibt sie erhalten (Sicherung + Meldung).
-        private static string Bereitstellen(Job j, string temp, int lauf)
+        // Quellen dieses Laufs werden nie ersetzt - unabhaengig von einer Ueberschreibfreigabe.
+        private static string Bereitstellen(Job j, string temp, int lauf, LaufKontext kontext)
         {
             string ziel = j.Ziel;
+            if (kontext != null && kontext.IstQuelle(ziel))
+                return Texte.ZielIstQuelleLauf(ziel) + " Die erzeugte Ausgabe wird verworfen.";
             if (!File.Exists(ziel))
             {
                 try { File.Move(temp, ziel); return null; }
@@ -3898,7 +4159,7 @@ $BTNSTYLE$
             fehler = null;
             kapitel = 0;
             string stdout, stderr;
-            if (!Probe("-show_entries stream=index,codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate,duration:stream_tags=language,title:stream_disposition=default,attached_pic,forced -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
+            if (!Probe("-show_entries stream=index,codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate,duration:stream_tags=language,title,handler_name:stream_disposition=default,attached_pic,forced -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
             {
                 string grund = ErsteZeile(stderr);
                 fehler = string.IsNullOrEmpty(grund) ? Texte.ProbeFehlt : Texte.FfprobeFehler(Path.GetFileName(datei), grund);
@@ -3935,7 +4196,8 @@ $BTNSTYLE$
                 s.DateiIndex = dateiIndex;
                 s.Dauer = Zahl(Feld(felder, "duration"));
                 s.SpracheCode = Feld(felder, "tag:language");
-                s.Titel = Feld(felder, "tag:title");
+                s.Handler = HandlerName(felder);
+                s.Titel = SpurTitel(felder);
                 s.Standard = standard;
                 s.Forced = forced;
                 s.ForcedVerdacht = !forced && typ == "subtitle" && !string.IsNullOrEmpty(s.Titel)
@@ -3989,6 +4251,23 @@ $BTNSTYLE$
             return d;
         }
 
+        // Benutzer-Spurbezeichnung: title, sonst eine nicht-generische MP4-handler_name.
+        private static string HandlerName(Dictionary<string, string> f)
+        {
+            string h = Feld(f, "tag:handler_name");
+            if (string.IsNullOrEmpty(h)) h = Feld(f, "tag:HANDLER_NAME");
+            return h;
+        }
+
+        private static string SpurTitel(Dictionary<string, string> f)
+        {
+            string t = Feld(f, "tag:title");
+            if (!string.IsNullOrEmpty(t)) return t;
+            string h = HandlerName(f);
+            if (!string.IsNullOrEmpty(h) && !Helfer.IstAllgemeineSpurbezeichnung(h)) return h;
+            return null;
+        }
+
         // Liest die Audiospuren einer zusaetzlichen Datei (jeder lesbare Container).
         // Das Format wird ueber ffprobe bestimmt, nicht ueber die Dateiendung.
         internal static List<Spur> AnalysiereAudioDatei(string ffprobe, string datei, out string fehler)
@@ -3996,7 +4275,7 @@ $BTNSTYLE$
             fehler = null;
             string stdout, stderr;
             string args = "-v error -show_entries stream=index,codec_type,codec_name,channels,channel_layout,sample_rate,bit_rate,duration"
-                + ":stream_tags=language,title:stream_disposition=default,forced"
+                + ":stream_tags=language,title,handler_name:stream_disposition=default,forced"
                 + ":format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei);
             if (Helfer.Run(ffprobe, args, out stdout, out stderr) != 0)
             {
@@ -4042,7 +4321,8 @@ $BTNSTYLE$
                 s.DateiIndex = index;
                 s.Codec = codec;
                 s.SpracheCode = Feld(f, "tag:language");
-                s.Titel = Feld(f, "tag:title");
+                s.Handler = HandlerName(f);
+                s.Titel = SpurTitel(f);
                 s.Standard = standard;
                 s.Dauer = Zahl(Feld(f, "duration"));
                 if (s.Dauer <= 0) s.Dauer = container;
@@ -4165,7 +4445,8 @@ $BTNSTYLE$
             return b.ToString();
         }
 
-        // Sprach- und Titelangaben der Ausgabespuren setzen (auch bearbeitete externe Spuren).
+        // Sprach-, Bezeichnungs- und Titelangaben der Ausgabespuren setzen. MP4 speichert
+        // Spurbezeichnungen als handler_name (nicht als title).
         private static string Metadaten(Job j)
         {
             StringBuilder b = new StringBuilder();
@@ -4176,7 +4457,7 @@ $BTNSTYLE$
                 if (!string.IsNullOrEmpty(s.SpracheCode) && s.SpracheCode != "und")
                     b.Append(" -metadata:s:" + index + " " + Helfer.Q("language=" + s.SpracheCode));
                 if (!string.IsNullOrEmpty(s.Titel))
-                    b.Append(" -metadata:s:" + index + " " + Helfer.Q("title=" + s.Titel));
+                    b.Append(" -metadata:s:" + index + " " + Helfer.Q("handler_name=" + s.Titel));
                 index++;
             }
             return b.ToString();
@@ -4718,6 +4999,7 @@ $BTNSTYLE$
         // Oeffnet den Spurauswahldialog fuer die markierte Datei (auch wenn alles kompatibel ist).
         private void SpurenWaehlen()
         {
+            if (_spurenBearbeitet != null) return;   // es ist bereits ein Spurdialog offen
             Job j = _liste.SelectedItem as Job;
             if (j == null)
             {
@@ -4741,8 +5023,19 @@ $BTNSTYLE$
                     Helfer.Rot);
                 return;
             }
-            if (SpurauswahlDialog(j))
+
+            // Der Job verlaesst fuer die Dauer der Bearbeitung die Warteschlange. Damit kann
+            // ihn ein gleichzeitig fertig werdender anderer Job nicht starten, waehrend seine
+            // Spurauswahl noch offen ist.
+            _spurenBearbeitet = j;
+            bool warEingereiht = WarteschlangeEntfernen(j);
+            bool bestaetigt;
+            try { bestaetigt = SpurauswahlDialog(j); }
+            finally { _spurenBearbeitet = null; }
+
+            if (bestaetigt)
             {
+                j.Sperre = null;   // Auswahl geaendert: Quellkonflikt wird beim Start neu geprueft
                 j.AuswahlBestaetigt = true;
                 StringBuilder auswahl = new StringBuilder();
                 foreach (Spur sp in j.Spuren)
@@ -4762,15 +5055,22 @@ $BTNSTYLE$
                         + (sp.VersatzMs != 0 ? ", Versatz " + sp.VersatzMs + " ms" : ""));
                 }
                 if (j.Status == JobStatus.Auswahl) j.Status = JobStatus.Wartet;
+                // Neue Quellen in den Schutz des laufenden Auftrags aufnehmen und den Job
+                // gegen Quellkonflikte pruefen (auch jobuebergreifend).
+                if (QuellkonfliktSetzen(j, true)) return;
                 StatistikAktualisieren();
-                // Kein Direktstart: "OK" bestaetigt nur die Auswahl. Die Konvertierung beginnt
-                // ausschliesslich ueber den regulaeren Start-Knopf.
-                if (_laeuft && !_pausiert)
+                // Kein Direktstart: "OK" bestaetigt nur die Auswahl. Bei einem bereits laufenden
+                // Auftrag kehrt der Job in die Warteschlange zurueck (auch pausiert); sonst
+                // startet erst "Start".
+                if (_laeuft)
                 {
-                    // Bereits wartende Jobs bleiben einfach in der Warteschlange; die Auswahl
-                    // gilt beim naechsten Dequeue. Kein zweites Einreihen.
                     if (Einreihen(j)) StarteNaechsten();
                 }
+            }
+            else if (warEingereiht && _laeuft)
+            {
+                // Abbrechen verwirft nur die Aenderungen; der Job wartet weiter im laufenden Auftrag.
+                if (Einreihen(j)) StarteNaechsten();
             }
         }
 
@@ -4779,6 +5079,8 @@ $BTNSTYLE$
         private bool? _forcedFreigabe;
         // Solange die Abfrage offen ist, darf der Lauf nicht als beendet gelten.
         private bool _forcedFrageOffen;
+        // Job, dessen Spurdialog offen ist: darf waehrenddessen nicht gestartet werden.
+        private Job _spurenBearbeitet;
 
         private bool ForcedPruefen(Job j)
         {
@@ -4846,7 +5148,7 @@ $BTNSTYLE$
         // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).
         private bool SpurauswahlDialog(Job j)
         {
-            SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe);
+            SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe, j.Ziel);
             dialog.Owner = this;
             dialog.ShowDialog();
             return dialog.Bestaetigt;
@@ -5346,17 +5648,19 @@ $BTNSTYLE$
         private readonly ObservableCollection<Spur> _arbeit; // Arbeitskopie (Abbrechen verwirft sie)
         private readonly string _datei;
         private readonly string _ffprobe;
+        private readonly string _ziel;
         private readonly int _kapitel;
         private ListView _liste;
         private TextBlock _lblMeldung, _lblHinweis, _lblInfo;
 
         public bool Bestaetigt { get; private set; }
 
-        public SpurDialog(string datei, List<Spur> spuren, int kapitel, string ffprobe)
+        public SpurDialog(string datei, List<Spur> spuren, int kapitel, string ffprobe, string ziel)
         {
             _datei = datei;
             _spuren = spuren;
             _ffprobe = ffprobe;
+            _ziel = ziel;
             _kapitel = kapitel;
 
             // Arbeitskopie: Aenderungen (Auswahl, neue Spuren, Sprache/Titel/Versatz) wirken erst
@@ -5420,6 +5724,7 @@ $BTNSTYLE$
             k.Details = s.Details;
             k.SpracheCode = s.SpracheCode;
             k.Titel = s.Titel;
+            k.Handler = s.Handler;
             k.Standard = s.Standard;
             k.Forced = s.Forced;
             k.ForcedVerdacht = s.ForcedVerdacht;
@@ -5487,6 +5792,11 @@ $BTNSTYLE$
                 {
                     foreach (string f in d.FileNames)
                     {
+                        if (!string.IsNullOrEmpty(_ziel) && Helfer.PfadGleich(f, _ziel))
+                        {
+                            meldung = Texte.AudioIstZiel(f);
+                            continue;
+                        }
                         if (string.Equals(f, _datei, StringComparison.OrdinalIgnoreCase))
                         {
                             meldung = Texte.AudioIstQuelle;
@@ -5586,6 +5896,25 @@ $BTNSTYLE$
                     fehler.Owner = this;
                     fehler.ShowDialog();
                     return;
+                }
+            }
+
+            // Quellenschutz auch fuer (noch) nicht ausgewaehlte hinzugefuegte Dateien: die
+            // Zieldatei des Jobs darf keine dieser Dateien sein.
+            if (!string.IsNullOrEmpty(_ziel))
+            {
+                foreach (Spur s in _arbeit)
+                {
+                    if (!s.Extern) continue;
+                    if (Helfer.PfadGleich(s.Datei, _ziel))
+                    {
+                        string text = Texte.AudioIstZiel(s.Datei);
+                        SetzeMeldung(text, Helfer.Rot);
+                        MeldungDialog fehler = new MeldungDialog(Title, text, 2);
+                        fehler.Owner = this;
+                        fehler.ShowDialog();
+                        return;
+                    }
                 }
             }
 
