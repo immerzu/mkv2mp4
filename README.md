@@ -86,7 +86,10 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
 - **Source protection:** a job's target file must never be one of its own or another job's source
   files. The check uses the Windows file identity (volume + file index), so hard links, symlinks,
   case differences and other path spellings are detected. Affected jobs are not started and state
-  the reason; an overwrite approval never bypasses this protection.
+  the reason; an overwrite approval never bypasses this protection. Files selected in the track
+  dialog are reserved from the moment of selection; if such a file is the target of a running job,
+  it is rejected. Source registration and target delivery are serialised, so they cannot overtake
+  each other.
 - **Serialised track editing:** while the track dialog is open for a job, that job is removed from
   the run queue and cannot be started by a finishing parallel job. Files already being processed
   cannot be edited. "OK" does not start a conversion while the program is idle.
@@ -182,6 +185,11 @@ pwsh -NoProfile -File .\build.ps1
 Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation) plus a copy in `1Ausgabe\`
 (release drop folder). The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are
 not versioned; the EXE is attached as a release asset.
+
+`build.ps1` aborts before writing anything if the versioned EXE already exists in `dist` or
+`1Ausgabe`; existing EXEs are never overwritten. `-Test` builds only to
+`dist\test\mkv2mp4_v<version>_test.exe`, never into `1Ausgabe`. Compilation goes to a temporary
+file and is moved into place only on success.
 
 ### Layout
 
@@ -282,7 +290,10 @@ not versioned; the EXE is attached as a release asset.
 - **Quellenschutz:** Die Zieldatei eines Jobs darf keine Quelle desselben oder eines anderen Jobs
   sein. Die Prüfung nutzt die Windows-Dateiidentität (Datenträger + Dateiindex); damit werden auch
   Hardlinks, Symlinks, Groß-/Kleinschreibung und andere Pfadschreibweisen erkannt. Betroffene Jobs
-  werden mit Grund nicht gestartet; eine Überschreibfreigabe hebt den Schutz nie auf.
+  werden mit Grund nicht gestartet; eine Überschreibfreigabe hebt den Schutz nie auf. Im Spurdialog
+  ausgewählte Dateien sind ab der Auswahl reserviert; ist eine solche Datei Ziel eines laufenden
+  Jobs, wird sie abgewiesen. Registrierung der Quelle und Bereitstellung des Ziels sind
+  serialisiert und können sich nicht überholen.
 - **Spurbearbeitung seriell:** Während der Spurdialog für einen Job offen ist, ist dieser Job aus
   der Warteschlange genommen und kann nicht durch einen gerade fertig werdenden parallelen Job
   gestartet werden. Bereits laufende Dateien sind nicht bearbeitbar. „OK" startet bei inaktivem
@@ -386,6 +397,11 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
 `1Ausgabe\` (Ablage der Release-EXE). Die Version steht in `version.txt` (Format `x.xx`).
 `dist/` und `1Ausgabe/` sind nicht versioniert; die EXE wird als Release-Asset angehängt.
 
+`build.ps1` bricht vor jeder Änderung ab, wenn die Version bereits in `dist` oder `1Ausgabe`
+liegt; vorhandene EXEs werden nie überschrieben. `-Test` baut nur nach
+`dist\test\mkv2mp4_v<version>_test.exe`, nie nach `1Ausgabe`. Kompiliert wird in eine temporäre
+Datei, die erst nach Erfolg atomar verschoben wird.
+
 ### Aufbau
 
 | Datei | Zweck |
@@ -463,7 +479,9 @@ Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und ein
   задания. Проверка использует идентичность файла Windows (том + индекс файла), поэтому
   распознаются жёсткие ссылки, символьные ссылки, различия регистра и другие варианты пути.
   Затронутые задания не запускаются и называют причину; разрешение на перезапись никогда не
-  отменяет эту защиту.
+  отменяет эту защиту. Файлы, выбранные в диалоге дорожек, резервируются с момента выбора; если
+  такой файл является целью выполняющегося задания, он отклоняется. Регистрация источника и
+  выдача цели сериализованы и не могут обогнать друг друга.
 - **Последовательное редактирование дорожек:** пока открыт диалог дорожек задания, оно удалено из
   очереди и не может быть запущено параллельным заданием, которое завершается. Уже обрабатываемые
   файлы не редактируются. «OK» не запускает преобразование при неактивной программе.
@@ -534,6 +552,11 @@ pwsh -NoProfile -File .\build.ps1
 
 Результат: `dist\mkv2mp4_v<версия>.exe` и копия в `1Ausgabe\`. Версия задаётся в `version.txt`;
 `src/VersionInfo.cs` создаётся при сборке.
+
+`build.ps1` прерывается до любых изменений, если такая версия уже есть в `dist` или `1Ausgabe`;
+существующие EXE никогда не перезаписываются. `-Test` собирает только в
+`dist\test\mkv2mp4_v<версия>_test.exe`, никогда в `1Ausgabe`. Компиляция идёт во временный файл,
+который атомарно перемещается на место только после успеха.
 
 ### Структура
 

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-11, v3.61.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-11, v3.62.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1039,6 +1039,49 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Stand: Version 3.61.0.0, `1Ausgabe\mkv2mp4_v3.61.exe` (775.680 B, SHA-256
   `1CA10A2FB3D929866A73801F8A27771B4937F7EBA2A46F41F6D4577459E67B90`); Checkliste
   `MKV-MP4-FIX-047-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
+
+### v3.62 — FIX-048: Dynamischer Quellenschutz und sichere Buildablage
+
+- **A01 Ursache:** Quellenschutz war ein Check-then-act: `IstQuelle` prüfte, danach konnte eine
+  neue Quelle registriert werden, bevor `File.Replace` lief. Außerdem wurde eine im Spurdialog
+  ausgewählte Datei erst bei OK registriert; während Auswahl/Analyse/Bestätigung konnte ein aktiver
+  Job sie ersetzen. Ein aktives Ziel war nicht bekannt.
+- **A01 Korrektur:** `LaufKontext` führt jetzt getrennte Mengen für feste Quellen, Reservierungen
+  und aktive Ziele. `Reserviere` (1203) prüft aktive Ziele und reserviert ab der Dateiauswahl;
+  `ReservierungFreigeben` (1217) / `ReservierungUebernehmen` (1230) verwalten die Sitzung;
+  `ZielAnmelden/Abmelden` (1245/1257) markieren das Ziel eines laufenden Jobs.
+  `BereitstellenGeschuetzt` (1299) prüft Quellen/Reservierungen und führt die Bereitstellung im
+  **selben** kritischen Abschnitt aus; `Bereitstellen` (3634) nutzt diesen Pfad. `StarteNaechsten`
+  blockiert Ziele, die reserviert sind oder von einem anderen Job erzeugt werden;
+  `QuellkonfliktSetzen` (2710) prüft zusätzlich Reservierungen/aktive Ziele; `SpurenWaehlen`
+  (5154) und `SpurDialog` (5683, `AudiodateienHinzufuegen` 5950) reservieren/freigeben/übernehmen.
+  Keine Sperre während Remux/ffprobe; nur kurze Identitäts-/Rename-Operationen.
+- **A01 Nachweis:** 10,2-GB-Remux (`big2.mkv` → `big2.mp4`, `-ueberschreiben`, 1 parallel). Während
+  des Remux im B-Dialog `big2.mp4` als externe Quelle gewählt: abgewiesen mit „Diese Datei ist
+  gerade Zieldatei eines laufenden Jobs …“, keine Zeile hinzugefügt. Danach A abgebrochen:
+  `big2.mp4` SHA-256 vor/nach identisch (`FF31A4F9…`), keine Temp-Reste. Eine sichere Quelle
+  (`safe.mka`) wurde im selben Dialog akzeptiert (2 Zeilen).
+- **A02 Ursache:** `build.ps1` kopierte mit `Copy-Item -Force` in `1Ausgabe` und konnte vorhandene
+  EXEs überschreiben; Kollisionen wurden erst nach dem Build bemerkt.
+- **A02 Korrektur:** Kollisionsprüfung für `dist` **und** `1Ausgabe` vor jeder Änderung; Abbruch
+  mit Pfad und Hinweis. `-Version` muss zu `version.txt` passen; EXE-Name und Assembly-Version
+  werden geprüft. Kompilierung in eine temporäre Datei, atomarer Move erst nach Erfolg; `-Test`
+  schreibt ausschließlich nach `dist\test\…_test.exe`, nie nach `1Ausgabe`. Regeln in `AGENTS.md`
+  und README DE/EN/RU.
+- **A02 Nachweise:**
+  - Build mit vorhandener 3.61: Abbruch vor Schreibzugriff; alle `1Ausgabe`-Hashes unverändert.
+  - Build mit vorhandener 3.62: Abbruch; alle Hashes unverändert.
+  - `-Version 3.61` bei `version.txt` 3.62: Abbruch wegen Inkonsistenz; keine Änderung.
+  - Testbuild 3.62: `dist\test\mkv2mp4_v3.62_test.exe`, `1Ausgabe` unverändert.
+  - Release-Build 3.62: erfolgreich, 780.288 B; ältere EXEs 3.54–3.61 SHA-identisch.
+- **Regression 3.62:** Reale Kopien `base.mkv` + `a1.mkv` → `base.mp4`, 5360,023 s, Video-/Audio-
+  MD5 identisch; A02 `titles.mp4` mit `KommentarDE`, `KommentarEN`, `ExtTitel`; kein Autostart.
+  A03-Warteschlange/Dialog aus v3.61 unverändert (Regression dort belegt).
+- **Duplikations-Audit:** jscpd 5.4.3 — Produktivcode 0 Klone; Gesamtrepo 5 Klone ausschließlich
+  `legacy/` ↔ `src/` (41 Zeilen, 0,53 %).
+- Stand: Version 3.62.0.0, `1Ausgabe\mkv2mp4_v3.62.exe` (780.288 B, SHA-256
+  `DB8BF53F38DE0A930A86F86599DB52E712CB8C1641F7040F8BB6E8CFE74C94C6`); Checkliste
+  `MKV-MP4-FIX-048-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

@@ -21,8 +21,10 @@ in players and on TV devices.
   kept or replaced; "OK" never starts a conversion.
 - **Source protection**: a target file is never one of the job's or another job's sources; file
   identity checks also catch hard links, symlinks and different path spellings. Overwrite approval
-  cannot bypass this. Track dialogs remove the edited job from the run queue, so a parallel job
-  finishing cannot start it.
+  cannot bypass this. Sources selected in the track dialog are reserved from the moment of
+  selection; a file that is the target of a running job is rejected, and source registration and
+  target delivery are serialised. Track dialogs also remove the edited job from the run queue, so a
+  parallel job finishing cannot start it.
 - **Subtitles** that MP4 cannot hold (e.g. PGS) are skipped with a note and can be saved separately
   as SRT/ASS/SUP next to the MKV.
 - **Data integrity check** after every conversion; differences are reported, the finished MP4 is
@@ -76,8 +78,10 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   eine Umwandlung.
 - **Quellenschutz**: Zieldateien sind nie Quellen desselben oder eines anderen Jobs; die
   Dateiidentität erkennt auch Hardlinks, Symlinks und andere Pfadschreibweisen. Eine
-  Überschreibfreigabe hebt den Schutz nicht auf. Der bearbeitete Job verlässt während des
-  Spurdialogs die Warteschlange und kann nicht parallel starten.
+  Überschreibfreigabe hebt den Schutz nicht auf. Im Spurdialog ausgewählte Quellen sind ab der
+  Auswahl reserviert; eine Datei, die Ziel eines laufenden Jobs ist, wird abgewiesen. Registrierung
+  und Bereitstellung sind serialisiert. Der bearbeitete Job verlässt während des Spurdialogs die
+  Warteschlange und kann nicht parallel starten.
 - **Untertitel**, die MP4 nicht aufnehmen kann (z. B. PGS), werden mit Hinweis übersprungen und
   können separat als SRT/ASS/SUP neben der MKV gespeichert werden.
 - **Datenintegritätsprüfung** nach jeder Umwandlung; Abweichungen werden gemeldet, die fertige MP4
@@ -133,7 +137,9 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   запускает преобразование.
 - **Защита источников**: целевой файл никогда не является источником своего или другого задания;
   идентичность файла распознаёт жёсткие и символьные ссылки, а также другие варианты пути.
-  Разрешение на перезапись не отменяет защиту. Редактируемое задание удаляется из очереди на время
+  Разрешение на перезапись не отменяет защиту. Источники, выбранные в диалоге дорожек,
+  резервируются с момента выбора; файл, являющийся целью выполняющегося задания, отклоняется.
+  Регистрация и выдача цели сериализованы. Редактируемое задание удаляется из очереди на время
   диалога и не может запуститься параллельно.
 - **Субтитры**, которые MP4 не поддерживает (например, PGS), пропускаются с примечанием и могут
   быть сохранены отдельно как SRT/ASS/SUP рядом с MKV.

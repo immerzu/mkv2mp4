@@ -370,6 +370,21 @@ namespace Mkv2Mp4
             return W(n + " Datei(en) nicht gestartet: Zieldatei ist gleichzeitig Quelldatei.",
                      n + " file(s) not started: target is also a source file.");
         }
+        public static string QuelleIstAktivesZiel(string datei)
+        {
+            return W("Diese Datei ist gerade Zieldatei eines laufenden Jobs und kann nicht als Audioquelle hinzugefügt werden: " + datei,
+                     "This file is currently the target of a running job and cannot be added as an audio source: " + datei);
+        }
+        public static string ZielWirdBereitsErzeugt(string ziel)
+        {
+            return W("Zieldatei wird bereits von einem laufenden Job erzeugt: " + ziel,
+                     "Target file is already being produced by a running job: " + ziel);
+        }
+        public static string ZielIstReservierteQuelle(string ziel)
+        {
+            return W("Zieldatei ist eine gerade im Spurdialog ausgewählte Quelle: " + ziel,
+                     "Target file is a source currently selected in the track dialog: " + ziel);
+        }
         public static string QuelldateiPruefung(string datei)
         {
             return W("Prüfung der Quelldatei nicht möglich: " + System.IO.Path.GetFileName(datei),
@@ -1160,6 +1175,8 @@ namespace Mkv2Mp4
         private readonly List<Process> _prozesse = new List<Process>();
         private readonly ManualResetEventSlim _leer = new ManualResetEventSlim(true);
         private readonly HashSet<string> _quellen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _reserviert = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _ziele = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private bool _abgebrochen;
         private int _offeneTasks;
 
@@ -1174,15 +1191,120 @@ namespace Mkv2Mp4
         // Quelldateien dieses Laufs gegen versehentliches Ueberschreiben schuetzen.
         public void Schuetze(string pfad)
         {
-            string id = Helfer.DateiIdentitaet(pfad);
-            if (id.Length == 0) return;
-            lock (_lock) { _quellen.Add(id); }
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                if (id.Length > 0) _quellen.Add(id);
+            }
+        }
+
+        // Eine im Spurdialog ausgewaehlte Datei ist ab der Auswahl geschuetzt, noch bevor der
+        // Benutzer bestaetigt. Ist sie bereits Ziel eines laufenden Jobs, wird sie abgewiesen.
+        public string Reserviere(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                if (id.Length == 0) return null;
+                if (_ziele.ContainsKey(id)) return Texte.QuelleIstAktivesZiel(pfad);
+                int n;
+                _reserviert.TryGetValue(id, out n);
+                _reserviert[id] = n + 1;
+                return null;
+            }
+        }
+
+        public void ReservierungFreigeben(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                int n;
+                if (!_reserviert.TryGetValue(id, out n)) return;
+                if (n <= 1) _reserviert.Remove(id);
+                else _reserviert[id] = n - 1;
+            }
+        }
+
+        // Beim OK wird aus der Reservierung eine feste Quelle des Jobs.
+        public void ReservierungUebernehmen(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                int n;
+                if (_reserviert.TryGetValue(id, out n))
+                {
+                    if (n <= 1) _reserviert.Remove(id);
+                    else _reserviert[id] = n - 1;
+                }
+                if (id.Length > 0) _quellen.Add(id);
+            }
+        }
+
+        public void ZielAnmelden(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                if (id.Length == 0) return;
+                int n;
+                _ziele.TryGetValue(id, out n);
+                _ziele[id] = n + 1;
+            }
+        }
+
+        public void ZielAbmelden(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                int n;
+                if (!_ziele.TryGetValue(id, out n)) return;
+                if (n <= 1) _ziele.Remove(id);
+                else _ziele[id] = n - 1;
+            }
+        }
+
+        public bool IstAktivesZiel(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                return id.Length > 0 && _ziele.ContainsKey(id);
+            }
+        }
+
+        public bool IstReserviert(string pfad)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                return id.Length > 0 && _reserviert.ContainsKey(id);
+            }
         }
 
         public bool IstQuelle(string pfad)
         {
-            string id = Helfer.DateiIdentitaet(pfad);
-            lock (_lock) { return _quellen.Contains(id); }
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(pfad);
+                return id.Length > 0 && (_quellen.Contains(id) || _reserviert.ContainsKey(id));
+            }
+        }
+
+        // Prueft den Quellenschutz und fuehrt die Bereitstellung im selben kritischen Abschnitt
+        // aus. Registrierung einer neuen Quelle und Ersetzen der Zieldatei koennen sich damit
+        // nicht mehr ueberholen; die Aktion ist ein kurzer Datei-Rename, keine Kopie.
+        public string BereitstellenGeschuetzt(string ziel, Func<string> aktion)
+        {
+            lock (_lock)
+            {
+                string id = Helfer.DateiIdentitaet(ziel);
+                if (id.Length > 0 && (_quellen.Contains(id) || _reserviert.ContainsKey(id)))
+                    return Texte.ZielIstQuelleLauf(ziel) + " Die erzeugte Ausgabe wird verworfen.";
+                return aktion();
+            }
         }
 
         // Startet einen Prozess nur, wenn der Lauf noch nicht abgebrochen ist, und registriert
@@ -2591,6 +2713,13 @@ $BTNSTYLE$
                 foreach (string p in JobQuellen(j))
                     _laufKontext.Schuetze(p);
             j.Sperre = ZielKonflikt(j);
+            if (string.IsNullOrEmpty(j.Sperre) && _laufKontext != null)
+            {
+                if (_laufKontext.IstReserviert(j.Ziel))
+                    j.Sperre = Texte.ZielIstReservierteQuelle(j.Ziel);
+                else if (_laufKontext.IstAktivesZiel(j.Ziel))
+                    j.Sperre = Texte.ZielWirdBereitsErzeugt(j.Ziel);
+            }
             if (string.IsNullOrEmpty(j.Sperre)) return false;
             j.Status = JobStatus.Fehler;
             j.Fehler = j.Sperre;
@@ -2920,6 +3049,23 @@ $BTNSTYLE$
                     _warteschlange.Enqueue(job);
                     return;
                 }
+                // Dynamischer Quellenschutz: Ziel darf keine gerade reservierte Quelle und
+                // nicht bereits Ziel eines anderen laufenden Jobs sein.
+                string zielGrund = null;
+                if (kontext.IstReserviert(job.Ziel))
+                    zielGrund = Texte.ZielIstReservierteQuelle(job.Ziel);
+                else if (kontext.IstAktivesZiel(job.Ziel))
+                    zielGrund = Texte.ZielWirdBereitsErzeugt(job.Ziel);
+                if (zielGrund != null)
+                {
+                    job.Sperre = zielGrund;
+                    job.Status = JobStatus.Fehler;
+                    job.Fehler = zielGrund;
+                    job.Hinweis = zielGrund;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Quellenschutz: " + job.Name + ": " + zielGrund);
+                    job = null;
+                    continue;
+                }
                 if (ForcedPruefen(job)) break;
                 if (_abbrechen) return;
                 job = null;
@@ -2945,6 +3091,7 @@ $BTNSTYLE$
             StatistikAktualisieren();
 
             Job aktuell = job;
+            kontext.ZielAnmelden(job.Ziel);
             // Vor Task.Run registrieren: auch ein noch nicht gestarteter Task wird beim Abbruch
             // abgewartet. Bei einem Fehler der Uebergabe wird sofort wieder abgemeldet.
             kontext.TaskAnmelden();
@@ -2954,6 +3101,7 @@ $BTNSTYLE$
             }
             catch
             {
+                kontext.ZielAbmelden(job.Ziel);
                 kontext.TaskAbmelden();
                 throw;
             }
@@ -3189,6 +3337,7 @@ $BTNSTYLE$
                 // Reihenfolge: erst Temp/Prozesse bereinigen, dann die UI-Arbeit anstossen,
                 // zuletzt den Task abmelden (signalisiert die vollstaendige Bereinigung).
                 TempLoeschen(temp);
+                kontext.ZielAbmelden(j.Ziel);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (!LaufAktuell(kontext)) return;
@@ -3484,9 +3633,14 @@ $BTNSTYLE$
         // Quellen dieses Laufs werden nie ersetzt - unabhaengig von einer Ueberschreibfreigabe.
         private static string Bereitstellen(Job j, string temp, int lauf, LaufKontext kontext)
         {
+            if (kontext == null) return BereitstellenKern(j, temp, lauf);
+            return kontext.BereitstellenGeschuetzt(j.Ziel,
+                delegate { return BereitstellenKern(j, temp, lauf); });
+        }
+
+        private static string BereitstellenKern(Job j, string temp, int lauf)
+        {
             string ziel = j.Ziel;
-            if (kontext != null && kontext.IstQuelle(ziel))
-                return Texte.ZielIstQuelleLauf(ziel) + " Die erzeugte Ausgabe wird verworfen.";
             if (!File.Exists(ziel))
             {
                 try { File.Move(temp, ziel); return null; }
@@ -5148,7 +5302,21 @@ $BTNSTYLE$
         // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).
         private bool SpurauswahlDialog(Job j)
         {
-            SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe, j.Ziel);
+            LaufKontext kontext = _laufKontext;
+            Func<string, string> reserviere = delegate (string p)
+            {
+                return kontext == null ? null : kontext.Reserviere(p);
+            };
+            Action<string> freigeben = delegate (string p)
+            {
+                if (kontext != null) kontext.ReservierungFreigeben(p);
+            };
+            Action<string> uebernehmen = delegate (string p)
+            {
+                if (kontext != null) kontext.ReservierungUebernehmen(p);
+            };
+            SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe, j.Ziel,
+                reserviere, freigeben, uebernehmen);
             dialog.Owner = this;
             dialog.ShowDialog();
             return dialog.Bestaetigt;
@@ -5650,18 +5818,26 @@ $BTNSTYLE$
         private readonly string _ffprobe;
         private readonly string _ziel;
         private readonly int _kapitel;
+        private readonly Func<string, string> _reserviere;
+        private readonly Action<string> _freigeben;
+        private readonly Action<string> _uebernehmen;
+        private readonly HashSet<string> _reserviert = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private ListView _liste;
         private TextBlock _lblMeldung, _lblHinweis, _lblInfo;
 
         public bool Bestaetigt { get; private set; }
 
-        public SpurDialog(string datei, List<Spur> spuren, int kapitel, string ffprobe, string ziel)
+        public SpurDialog(string datei, List<Spur> spuren, int kapitel, string ffprobe, string ziel,
+            Func<string, string> reserviere, Action<string> freigeben, Action<string> uebernehmen)
         {
             _datei = datei;
             _spuren = spuren;
             _ffprobe = ffprobe;
             _ziel = ziel;
             _kapitel = kapitel;
+            _reserviere = reserviere;
+            _freigeben = freigeben;
+            _uebernehmen = uebernehmen;
 
             // Arbeitskopie: Aenderungen (Auswahl, neue Spuren, Sprache/Titel/Versatz) wirken erst
             // mit OK auf den Job. Abbrechen verwirft sie vollstaendig.
@@ -5711,7 +5887,12 @@ $BTNSTYLE$
             ((Button)w.FindName("BtnHinzu")).Click += delegate { AudiodateienHinzufuegen(); };
             ((Button)w.FindName("BtnWeg")).Click += delegate { SpurenEntfernen(); };
             ((Button)w.FindName("BtnOk")).Click += delegate { Fortfahren(); };
-            ((Button)w.FindName("BtnAbbr")).Click += delegate { Bestaetigt = false; Close(); };
+            ((Button)w.FindName("BtnAbbr")).Click += delegate
+            {
+                Bestaetigt = false;
+                ReservierungenFreigeben();
+                Close();
+            };
         }
 
         private static Spur Kopie(Spur s)
@@ -5802,10 +5983,25 @@ $BTNSTYLE$
                             meldung = Texte.AudioIstQuelle;
                             continue;
                         }
+                        // Ab der Auswahl schuetzen; bei aktivem Ziel eines laufenden Jobs ablehnen.
+                        bool schonReserviert = _reserviert.Contains(f);
+                        if (!schonReserviert)
+                        {
+                            string reservierungsGrund = _reserviere(f);
+                            if (reservierungsGrund != null)
+                            {
+                                meldung = reservierungsGrund;
+                                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audiodatei abgewiesen: "
+                                    + f + ": " + reservierungsGrund);
+                                continue;
+                            }
+                        }
+                        int neuDatei = 0;
                         string fehler;
                         List<Spur> gefunden = MainWindow.AnalysiereAudioDatei(_ffprobe, f, out fehler);
                         if (gefunden == null)
                         {
+                            if (!schonReserviert) _freigeben(f);
                             meldung = fehler;
                             Protokoll.Schreibe(ProtokollStufe.Warnung, "Audiodatei nicht uebernommen: " + f
                                 + (string.IsNullOrEmpty(fehler) ? "" : ": " + fehler));
@@ -5829,7 +6025,10 @@ $BTNSTYLE$
                             }
                             _arbeit.Add(s);
                             neu++;
+                            neuDatei++;
                         }
+                        if (neuDatei > 0 && !schonReserviert) _reserviert.Add(f);
+                        else if (neuDatei == 0 && !schonReserviert) _freigeben(f);
                     }
                 }
                 finally { Cursor = alt; }
@@ -5856,8 +6055,37 @@ $BTNSTYLE$
                 return;
             }
             foreach (Spur s in weg) _arbeit.Remove(s);
+            ReservierungenAktualisieren();
             SetzeMeldung(Texte.AudioEntfernt(weg.Count), Helfer.TextGrau);
             HinweisAktualisieren();
+        }
+
+        // Gibt Reservierungen frei, zu denen keine externe Spur mehr in der Arbeitsliste steht.
+        private void ReservierungenAktualisieren()
+        {
+            List<string> weg = new List<string>();
+            foreach (string p in _reserviert)
+            {
+                bool vorhanden = false;
+                foreach (Spur s in _arbeit)
+                    if (s.Extern && string.Equals(s.Datei, p, StringComparison.OrdinalIgnoreCase))
+                    {
+                        vorhanden = true;
+                        break;
+                    }
+                if (!vorhanden) weg.Add(p);
+            }
+            foreach (string p in weg)
+            {
+                _freigeben(p);
+                _reserviert.Remove(p);
+            }
+        }
+
+        private void ReservierungenFreigeben()
+        {
+            foreach (string p in new List<string>(_reserviert)) _freigeben(p);
+            _reserviert.Clear();
         }
 
         private void Fortfahren()
@@ -5943,10 +6171,19 @@ $BTNSTYLE$
             }
 
             // Erst jetzt die bestaetigte Auswahl auf den Job uebernehmen.
+            // Die zuvor reservierten externen Dateien werden feste Quellen des Jobs.
+            foreach (string p in new List<string>(_reserviert)) _uebernehmen(p);
+            _reserviert.Clear();
             _spuren.Clear();
             foreach (Spur s in _arbeit) _spuren.Add(s);
             Bestaetigt = true;
             Close();
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ReservierungenFreigeben();
+            base.OnClosed(e);
         }
     }
 

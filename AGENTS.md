@@ -42,6 +42,20 @@ pwsh -NoProfile -File .\build.ps1
 # Ergebnis: dist\mkv2mp4_v<version>.exe
 ```
 
+**Buildregeln (verbindlich, FIX-048):**
+
+- `build.ps1` prüft **vor jeder Änderung**, ob `dist\mkv2mp4_v<version>.exe` oder
+  `1Ausgabe\mkv2mp4_v<version>.exe` bereits existiert. Ist das der Fall, bricht es mit
+  verständlicher Meldung ab; vorhandene EXEs werden nie überschrieben. Vor einem erneuten Build
+  muss `version.txt` angehoben werden.
+- `-Version` muss mit `version.txt` übereinstimmen; EXE-Dateiname und Assembly-Version werden
+  daraus abgeleitet und nach dem Build geprüft.
+- Kompiliert wird zuerst in eine temporäre Datei im Zielordner; erst nach Erfolg wird sie atomar
+  verschoben. Ein fehlgeschlagener Build hinterlässt keine halbe EXE.
+- Testbuilds: `pwsh -NoProfile -File .\build.ps1 -Test` schreibt ausschließlich nach
+  `dist\test\mkv2mp4_v<version>_test.exe` und nie nach `1Ausgabe\`. Testbuilds dürfen nicht in die
+  Release-Ablage gelangen.
+
 **Nach jeder Version:** committen und pushen. Ein Release (Tag + EXE-Upload) wird **nur auf
 ausdrückliche Freigabe** des Nutzers angelegt; ohne Freigabe keine Veröffentlichung. Mit Freigabe:
 
