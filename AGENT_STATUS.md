@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-11, v3.63.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-12, v3.64.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1115,6 +1115,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Stand: Version 3.63.0.0, `1Ausgabe\mkv2mp4_v3.63.exe` (781.312 B, SHA-256
   `7D394FF60A913773DDB2C00A821BDCC1428310C9A6DD75AC0D471FBEB844B99E`); Checkliste
   `MKV-MP4-FIX-049-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
+
+### v3.64 — FIX-050: Tonspurauswahl und Overlay-Hinweis
+
+- **A01 Ursache:** Bei nicht markierter Datei setzte `SpurenWaehlen` nur die Laufschrift/Statuszeile
+  („Bitte zuerst eine Datei …“); das war bei gefüllter Liste kaum sichtbar. Die Datei war eingelesen,
+  aber nicht selektiert.
+- **A01 Korrektur:** Neuer nicht modaler `Popup`-Hinweis direkt unter `BtnSpuren`; Text
+  „Bitte wählen Sie zuerst eine Videodatei aus.“ / „Please select a video file first.“
+  (`Texte.HinweisVideoWaehlen`, 282). Aufbau nutzt die vorhandene Overlay-Technik
+  (`NeuesOverlay` 2602, `ZeigeOverlay` 2634, `ZeigeHinweis` 2667). `PreviewMouseMove` (1835)
+  blendet ihn bei der nächsten Mausbewegung aus; erneuter Klick zeigt ihn erneut. Kein Dialog,
+  kein OK, keine Fokus-/Modaländerung.
+- **A02:** Buttonbeschriftung exakt „Tonspuren hinzufügen/ auswählen“ (EN „Add/ select audio
+  tracks“), Breite 260 (`BtnSpuren`, 1518); Text bei 820 und 760 logisch vollständig sichtbar.
+- **A03:** Spurauswahl, externe Dateien, Sprache/Titel/Default/Versatz, OK/Start-Trennung,
+  Quellenschutz, Überschreibschutz und Warteschlange unverändert.
+- **A04 Nachweise:** Keine Datei → Overlay; Datei eingelesen, nicht markiert → Overlay; Mausbewegung
+  → sofort weg; erneuter Klick → wieder da; markierte Datei → Spurdialog; externe Spur
+  `ext.mka` hinzugefügt und konvertiert; mehrfaches Abbrechen/Öffnen; Beschriftung bei 760 px
+  vollständig. Screenshots `1Ausgabe\FIX-050-Button.png`, `FIX-050-Overlay.png`,
+  `FIX-050-Button-760.png`. Englisch per UIA geprüft.
+- **Duplikations-Audit:** jscpd 5.4.3 — Produktivcode 0 Klone; Gesamtrepo 5 Klone ausschließlich
+  `legacy/` ↔ `src/`.
+- Stand: Version 3.64.0.0, `1Ausgabe\mkv2mp4_v3.64.exe` (782.336 B, SHA-256
+  `5A2D7F1D0028CA14376FBE40DBD8E0C2482594B67B6DDA5EF550483830BF469C`); Checkliste
+  `MKV-MP4-FIX-050-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
 
 ### AUDIT-001 (2026-12-02)
 

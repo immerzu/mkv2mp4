@@ -70,8 +70,8 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
 - Track selection: if tracks are incompatible, a dialog appears before conversion showing track,
   language, codec, details (resolution/FPS, channels) and the compatibility reason. Compatible
   tracks are preselected and can be deselected one by one; incompatible ones are red and cannot be
-  selected. Before continuing, the dialog explicitly lists what will be lost. "Select tracks …"
-  opens the same dialog even for fully compatible files.
+  selected. Before continuing, the dialog explicitly lists what will be lost. "Add/ select audio
+  tracks" opens the same dialog even for fully compatible files.
 - **Additional audio files:** "Add audio files …" in the track dialog opens the Windows file dialog
   (multi-select, any accessible folder). Container format and audio tracks are determined by
   ffprobe, not by the file extension; supported are MKV, MKA, MP4, M4A, MP3, AAC/ADTS, AC3/E-AC3,
@@ -272,8 +272,8 @@ file and is moved into place only on success.
 - Spurauswahl: Sind Spuren inkompatibel, erscheint vor der Konvertierung ein Dialog mit Spur,
   Sprache, Codec, Details (Auflösung/FPS, Kanäle) und Kompatibilitätsgrund. Kompatible Spuren sind
   vorausgewählt und einzeln abwählbar; inkompatible sind rot und nicht wählbar. Vor dem Fortfahren
-  wird ausdrücklich auf entfallende Inhalte hingewiesen. „Spuren auswählen …" öffnet denselben
-  Dialog auch bei vollständig kompatiblen Dateien.
+  wird ausdrücklich auf entfallende Inhalte hingewiesen. „Tonspuren hinzufügen/ auswählen" öffnet
+  denselben Dialog auch bei vollständig kompatiblen Dateien.
 - **Zusätzliche Audiodateien:** „Audiodateien hinzufügen …" im Spurdialog öffnet den
   Windows-Dateidialog (Mehrfachauswahl, beliebige zugängliche Ordner). Containerformat und
   Audiospuren werden per ffprobe bestimmt, nicht anhand der Dateiendung; unterstützt werden u. a.

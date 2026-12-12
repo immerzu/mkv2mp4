@@ -278,7 +278,11 @@ namespace Mkv2Mp4
 
         // Spurauswahl-Dialog
         public static string SpurenTitel { get { return W("Spuren auswählen", "Select tracks"); } }
-        public static string SpurenWaehlen { get { return W("Spuren auswählen …", "Select tracks …"); } }
+        public static string SpurenWaehlen { get { return W("Tonspuren hinzufügen/ auswählen", "Add/ select audio tracks"); } }
+        public static string HinweisVideoWaehlen
+        {
+            get { return W("Bitte wählen Sie zuerst eine Videodatei aus.", "Please select a video file first."); }
+        }
 
         // Externe Audiodateien (FEATURE-046)
         public static string AudioHinzufuegen { get { return W("Audiodateien hinzufügen …", "Add audio files …"); } }
@@ -1511,7 +1515,7 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$PARALLEL$' Margin='0,0,6,0' VerticalAlignment='Center' Foreground='#4B5563'/>
       <ComboBox x:Name='CmbParallel' Grid.Column='2' Width='54' Height='24'></ComboBox>
-      <Button x:Name='BtnSpuren' Grid.Column='3' Content='$SPUREN$' Style='{StaticResource Btn}' Width='190' HorizontalAlignment='Right' Margin='0,0,6,0'/>
+      <Button x:Name='BtnSpuren' Grid.Column='3' Content='$SPUREN$' Style='{StaticResource Btn}' Width='260' HorizontalAlignment='Right' Margin='0,0,6,0'/>
       <Button x:Name='BtnNeu' Grid.Column='4' Content='$NEU$' Style='{StaticResource Btn}' Margin='0'/>
     </Grid>
 
@@ -1656,7 +1660,11 @@ $BTNSTYLE$
         private bool _tickerLaeuft;
         private Button _btnLogo;
         private Popup _toast;
+        private TextBlock _toastText;
         private System.Windows.Threading.DispatcherTimer _toastTimer;
+        private Popup _hinweis;
+        private TextBlock _hinweisText;
+        private DateTime _hinweisZeit = DateTime.MinValue;
         private ProtokollFenster _protokollFenster;
         private DateTime _laufStart;
 
@@ -1821,6 +1829,15 @@ $BTNSTYLE$
             AllowDrop = true;
             PreviewDragOver += OnDragOver;
             PreviewDrop += OnDrop;
+            // Der Overlay-Hinweis am Spuren-Button verschwindet bei der naechsten echten
+            // Mausbewegung. Die kurze Sperre verhindert, dass ein vom Popup erzeugtes
+            // Move-Ereignis den Hinweis sofort wieder schliesst.
+            PreviewMouseMove += delegate
+            {
+                if (_hinweis != null && _hinweis.IsOpen
+                    && (DateTime.UtcNow - _hinweisZeit).TotalMilliseconds > 150)
+                    _hinweis.IsOpen = false;
+            };
 
             if (!string.IsNullOrEmpty(quelle)) _txtQuelle.Text = quelle;
             // Ziel ist fest: die MP4 entsteht immer neben ihrer MKV.
@@ -2581,51 +2598,83 @@ $BTNSTYLE$
             };
         }
 
+        // Gemeinsames Overlay fuer Versionsanzeige und Hinweis am Spuren-Button.
+        private static Popup NeuesOverlay(out TextBlock text)
+        {
+            text = new TextBlock();
+            text.FontSize = 12;
+            text.Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37));
+
+            Border rahmen = new Border();
+            rahmen.CornerRadius = new CornerRadius(4);
+            rahmen.BorderThickness = new Thickness(1);
+            rahmen.BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD0, 0xD9));
+            rahmen.Background = new LinearGradientBrush(Color.FromRgb(0xFF, 0xFF, 0xFF), Color.FromRgb(0xE6, 0xEB, 0xF1), 90);
+            rahmen.Padding = new Thickness(10, 5, 10, 5);
+            DropShadowEffect schatten = new DropShadowEffect();
+            schatten.Color = Colors.Black;
+            schatten.Opacity = 0.12;
+            schatten.BlurRadius = 3;
+            schatten.ShadowDepth = 1;
+            schatten.Direction = 270;
+            rahmen.Effect = schatten;
+            rahmen.Child = text;
+
+            Popup p = new Popup();
+            p.Child = rahmen;
+            p.Placement = PlacementMode.Bottom;
+            p.VerticalOffset = 4;
+            p.StaysOpen = true;
+            p.AllowsTransparency = true;
+            p.PopupAnimation = PopupAnimation.Fade;
+            p.IsHitTestVisible = false;
+            return p;
+        }
+
+        private static void ZeigeOverlay(Popup p, TextBlock text, UIElement ziel, string inhalt, bool rechtsbuendig)
+        {
+            if (p == null || text == null || ziel == null) return;
+            text.Text = inhalt;
+            p.PlacementTarget = ziel;
+            p.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double versatz = rechtsbuendig
+                ? ziel.RenderSize.Width - p.Child.DesiredSize.Width
+                : (ziel.RenderSize.Width - p.Child.DesiredSize.Width) / 2.0;
+            p.HorizontalOffset = versatz;
+            if (p.IsOpen) p.IsOpen = false;
+            p.IsOpen = true;
+        }
+
         // Klick auf das Logo: Hinweis mit der Programmversion, nach zwei Sekunden wieder aus.
         private void ZeigeVersion()
         {
             if (_btnLogo == null) return;
             if (_toast == null)
             {
-                TextBlock text = new TextBlock();
-                text.FontSize = 12;
-                text.Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37));
-                text.Text = Texte.VersionAnzeige(Helfer.ProgrammVersion());
-
-                Border rahmen = new Border();
-                rahmen.CornerRadius = new CornerRadius(4);
-                rahmen.BorderThickness = new Thickness(1);
-                rahmen.BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD0, 0xD9));
-                rahmen.Background = new LinearGradientBrush(Color.FromRgb(0xFF, 0xFF, 0xFF), Color.FromRgb(0xE6, 0xEB, 0xF1), 90);
-                rahmen.Padding = new Thickness(10, 5, 10, 5);
-                DropShadowEffect schatten = new DropShadowEffect();
-                schatten.Color = Colors.Black;
-                schatten.Opacity = 0.12;
-                schatten.BlurRadius = 3;
-                schatten.ShadowDepth = 1;
-                schatten.Direction = 270;
-                rahmen.Effect = schatten;
-                rahmen.Child = text;
-
-                _toast = new Popup();
-                _toast.Child = rahmen;
-                _toast.PlacementTarget = _btnLogo;
-                _toast.Placement = PlacementMode.Bottom;
-                _toast.VerticalOffset = 4;
-                _toast.StaysOpen = true;
-                _toast.AllowsTransparency = true;
-                _toast.PopupAnimation = PopupAnimation.Fade;
-
+                TextBlock text;
+                _toast = NeuesOverlay(out text);
+                _toastText = text;
                 _toastTimer = new System.Windows.Threading.DispatcherTimer();
                 _toastTimer.Interval = TimeSpan.FromSeconds(2);
                 _toastTimer.Tick += delegate { _toastTimer.Stop(); _toast.IsOpen = false; };
             }
-            // Rechtsbuendig unter dem Logo: Breite messen, dann den Versatz setzen.
-            _toast.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            _toast.HorizontalOffset = _btnLogo.ActualWidth - _toast.Child.DesiredSize.Width;
-            if (!_toast.IsOpen) _toast.IsOpen = true;   // kein zweites Fenster bei erneutem Klick
+            ZeigeOverlay(_toast, _toastText, _btnLogo, Texte.VersionAnzeige(Helfer.ProgrammVersion()), true);
             _toastTimer.Stop();
             _toastTimer.Start();                        // die zwei Sekunden beginnen neu
+        }
+
+        // Nicht modaler Hinweis direkt am ausloesenden Element; verschwindet bei Mausbewegung.
+        private void ZeigeHinweis(UIElement ziel, string inhalt)
+        {
+            if (ziel == null) return;
+            if (_hinweis == null)
+            {
+                TextBlock text;
+                _hinweis = NeuesOverlay(out text);
+                _hinweisText = text;
+            }
+            ZeigeOverlay(_hinweis, _hinweisText, ziel, inhalt, false);
+            _hinweisZeit = DateTime.UtcNow;
         }
         private void StatistikAktualisieren()
         {
@@ -5232,7 +5281,7 @@ $BTNSTYLE$
             Job j = _liste.SelectedItem as Job;
             if (j == null)
             {
-                SetzeStatus(Texte.KeineDateiGewaehlt, Helfer.Rot);
+                ZeigeHinweis(_btnSpuren, Texte.HinweisVideoWaehlen);
                 return;
             }
             if (j.Spuren == null)
