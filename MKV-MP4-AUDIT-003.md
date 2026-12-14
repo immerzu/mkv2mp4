@@ -89,7 +89,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Oberfläche friert beim Ziehen großer oder langsam erreichbarer Ordner (Netzwerk/verschachtelte Bäume) ein; kein Fortschritt/Abbruch. **Codebefund**, nicht mit Netzwerkordner praktisch gemessen (keine Testumgebung).
 - **Korrekturhinweis:** Ordnersuche im Drop-Pfad in `Task.Run` mit `_einleseId`/Cancellation und Übernahme über Dispatcher ausführen.
 
-### AUD3-011 — P2 — Synchrone `ffprobe`-Analysen im UI-Thread (Audiodateien hinzufügen, Dateiinformationen)
+### AUD3-011 — P2 — Synchrone `ffprobe`-Analysen im UI-Thread (Audiodateien hinzufügen, Dateiinformationen) — **behoben in v3.70 (FIX-056)**
 - **Fundstelle:** `SpurDialog.AudiodateienHinzufuegen` 6058–6151: pro Datei `MainWindow.AnalysiereAudioDatei` 6111 → `Helfer.Run` mit 60-s-Timeout (4558) auf dem UI-Thread, nur Cursor „Wait“, kein Abbruch; `DateiInfoZeigen` 5695–5752: `Analysiere` 5703 und `DauerErmitteln` 5724 synchron auf dem UI-Thread (Timeout je 60 s).
 - **Auswirkung:** Bei langsamen/Netzwerk- oder hängenden Dateien friert die Oberfläche bis zu 60 s je Datei (bzw. 120 s bei Dateiinfo), auch bei Mehrfachauswahl von Audiodateien. **Codebefund** (mit lokalen Dateien jeweils < 1 s, daher nicht als Blockade gemessen).
 - **Korrekturhinweis:** Analyse in `Task.Run` auslagern, Abbruch/Effekt-Hinweis vorsehen; Ergebnisse über Dispatcher einsammeln.
@@ -111,7 +111,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Bei Virenscanner/Indexer oder verzögerter Handle-Freigabe kann eine `.mkv2mp4-part` liegen bleiben (Speichermüll, kein Datenverlust); Hinweis nur im Protokoll.
 - **Korrekturhinweis:** Implementierung an Kommentar angleichen (kurzer Retry) oder Kommentar korrigieren.
 
-### AUD3-015 — P4 — Während des Einlesens hinzugefügte Dateien können durch die Scan-Übernahme verworfen werden — **behoben in v3.69 (FIX-055)**
+### AUD3-015 — P4 — Während des Einlesens hinzugefügte Dateien können durch die Scan-Übernahme verworfen werden — **behoben in v3.69 (FIX-055), Restpunkt in v3.70 (FIX-056)**
 - **Fundstelle:** `DateienHinzufuegen` 2124 (`int id = _einleseId;`) teilt sich die ID mit `Einlesen` 2310–2316; `EinlesenUebernehmen` 2365–2366 leert `_jobs` und `_alleJobs`. Läuft `HinzugefuegtUebernehmen` (2135–2138) vor `EinlesenUebernehmen`, werden die hinzugefügten Einträge gelöscht.
 - **Nachweis:** Code; nicht praktisch reproduziert (enges Zeitfenster).
 - **Auswirkung:** Einträge verschwinden aus der Liste (Dateien unangetastet); inkonsistenter Zustand. Kein Datenverlust.
@@ -460,5 +460,82 @@ werden beendet; keine Änderung an Konvertierungslogik, Oberfläche, Spurauswahl
   EXEs unverändert (SHA-256); die beiden 3.69-Release-Ablagen neu; der fehlerhafte Zwischen-Testbuild
   wurde entfernt, geprüfte Testbuilds (Dev/Slow/Dup) lagen in `%TEMP%`.
 
-**Verbleibend:** Die übrigen Auditbefunde AUD3-003…009, AUD3-011…014, AUD3-016, AUD3-017 bleiben
-unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
+**Verbleibend (Stand FIX-055):** Die übrigen Auditbefunde AUD3-003…009, AUD3-011…014, AUD3-016,
+AUD3-017 bleiben unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
+
+## 16. Nachtrag FIX-056 (2026-12-14, v3.70)
+
+**AUD3-011 und der Restpunkt AUD3-015 sind behoben.**
+- **A01 – Mehrfachanalysen (Cache + In-flight):** `AnalyseCacheEintrag`, `_analyseCache` und
+  `_analyseInFlight` (`WpfMain.cs` 1799 ff.); `ErzeugeJob` (2205) prüft Pfadschlüssel + Größe +
+  `LastWriteTimeUtc`, führt gleichzeitige identische Anfragen über `Monitor.Wait`/`PulseAll`
+  zusammen und liefert je Aufruf unabhängige `Spur.Kopie()` (158); geänderte Dateien laufen neu
+  durch `Analysiere` (4966), das die Containerdauer in derselben ffprobe-Abfrage
+  (`:format=duration`) mitliefert (`Job.Dauer`, `QuelleMtimeUtc`). Belege: erneutes Hinzufügen
+  einer erfassten Datei → 0 neue ffprobe-Starts, 1 Zeile; paralleler Ordnerscan + `-dateien` auf
+  dieselbe Datei (1300 ms Delay je ffprobe) → genau 1 Stream- und 1 Chapter-Start, 1 Zeile;
+  geänderte MKV (3 s, 2 Audiospuren) → 1 neuer Stream-Start, sichtbarer Job ersetzt (1 Zeile,
+  2 Audiospuren), UI-Reaktion (Protokollfenster) 53 ms.
+- **A02 – AUD3-015-Rest:** `_zusatzJobs` (2704) merkt auch historische, fertige/ausgeblendete
+  `_alleJobs`-Einträge; `HinzugefuegtUebernehmen` (2486) ersetzt historische bzw. geänderte
+  Einträge durch die frische Analyse (keine Duplikate, keine veralteten Spuren);
+  `EinlesenUebernehmen` (2808) führt Scan- und Zusatzjobs zusammen. `AufUi` (2470) verschluckt
+  echte Fehler nicht mehr (nur abgebrochener/Shutdown-Dispatcher wird übergangen), die
+  aufrufenden Hintergrund-Catches melden den Fehler sichtbar. 3×: fertige Datei `v1.mkv` aus
+  Ordner A (MP4 vorhanden, in `_alleJobs` ausgeblendet), neuer Scan Ordner B (v2, v3 neu,
+  1500 ms Delay je ffprobe); erneutes Hinzufügen während des Scans (nach 1,85–1,96 s sichtbar)
+  → Endliste `v1.mkv,v2.mkv,v3.mkv`, 0 neue Stream-/Format-Dauer-ffprobes für v1, `v1.mp4`
+  größen-/zeitgleich; bewusstes Neu-Einlesen ohne Zugabe → nur `v2.mkv,v3.mkv`.
+- **A03 – externe Audiodateien:** `AudiodateienHinzufuegen` (6875) startet nach der Auswahl nur
+  noch `AudioAnalyseArbeit` (6924) per `Task.Run`; Reservierung und `_analyseLaufend` unter
+  `_analyseLock`, Analyse über `AnalysiereAudioDatei` (5091) mit `CancellationToken` in
+  `Helfer.Run` (1091: 150-ms-Abbruchpoll, `ProzessBaumBeenden`); `_audioCache` je Größe/MTime;
+  `AufDialogUi` (6858) wirft echte Fehler weiter; `AudioErgebnisUebernehmen` (7105),
+  `AudioAnalyseAbgeschlossen` (7150); `ReservierungenAktualisieren` (7189) beachtet laufende
+  Analysen; `ReservierungenFreigeben` (7220); `Fortfahren` (7232) blockiert bei
+  `_audioAnalyseAktiv`; `OnClosed` (7335) setzt `_dialogGeschlossen`, cancelt das CTS und gibt
+  Reservierungen frei. Belege: Mehrfachauswahl a1.m4a+a2.mp3+a3.flac 3×: BtnOk sofort deaktiviert,
+  Meldung „Audiodateien werden analysiert …“, 3 externe Spuren, 3 ffprobe-Stream-Aufrufe;
+  Bestätigung mit Sprache ger/eng/spa, `handler_name` TestA1/TestA2/TestA3, Default 1/0/0,
+  Versatz +250 ms → Start 0,22678 s, −120 ms → Dauer 1,88 s (2,0 − 0,12), A3 2,0 s; MP4 mit
+  4 Audiospuren (Video default 1); fehlerhafte `defekt.mp3` 3×: Meldung „Audiodatei nicht lesbar …“,
+  BtnOk frei, keine Teilübernahme; reparierte Datei → 1 neue Analyse, „1 Audiospur hinzugefügt“;
+  Abbruch während 4-s-Analyse 3×: Dialog zu 133–155 ms, ffprobe weg nach 139–148 ms, 0 späte
+  Übernahmen, erneutes Hinzufügen „1 Audiospur hinzugefügt“; Dialog schließen (X) 3×: 79–104 ms,
+  ffprobe weg, 0 späte Übernahmen, App läuft weiter; Programm schließen 3×: App zu
+  1310–1314 ms, 0 ffprobe-/App-Reste; langsame Analyse 5,0 s (3600 ms Delay): UI-Toggle 5,6 ms,
+  OK deaktiviert und Mausklick blockiert, Ende „1 Audiospur hinzugefügt“; Reserve/Zielkonflikt:
+  `ziel.mp4` als aktives Ziel im Dialog von `ander.mkv` mit „Diese Datei ist gerade Zieldatei
+  eines laufenden Jobs …“ abgewiesen (0 externe Spuren, BtnOk frei), nach Ende von `ziel.mkv`
+  als externe Spur hinzufügbar (1 Analyse-Start).
+- **A04 – Dateiinformationen:** `DateiInfoZeigen` (6250) startet `DateiInfoArbeit` (6279) per
+  `Task.Run`; Dateisystem/ffprobe/Dauer im Hintergrund; Info-Cache `_infoCache` (Größe/MTime);
+  Job-Spuren + Dauer aus `Job.Dauer` bzw. `format=duration` der Erstanalyse werden ohne neue
+  ffprobe verwendet; `_infoAnfrageId`, Auswahlvergleich (`_liste.SelectedItem == anfrageJob`) und
+  `_schliessenBegonnen` verwerfen veraltete Ergebnisse; Dateiänderung während der Analyse wird
+  erkannt. Belege: MP4-Info mit 1600 ms Delay je ffprobe: Dauer 4301–4359 ms, Inhalt „Datei:
+  v1.mp4 / Laufzeit 00:00:02 / Video 1 / Audio 1“, UI-Reaktion (Protokollfenster) 149–162 ms;
+  1 Stream-Analyse (2 ffprobe: Stream + Kapitel, kein 3. für Dauer); 2. Aufruf 0 ffprobe, gleicher
+  Inhalt; MKV-Info 0 ffprobe (Spuren+Dauer aus Job); Dateiwechsel während MKV-Neuanalyse (3,8 s
+  gewartet): kein Info-Fenster; Programm schließen während Info-Analyse 3×: App zu 262–338 ms,
+  0 Reste; fremder `ffprobe`-Prozess (5-s-Delay) lebte nach App-Schließen weiter, 0 eigene Reste.
+- **Regression FIX-051…055:** Regelbetrieb 3 Dateien (2 + während Konvertierung hinzugefügte
+  v3 per Dialog): „3 von 3 Datei(en) fertig“, 3 MP4, 0 `.part`, Quellen SHA-/MTime-identisch,
+  Dateidatum übernommen; Autostart „1 von 1“; neue Einlese-Anforderung verwirft Autostart
+  (kein v1.mp4, manueller Start OK); Dateifilter `gut.mkv`, `gross.MKV`, `tief.mkv` (nur exakt
+  `.mkv`, rekursiv); Schließen während Konvertierung/Prüfung: App zu 438 ms, 0 Reste; Abbruch
+  (0 MP4/Parts/Prozesse) + Neustart „2 von 2“.
+- **Duplikations-Audit:** jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60): `src` 1 Klon
+  (14 Zeilen, 0,18 %; die zweifache Aktualitätsprüfung in `DateiInfoArbeit`, 6376–6389 und
+  6432–6445); Gesamtrepo 6 Klone (60 Zeilen, 0,61 %; davon 5 in `legacy/`). Der neue Klon in
+  `WpfMain.cs` entstand durch die zwei getrennten Prüfpfade (Analyse vor Cache vs. Cache-Treffer)
+  und bleibt in 3.70; Zusammenziehen in eine Hilfsmethode für eine Folgeversion vorgemerkt.
+- **Prüfgrenzen:** Keine Netzwerk-/Langsam-Medien jenseits kontrollierter ffprobe-Wrapper-Delays
+  (3600 ms Audio, 1600 ms Dateiinfo, 1300–1500 ms Scan); UI-Automation per UIA/Win32 in `%TEMP%`;
+  keine Testläufe auf Produktivdaten. Native Datei-/Menübedienung über UIA plus Win32-Edit/
+  `BM_CLICK` bzw. Shift+F10. Der `AufUi`-Fehlerpfad wurde nicht durch eine provozierte
+  fehlgeschlagene UI-Übernahme praktisch ausgelöst (nur Code-/Konstruktionsprüfung).
+- **Version 3.70.0.0**, `1Ausgabe\mkv2mp4_v3.70.exe`: 801.280 B, SHA-256
+  `FFEA3B3C6965B0DD5ED116C17551B9D3D1610A58093D58D6773EC3347A9A3F55`; 33 vor Auftrag vorhandene
+  EXEs SHA-256-identisch; `dist\mkv2mp4_v3.70.exe` und `1Ausgabe\mkv2mp4_v3.70.exe` identisch
+  (gleicher SHA-256); Release-Smoke mit externer Audiospur OK.
