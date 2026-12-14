@@ -28,7 +28,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 
 ## 3. Befundregister
 
-### AUD3-001 — P2 — Vorzeitiger Laufabschluss bei parallelen Dateien: Zusammenfassung zählt zu wenige Dateien
+### AUD3-001 — P2 — Vorzeitiger Laufabschluss bei parallelen Dateien: Zusammenfassung zählt zu wenige Dateien — **behoben in v3.65 (FIX-051)**
 - **Fundstelle:** `src/WpfMain.cs` — `Arbeite` setzt `j.Status = JobStatus.Fertig` im Hintergrund-Task (3404), Zeitstempel/UT-Extraktion/Hinweis folgen erst danach (3406–3415); die UI-Buchführung (`_anzahlFertig++`, Entfernen aus `_jobs`, Slot frei) läuft im Dispatcher-Callback (3465–3488). `AktiveAnzahl()` (5452–5457) zählt nur `Aktiv`/`Pruefung`; `StarteNaechsten()` plant `Abschluss()` bei `AktiveAnzahl() == 0` (3197–3203); `Abschluss()` verwendet `_anzahlFertig` (5586–5618).
 - **Ursache:** Lücke zwischen Statuswechsel auf `Fertig` (Hintergrund) und UI-Finalisierung. Ein bereits auf `Fertig` gesetztes, aber noch nicht finalisiertes Datei zählt nicht mehr als aktiv; ein anderer Callback kann den Abschluss planen, bevor alle Finalisierungen gebucht sind. Der Abschluss kann auch laufen, während ein `Fertig`-Job noch Zeitstempel/UT-Extraktion/Hinweis erledigt.
 - **Nachweis:** Lauf `tests\extension` (3 Dateien, 3 parallel): 3 MP4 erzeugt, 3 Logzeilen „Fertig: …“, Abschlusszeile „Lauf beendet nach 0 s: **2 von 3** Datei(en) fertig“ (`bin\log\mkv2mp4_2026-12-14_16-14-58.log`). Andere Läufe (5×, 3×) zeigten 5/5 bzw. 3/3 — der Fehler ist zeitabhängig und reproduzierbar aufgetreten.
@@ -251,3 +251,32 @@ Keine kostenpflichtige Websuche verwendet; nur direkte Seitenabrufe und lokale W
 - Testdaten/EXE-Kopien ausschließlich unter `%TEMP%\opencode\audit003`; alle Testprozesse beendet, Testmedien/-ordner und Test-EXE-Kopie nach Abschluss entfernt; Skripte und Logs (`bin\log\`) als Nachweise dort belassen (die unveränderte `1Ausgabe\mkv2mp4_v3.64.exe` bleibt bestehen).
 - **Unverändert:** `src/WpfMain.cs`, `src/VersionInfo.cs`, `src/app.manifest`, `build.ps1`, `tools/make-icon.ps1`, `version.txt`, `README.md`, `AGENTS.md`, `HANDOVER.md`, sämtliche EXEs; Änderungen nur: diese Datei, `MKV-MP4-AUDIT-003-CHECKLISTE.md`, `AGENT_STATUS.md`.
 - Kein Tag, kein Release, kein Force-Push, keine GitHub Actions, keine kostenpflichtigen Dienste.
+
+## 11. Nachtrag FIX-051 (2026-12-14, v3.65)
+
+**AUD3-001 ist behoben.** Ursache und Korrektur in `src/WpfMain.cs` (Details in `AGENT_STATUS.md`,
+Abschnitt v3.65): `LaufKontext` zählt offene UI-Finalisierungen (`FinalisierungAnmelden`,
+`FinalisierungAbmelden`, `IstAllesFinalisiert`); Anmeldung vor `Task.Run` in `StarteNaechsten`,
+Abmeldung im `finally` des Dispatcher-Callbacks nach Zählung/`_jobs.Remove`/Statistik. Abschlussplanung
+in `StarteNaechsten` und `Abschluss()` verlangt zusätzlich `IstAllesFinalisiert`; der bestehende
+`_laeuft`-Guard verhindert Mehrfachabschlüsse, `LaufAktuell(kontext)` fängt verspätete Callbacks
+früherer Läufe ab.
+
+**Nachweise:**
+- 10 Testläufe mit je 3 parallelen kurzen Konvertierungen (Testbuild und Release 3.65): ausnahmslos
+  3 MP4, 3 Fertigmeldungen, genau eine Abschlussmeldung „3 von 3 Datei(en) fertig“.
+- Kontrollierter Delay-Test (temporärer Testbuild mit 2,5 s Verzögerung nach Status `Fertig` für
+  `slow.mkv`): alter Stand 962cdb9 → Abschluss „2 von 3“ vor der slow-Fertigmeldung (Log unvollständig);
+  neuer Stand → wartet, „Fertig: slow.mkv“ vor genau einem Abschluss „3 von 3“.
+- UT-Export + 2 schnelle Paralleljobs: „Untertitel gespeichert: ut.deu.srt“ → „Fertig: ut.mkv“ →
+  genau einmal „3 von 3 Datei(en) fertig“; Logdatei nach der SRT-Datei gespeichert.
+- Gemischter Lauf (2 gut, 1 ohne Videospur): „2 von 3 Datei(en) fertig, 1 Fehler“, 2 MP4, 1 Fehler.
+- Pause/Fortsetzen (5/5), Abbruch (0 MP4, 0 `.mkv2mp4-part`, 3× Bereit) und Neustart (3/3) unverändert.
+- jscpd 5.4.3: `src` 0 Klone; Gesamtrepo 5 Klone (46 Zeilen, 0,52 %), ausschließlich `legacy/`.
+- Version 3.65.0.0, `1Ausgabe\mkv2mp4_v3.65.exe`: 782.848 B, SHA-256
+  `168203FBA5D8899AE19E03C8973D2BC20ADB0F228D403FB7CA691112F7C8BBD6`; 13 vor Auftrag vorhandene
+  EXEs SHA-256-identisch.
+
+**Verbleibend:** Die übrigen Auditbefunde AUD3-002…017 sind nicht Teil dieses Auftrags und bleiben
+unverändert offen (u. a. Statuszählung „ohne Untertitelspur(en)“ bei AUD3-003, die auch im UT-Test
+weiterhin erscheint).

@@ -1233,6 +1233,8 @@ namespace Mkv2Mp4
         private int _naechsteRegistrierung;
         private bool _abgebrochen;
         private int _offeneTasks;
+        // Jobs, deren UI-Finalisierung (Zaehlung, Entfernen, Statistik) noch aussteht.
+        private int _offeneFinalisierungen;
 
         public int Id { get; private set; }
 
@@ -1241,6 +1243,8 @@ namespace Mkv2Mp4
         public bool IstAbgebrochen { get { lock (_lock) return _abgebrochen; } }
         public bool IstAktiv { get { lock (_lock) return !_abgebrochen; } }
         public bool IstBeendet { get { lock (_lock) return _offeneTasks == 0; } }
+        // Ein Jobstatus "Fertig" allein genuegt nicht: erst nach der UI-Finalisierung ist der Job abgeschlossen.
+        public bool IstAllesFinalisiert { get { lock (_lock) return _offeneFinalisierungen == 0; } }
 
         // Identitaet zum Zeitpunkt der Registrierung: Pfadschluessel und tatsaechliche Datei-ID.
         private static QuellEintrag Eintrag(string pfad)
@@ -1435,6 +1439,17 @@ namespace Mkv2Mp4
         }
 
         public bool WartenAufEnde(int ms) { return _leer.Wait(ms); }
+
+        // Vor Task.Run angemeldet, erst nach der UI-Finalisierung des Jobs abgemeldet.
+        public void FinalisierungAnmelden()
+        {
+            lock (_lock) { _offeneFinalisierungen++; }
+        }
+
+        public void FinalisierungAbmelden()
+        {
+            lock (_lock) { if (_offeneFinalisierungen > 0) _offeneFinalisierungen--; }
+        }
     }
 
     internal sealed class MainWindow : Window
@@ -3197,8 +3212,9 @@ $BTNSTYLE$
             if (job == null)
             {
                 // Verzoegert abschliessen: gleichzeitig endende Jobs sollen erst ihre Zaehlung
-                // abschliessen, sonst meldet die Zusammenfassung zu wenige Dateien.
-                if (AktiveAnzahl() == 0)
+                // abschliessen, sonst meldet die Zusammenfassung zu wenige Dateien. Auch ein
+                // bereits auf Fertig gesetzter Job gilt erst nach seiner UI-Finalisierung als beendet.
+                if (AktiveAnzahl() == 0 && kontext.IstAllesFinalisiert)
                     Dispatcher.BeginInvoke(new Action(Abschluss), System.Windows.Threading.DispatcherPriority.Background);
                 return;
             }
@@ -3219,6 +3235,7 @@ $BTNSTYLE$
             // Vor Task.Run registrieren: auch ein noch nicht gestarteter Task wird beim Abbruch
             // abgewartet. Bei einem Fehler der Uebergabe wird sofort wieder abgemeldet.
             kontext.TaskAnmelden();
+            kontext.FinalisierungAnmelden();
             try
             {
                 Task.Run(delegate { Arbeite(aktuell, kontext, zielReg); });
@@ -3226,6 +3243,7 @@ $BTNSTYLE$
             catch
             {
                 kontext.ZielAbmelden(zielReg);
+                kontext.FinalisierungAbmelden();
                 kontext.TaskAbmelden();
                 throw;
             }
@@ -3464,26 +3482,35 @@ $BTNSTYLE$
                 kontext.ZielAbmelden(zielReg);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (!LaufAktuell(kontext)) return;
-                    if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
-                    j.Slot = 0;
-                    j.StatusAuffrischen();
-                    if (j.Status == JobStatus.Fertig)
+                    // Erst Zaehlung, Entfernen und Statistik abschliessen, dann den Job als
+                    // finalisiert abmelden; erst danach darf der Lauf beendet werden.
+                    try
                     {
-                        if (j.Hinweis != null && j.Hinweis.Length > 0)
-                            SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
-                        _anzahlFertig++;
-                        _fertigBytes += j.Groesse;
-                        if (j.Untertitel > 0) _anzahlMitUt++;
-                        bool videoVerworfen = false;
-                        if (j.Spuren != null)
-                            foreach (Spur s in j.Spuren)
-                                if (s.Typ == "video" && !s.Ausgewaehlt) videoVerworfen = true;
-                        if (videoVerworfen) _anzahlMitVideo++;
-                        if (!string.IsNullOrEmpty(j.PruefWarnung)) _anzahlMitWarnung++;
-                        _jobs.Remove(j);
+                        if (!LaufAktuell(kontext)) return;
+                        if (j.Slot >= 1 && j.Slot <= MaxSlots) _slots[j.Slot - 1] = false;
+                        j.Slot = 0;
+                        j.StatusAuffrischen();
+                        if (j.Status == JobStatus.Fertig)
+                        {
+                            if (j.Hinweis != null && j.Hinweis.Length > 0)
+                                SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
+                            _anzahlFertig++;
+                            _fertigBytes += j.Groesse;
+                            if (j.Untertitel > 0) _anzahlMitUt++;
+                            bool videoVerworfen = false;
+                            if (j.Spuren != null)
+                                foreach (Spur s in j.Spuren)
+                                    if (s.Typ == "video" && !s.Ausgewaehlt) videoVerworfen = true;
+                            if (videoVerworfen) _anzahlMitVideo++;
+                            if (!string.IsNullOrEmpty(j.PruefWarnung)) _anzahlMitWarnung++;
+                            _jobs.Remove(j);
+                        }
+                        StatistikAktualisieren();
                     }
-                    StatistikAktualisieren();
+                    finally
+                    {
+                        kontext.FinalisierungAbmelden();
+                    }
                     if (!_abbrechen && !_pausiert) StarteNaechsten();
                 }), System.Windows.Threading.DispatcherPriority.Background);
                 kontext.TaskAbmelden();
@@ -5571,6 +5598,11 @@ $BTNSTYLE$
             if (_abbruchLaeuft || _abbrechen) return;
             if (_forcedFrageOffen) return;   // offene Forced-Abfrage: Lauf ist noch nicht beendet
             if (AktiveAnzahl() > 0 || _warteschlange.Count > 0) return;
+            // Auch ein bereits auf Fertig gesetzter Job ist erst nach seiner UI-Finalisierung
+            // (Zaehlung, Entfernen, Statistik) beendet. Kein Abschluss vorher.
+            LaufKontext kontext;
+            lock (_laufLock) { kontext = _laufKontext; }
+            if (kontext == null || !kontext.IstAllesFinalisiert) return;
             _laeuft = false;
             Knoepfe(LaufZustand.Bereit);
 

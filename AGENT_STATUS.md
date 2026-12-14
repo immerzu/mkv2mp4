@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.64.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.65.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1171,6 +1171,34 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   max. 141 MB RAM; Audio-Prüfung 82–214 ms.
 - **Unverändert:** 13 EXEs byte-identisch (SHA-256), Quellcode/Version unverändert; keine Actions,
   kein Tag/Release/Force-Push. Testreste in `%TEMP%\opencode\audit003` entfernt.
+
+### v3.65 — FIX-051: Fehlerfreier Laufabschluss (AUD3-001)
+
+- **Ursache:** `Arbeite` setzte `JobStatus.Fertig` im Hintergrund-Task, bevor Zeitstempel, UT-Extraktion
+  und die UI-Finalisierung (Zählung, `_jobs.Remove`, Statistik) im Dispatcher liefen. `AktiveAnzahl()`
+  und `Abschluss()` erkannten nur `Aktiv`/`Pruefung`; dadurch konnte der Abschluss geplant werden,
+  bevor alle Jobs finalisiert waren (Log „2 von 3“ bei 3 fertigen MP4).
+- **Korrektur (`src/WpfMain.cs`):** `LaufKontext` führt `_offeneFinalisierungen` mit
+  `FinalisierungAnmelden()`/`FinalisierungAbmelden()`/`IstAllesFinalisiert`. Anmeldung vor `Task.Run`
+  in `StarteNaechsten` (inkl. Fehlerpfad), Abmeldung im `finally` des Dispatcher-Callbacks erst nach
+  Slots/Status/Zählung/`_jobs.Remove`/Statistik. Abschlussplanung in `StarteNaechsten` und
+  `Abschluss()` nur bei `AktiveAnzahl()==0`, leerer Warteschlange und `IstAllesFinalisiert`.
+  Mehrfachabschluss weiterhin über `_laeuft`-Guard; verspätete Callbacks alter Läufe fallen über
+  `LaufAktuell(kontext)` heraus und melden nur ihren eigenen Kontext ab. Keine Sleeps, keine
+  Prioritätsänderung, keine Änderung an Konvertierung/Quellschutz/Spurauswahl/Oberfläche/Buildskript.
+- **Tests (Testbuild + Release-EXE):** 10×3 kurze Parallelkonvertierungen (Testbuild und Release):
+  je 3 MP4, 3 Fertigmeldungen, genau 1 Abschluss „3 von 3“ (alle 20 Läufe OK). Kontrollierter
+  Delay-Test (temporärer Testbuild mit 2,5 s Verzögerung nach `Fertig` für `slow.mkv`): alter Stand
+  „2 von 3“ ohne slow-Fertigmeldung im Log; neuer Stand wartet, „3 von 3“, slow-Fertigmeldung vor
+  Abschluss. UI-Test UT-Export + 2 schnelle Paralleljobs: „Untertitel gespeichert“ → „Fertig: ut.mkv“
+  → genau einmal „3 von 3“; Logdatei nach SRT gespeichert. Gemischt 2 gute + 1 ohne Videospur:
+  „2 von 3 Datei(en) fertig, 1 Fehler“. Pause/Fortsetzen (5/5), Abbruch (0 MP4, 0 Reste, 3× Bereit),
+  Neustart (3/3) OK; keine verwaisten Prozesse/Temp-Dateien.
+- **Duplikation:** Produktivcode (`src`) 0 Klone; Gesamtrepo 5 Klone (46 Zeilen, 0,52 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.65.0.0, `1Ausgabe\mkv2mp4_v3.65.exe` (782.848 B, SHA-256
+  `168203FBA5D8899AE19E03C8973D2BC20ADB0F228D403FB7CA691112F7C8BBD6`); 13 vorher vorhandene EXEs
+  SHA-256-identisch (inkl. `dist\test\mkv2mp4_v3.65_test.exe` unverändert); Auditbericht
+  `MKV-MP4-AUDIT-003.md` um Nachtrag FIX-051 ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 
