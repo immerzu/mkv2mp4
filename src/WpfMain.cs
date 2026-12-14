@@ -453,6 +453,16 @@ namespace Mkv2Mp4
         {
             get { return W("Bitte warten – die Audioanalyse ist noch nicht abgeschlossen.", "Please wait – audio analysis is not finished yet."); }
         }
+        public static string AnalyseDateiGeaendert(string datei)
+        {
+            return W("Datei wurde während der Analyse geändert – bitte erneut hinzufügen: " + System.IO.Path.GetFileName(datei),
+                     "File changed during analysis – please add it again: " + System.IO.Path.GetFileName(datei));
+        }
+        public static string AudioDateiGeaendert(string datei)
+        {
+            return W("Audiodatei wurde während der Analyse geändert oder entfernt – bitte erneut hinzufügen: " + System.IO.Path.GetFileName(datei),
+                     "Audio file changed or removed during analysis – please add it again: " + System.IO.Path.GetFileName(datei));
+        }
         public static string InfoKapitel(int n) { return De ? "Kapitel: " + n : "Chapters: " + n; }
         public static string InfoKeineSpur { get { return W("keine Spurdaten", "no track data"); } }
         public static string Restzeit(int sekunden)
@@ -745,6 +755,9 @@ namespace Mkv2Mp4
         // Ueberschreibfreigabe fuer genau diese Datei (beim Start bestaetigt) und die beim Start
         // vorgefundene Zieldatei, damit eine zwischenzeitlich neue MP4 nicht ersetzt wird.
         public bool Ueberschreiben { get; set; }
+        // Ziel war bei einem Startversuch noch als Quelle reserviert: Eintrag bleibt in der
+        // Liste (nicht als "bereits vorhanden" entsorgen), naechster Start prueft erneut.
+        public bool ReserviertBlockiert { get; set; }
         // Lauf, fuer den die Ueberschreibfreigabe erteilt wurde (0 = keine).
         public int UeberschreibLauf { get; set; }
         public long ZielAltGroesse { get; set; }
@@ -1151,7 +1164,13 @@ namespace Mkv2Mp4
                 }
                 if (abgebrochen)
                 {
-                    try { MainWindow.ProzessBaumBeenden(p); } catch { }
+                    // Beim Programmende beendet AnalysenBeendenStarten die Prozessbaeume; hier
+                    // wird nur noch auf das tatsaechliche Prozessende gewartet (kein doppeltes
+                    // taskkill parallel zur Bereinigung).
+                    if (!ProgrammendeEingeleitet)
+                    {
+                        try { MainWindow.ProzessBaumBeenden(p); } catch { }
+                    }
                     try { p.WaitForExit(3000); } catch { }
                     stdout = "";
                     stderr = "Abgebrochen - Analyse abgebrochen.";
@@ -1299,6 +1318,30 @@ namespace Mkv2Mp4
             catch { return (pfad ?? "").ToLowerInvariant(); }
         }
 
+        // Liest Groesse und Aenderungszeit einer Datei (Dateisystemzugriff; nie unter einer
+        // globalen Cache-Sperre aufrufen).
+        public static bool DateiZustand(string pfad, out long groesse, out DateTime mtime)
+        {
+            groesse = 0;
+            mtime = DateTime.MinValue;
+            try
+            {
+                FileInfo fi = new FileInfo(pfad);
+                if (!fi.Exists) return false;
+                groesse = fi.Length;
+                mtime = fi.LastWriteTimeUtc;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool DateiNochUnveraendert(string pfad, long groesse, DateTime mtime)
+        {
+            long jetztGroesse; DateTime jetztMtime;
+            if (!DateiZustand(pfad, out jetztGroesse, out jetztMtime)) return false;
+            return jetztGroesse == groesse && jetztMtime == mtime;
+        }
+
         // Technische Standardbezeichnungen, die keine Benutzer-Spurbezeichnung sind.
         public static bool IstAllgemeineSpurbezeichnung(string name)
         {
@@ -1333,12 +1376,24 @@ namespace Mkv2Mp4
 
     internal sealed class QuellschutzSitzung
     {
+        // Reservierungen liegen im langlebigen Dialog-Kontext (ueberleben Laufwechsel);
+        // aktive Ziele werden zusaetzlich im gerade laufenden Laufkontext geprueft.
         private readonly LaufKontext _kontext;
-        public QuellschutzSitzung(LaufKontext kontext) { _kontext = kontext; }
+        private readonly LaufKontext _laufZiele;
+        public QuellschutzSitzung(LaufKontext kontext, LaufKontext laufZiele = null)
+        {
+            _kontext = kontext;
+            _laufZiele = laufZiele;
+        }
 
         public QuellReservierung Reserviere(string pfad, out string grund)
         {
             grund = null;
+            if (_laufZiele != null && _laufZiele != _kontext && _laufZiele.IstAktivesZiel(pfad))
+            {
+                grund = Texte.QuelleIstAktivesZiel(pfad);
+                return null;
+            }
             if (_kontext == null) return null;
             return _kontext.Reserviere(pfad, out grund);
         }
@@ -1783,6 +1838,9 @@ $BTNSTYLE$
         private readonly object _laufLock = new object();
         // Aktueller Verarbeitungslauf (Prozesse + Tasks); null zwischen den Laeufen.
         private LaufKontext _laufKontext;
+        // Langlebiger Quellschutzkontext fuer Reservierungen aus dem Spurdialog: bleibt auch
+        // ueber den Start eines neuen Laufs hinweg wirksam, bis die Analyse beendet ist.
+        private readonly LaufKontext _dialogQuellen = new LaufKontext(0);
         // Programmende erst nach abgeschlossener Abbruchbereinigung.
         private bool _schliessenNachAbbruch;
         // Genau ein Abschlussvorgang je Abbruch.
@@ -1794,8 +1852,9 @@ $BTNSTYLE$
         private bool _schliessenAbgeschlossen;
         private readonly object _prozessLock = new object();
 
-        // Threadsicherer Analyse-Cache fuer MKV-Quellen: gleiche Datei (Groesse + Aenderungszeit)
-        // wird nicht erneut mit ffprobe analysiert; gleichzeitige Anfragen werden zusammengefuehrt.
+        // Threadsicherer Analyse-Cache fuer MKV-Quellen: nur erfolgreiche Analysen der gleichen
+        // Datei (Groesse + Aenderungszeit) werden wiederverwendet. Fehler und abgebrochene Laeufe
+        // werden nicht gespeichert; gleichzeitige Anfragen teilen sich das Ergebnis eines Laufs.
         private sealed class AnalyseCacheEintrag
         {
             public long Groesse;
@@ -1803,13 +1862,19 @@ $BTNSTYLE$
             public List<Spur> Spuren;
             public int Kapitel;
             public double Dauer;
-            public string Fehler;
         }
 
+        // Ein laufender Analyseversuch; Ergebnis wird unter _analyseCacheLock veroeffentlicht.
         private sealed class AnalyseLauf
         {
             public long Groesse;
             public DateTime Mtime;
+            public bool Fertig;
+            public bool Erfolg;
+            public List<Spur> Spuren;
+            public int Kapitel;
+            public double Dauer;
+            public string Fehler;
         }
 
         private readonly object _analyseCacheLock = new object();
@@ -1818,12 +1883,16 @@ $BTNSTYLE$
         private readonly Dictionary<string, AnalyseLauf> _analyseInFlight =
             new Dictionary<string, AnalyseLauf>(StringComparer.OrdinalIgnoreCase);
 
-        // Info-Cache (Dateiinformationen): Text je Pfad + Dateizustand.
+        // Info-Cache: nur physische Analyseergebnisse (Spuren/Kapitel/Dauer) je Pfad + Dateizustand.
+        // Der Anzeigetext wird bei jeder Anfrage aus den aktuellen Spuren des Jobs gebaut, damit
+        // Spurauswahl, externe Spuren, Sprache, Titel, Default und Versatz stets aktuell sind.
         private sealed class InfoCacheEintrag
         {
             public long Groesse;
             public DateTime Mtime;
-            public string Text;
+            public List<Spur> Spuren;
+            public int Kapitel;
+            public double Dauer;
         }
 
         private readonly object _infoCacheLock = new object();
@@ -2202,22 +2271,30 @@ $BTNSTYLE$
                 && string.Equals(Path.GetExtension(pfad), ".mkv", StringComparison.OrdinalIgnoreCase);
         }
 
+        internal static List<Spur> KopieListe(List<Spur> quellen)
+        {
+            if (quellen == null) return null;
+            List<Spur> kopie = new List<Spur>();
+            foreach (Spur s in quellen) kopie.Add(s.Kopie());
+            return kopie;
+        }
+
         private Job ErzeugeJob(string f)
         {
             if (!IstMkvDatei(f)) return null;
-            FileInfo fi;
-            try { fi = new FileInfo(f); if (!fi.Exists) return null; } catch { return null; }
-            long groesse = fi.Length;
-            DateTime mtime = fi.LastWriteTimeUtc;
+            long groesse; DateTime mtime;
+            if (!Helfer.DateiZustand(f, out groesse, out mtime)) return null;
             string cacheKey = Helfer.PfadSchluessel(f);
             int kapitel = 0;
             double containerDauer = 0;
             string analyseFehler = null;
             List<Spur> spuren = null;
+            bool erfolg = false;
 
             while (true)
             {
                 AnalyseLauf lauf = null;
+                AnalyseLauf wartelauf = null;
                 lock (_analyseCacheLock)
                 {
                     AnalyseCacheEintrag vorhanden;
@@ -2226,27 +2303,14 @@ $BTNSTYLE$
                     {
                         kapitel = vorhanden.Kapitel;
                         containerDauer = vorhanden.Dauer;
-                        analyseFehler = vorhanden.Fehler;
-                        if (vorhanden.Spuren != null)
-                        {
-                            spuren = new List<Spur>();
-                            foreach (Spur s in vorhanden.Spuren) spuren.Add(s.Kopie());
-                        }
+                        spuren = KopieListe(vorhanden.Spuren);
+                        erfolg = true;
                     }
-                    else if (_analyseInFlight.ContainsKey(cacheKey))
+                    else if (_analyseInFlight.TryGetValue(cacheKey, out wartelauf))
                     {
-                        // Gleichzeitige identische Anfrage: auf die laufende Analyse warten und
-                        // danach den (moeglicherweise geaenderten) Dateizustand neu pruefen.
+                        // Gleichzeitige identische Anforderung: auf das Ende des laufenden Versuchs
+                        // warten; der Lock wird waehrend Monitor.Wait freigegeben.
                         Monitor.Wait(_analyseCacheLock);
-                        try
-                        {
-                            fi = new FileInfo(f);
-                            if (!fi.Exists) return null;
-                            groesse = fi.Length;
-                            mtime = fi.LastWriteTimeUtc;
-                        }
-                        catch { return null; }
-                        continue;
                     }
                     else
                     {
@@ -2256,36 +2320,135 @@ $BTNSTYLE$
                         _analyseInFlight[cacheKey] = lauf;
                     }
                 }
-                if (lauf == null) break; // Cache-Treffer
+                if (erfolg) break;   // Cache-Treffer (nur erfolgreiche Analysen)
 
+                if (wartelauf != null)
+                {
+                    // Dateizustand ausserhalb der globalen Cache-Sperre pruefen.
+                    long neueGroesse; DateTime neueMtime;
+                    if (!Helfer.DateiZustand(f, out neueGroesse, out neueMtime)) return null;
+                    bool uebernehmen = false;
+                    lock (_analyseCacheLock)
+                    {
+                        if (wartelauf.Fertig && wartelauf.Groesse == neueGroesse && wartelauf.Mtime == neueMtime)
+                        {
+                            uebernehmen = true;
+                            if (wartelauf.Erfolg)
+                            {
+                                spuren = KopieListe(wartelauf.Spuren);
+                                kapitel = wartelauf.Kapitel;
+                                containerDauer = wartelauf.Dauer;
+                                analyseFehler = null;
+                                erfolg = true;
+                            }
+                            else
+                            {
+                                spuren = null;
+                                kapitel = 0;
+                                containerDauer = 0;
+                                analyseFehler = wartelauf.Fehler;
+                                erfolg = false;
+                            }
+                        }
+                    }
+                    groesse = neueGroesse;
+                    mtime = neueMtime;
+                    if (uebernehmen) break;
+                    continue;   // Datei inzwischen geaendert: erneut pruefen/analysieren
+                }
+
+                // Eigener Analyseversuch (In-Flight-Eintrag gesetzt). Bei Aenderung waehrend der
+                // Analyse wird das Ergebnis verworfen und hoechstens ein weiteres Mal analysiert.
+                long versuchGroesse = groesse;
+                DateTime versuchMtime = mtime;
+                const int MaxVersuche = 2;
                 try
                 {
-                    spuren = Analysiere(f, out analyseFehler, out kapitel, out containerDauer);
-                    if (spuren == null) { kapitel = 0; containerDauer = 0; }
-                }
-                catch (Exception ex)
-                {
-                    spuren = null;
-                    kapitel = 0;
-                    containerDauer = 0;
-                    analyseFehler = ex.Message;
-                }
-                lock (_analyseCacheLock)
-                {
-                    AnalyseCacheEintrag neu = new AnalyseCacheEintrag();
-                    neu.Groesse = lauf.Groesse;
-                    neu.Mtime = lauf.Mtime;
-                    neu.Kapitel = kapitel;
-                    neu.Dauer = containerDauer;
-                    neu.Fehler = analyseFehler;
-                    if (spuren != null)
+                    for (int versuch = 1; versuch <= MaxVersuche; versuch++)
                     {
-                        neu.Spuren = new List<Spur>();
-                        foreach (Spur s in spuren) neu.Spuren.Add(s.Kopie());
+                        int frischesKapitel = 0;
+                        double frischeDauer = 0;
+                        string fehler = null;
+                        List<Spur> frisch = null;
+                        try { frisch = Analysiere(f, out fehler, out frischesKapitel, out frischeDauer); }
+                        catch (Exception ex) { frisch = null; fehler = ex.Message; }
+
+                        // Dateizustand nach der Analyse ausserhalb der Cache-Sperre pruefen.
+                        long nachGroesse; DateTime nachMtime;
+                        bool nochDa = Helfer.DateiZustand(f, out nachGroesse, out nachMtime);
+                        bool unveraendert = nochDa && nachGroesse == versuchGroesse && nachMtime == versuchMtime;
+                        if (nochDa && !unveraendert)
+                        {
+                            if (versuch < MaxVersuche)
+                            {
+                                // Kontrolliert neu analysieren (begrenzt auf zwei Versuche).
+                                versuchGroesse = nachGroesse;
+                                versuchMtime = nachMtime;
+                                lock (_analyseCacheLock)
+                                {
+                                    lauf.Groesse = versuchGroesse;
+                                    lauf.Mtime = versuchMtime;
+                                }
+                                continue;
+                            }
+                            frisch = null;
+                            fehler = Texte.AnalyseDateiGeaendert(f);
+                        }
+                        else if (!nochDa)
+                        {
+                            frisch = null;
+                            fehler = Texte.AnalyseDateiGeaendert(f);
+                        }
+
+                        bool versuchErfolg = frisch != null;
+                        List<Spur> ergebnisSpuren = KopieListe(frisch);
+                        lock (_analyseCacheLock)
+                        {
+                            if (versuchErfolg)
+                            {
+                                AnalyseCacheEintrag neu = new AnalyseCacheEintrag();
+                                neu.Groesse = versuchGroesse;
+                                neu.Mtime = versuchMtime;
+                                neu.Kapitel = frischesKapitel;
+                                neu.Dauer = frischeDauer;
+                                neu.Spuren = KopieListe(frisch);
+                                _analyseCache[cacheKey] = neu;
+                            }
+                            else
+                            {
+                                // Fehlgeschlagene/abgebrochene Analyse nie als gueltigen Cache-Eintrag behalten.
+                                _analyseCache.Remove(cacheKey);
+                            }
+                            lauf.Groesse = versuchGroesse;
+                            lauf.Mtime = versuchMtime;
+                            lauf.Erfolg = versuchErfolg;
+                            lauf.Spuren = ergebnisSpuren;
+                            lauf.Kapitel = frischesKapitel;
+                            lauf.Dauer = frischeDauer;
+                            lauf.Fehler = versuchErfolg ? null : (fehler ?? "");
+                            lauf.Fertig = true;
+                            _analyseInFlight.Remove(cacheKey);
+                            Monitor.PulseAll(_analyseCacheLock);
+                        }
+                        spuren = ergebnisSpuren;
+                        kapitel = frischesKapitel;
+                        containerDauer = frischeDauer;
+                        analyseFehler = versuchErfolg ? null : (fehler ?? "");
+                        erfolg = versuchErfolg;
+                        groesse = versuchGroesse;
+                        mtime = versuchMtime;
+                        break;
                     }
-                    _analyseCache[cacheKey] = neu;
-                    _analyseInFlight.Remove(cacheKey);
-                    Monitor.PulseAll(_analyseCacheLock);
+                }
+                catch
+                {
+                    // Sicherheitsnetz: wartende Anforderungen nie dauerhaft blockieren.
+                    lock (_analyseCacheLock)
+                    {
+                        _analyseInFlight.Remove(cacheKey);
+                        Monitor.PulseAll(_analyseCacheLock);
+                    }
+                    throw;
                 }
                 break;
             }
@@ -2510,7 +2673,11 @@ $BTNSTYLE$
                     // kam aus dem Cache). Wurde die Datei geaendert, wird der sichtbare Eintrag
                     // durch das frische Analyseergebnis ersetzt, damit keine veralteten Spuren
                     // stehen bleiben; laufende/gepruefte Auftraege bleiben unberuehrt.
-                    bool geaendert = alt.Groesse != j.Groesse || alt.QuelleMtimeUtc != j.QuelleMtimeUtc;
+                    // Fehlerhafte Jobs (z.B. nach einem fehlgeschlagenen Analyseversuch) gelten
+                    // nicht als gueltiger Bestand: ein erneuter Versuch aktualisiert sie, auch
+                    // wenn Groesse und Aenderungszeit der Datei unveraendert sind.
+                    bool altFehler = alt.Status == JobStatus.Fehler || alt.Spuren == null;
+                    bool geaendert = altFehler || alt.Groesse != j.Groesse || alt.QuelleMtimeUtc != j.QuelleMtimeUtc;
                     bool altAktiv = alt.Status == JobStatus.Aktiv || alt.Status == JobStatus.Pruefung;
                     if (!geaendert || altAktiv)
                     {
@@ -3324,11 +3491,12 @@ $BTNSTYLE$
                 foreach (string p in JobQuellen(j))
                     _laufKontext.Schuetze(p);
             j.Sperre = ZielKonflikt(j);
-            if (string.IsNullOrEmpty(j.Sperre) && _laufKontext != null)
+            if (string.IsNullOrEmpty(j.Sperre))
             {
-                if (_laufKontext.IstReserviert(j.Ziel))
+                if ((_laufKontext != null && _laufKontext.IstReserviert(j.Ziel))
+                    || _dialogQuellen.IstReserviert(j.Ziel))
                     j.Sperre = Texte.ZielIstReservierteQuelle(j.Ziel);
-                else if (_laufKontext.IstAktivesZiel(j.Ziel))
+                else if (_laufKontext != null && _laufKontext.IstAktivesZiel(j.Ziel))
                     j.Sperre = Texte.ZielWirdBereitsErzeugt(j.Ziel);
             }
             if (string.IsNullOrEmpty(j.Sperre)) return false;
@@ -3499,7 +3667,20 @@ $BTNSTYLE$
             {
                 if (j.Status == JobStatus.Fertig) continue;
                 if (j.Spuren == null) continue;
+                // Noch wirksame Quellenreservierung aus einem Spurdialog (z.B. waehrend einer
+                // laufenden Audioanalyse): Ziel darf nicht vorzeitig freigegeben werden. Die
+                // Sperre wird nicht am Job gespeichert, damit ein spaeterer Start nach der
+                // Freigabe ohne erneutes Oeffnen des Spurdialogs moeglich ist.
+                if (string.IsNullOrEmpty(j.Sperre) && _dialogQuellen.IstReserviert(j.Ziel))
+                {
+                    string reserviertGrund = Texte.ZielIstReservierteQuelle(j.Ziel);
+                    j.ReserviertBlockiert = true;
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Quellenschutz: " + j.Name + ": " + reserviertGrund);
+                    SetzeStatus(reserviertGrund, Helfer.Rot);
+                    continue;
+                }
                 if (!string.IsNullOrEmpty(j.Sperre)) continue;
+                j.ReserviertBlockiert = false;
                 // Freigabe gilt nur fuer die konkrete Zieldatei aus der Abfrage.
                 j.Ueberschreiben = false;
                 j.UeberschreibLauf = 0;
@@ -3664,7 +3845,7 @@ $BTNSTYLE$
                 // Dynamischer Quellenschutz: Ziel darf keine gerade reservierte Quelle und
                 // nicht bereits Ziel eines anderen laufenden Jobs sein.
                 string zielGrund = null;
-                if (kontext.IstReserviert(job.Ziel))
+                if (kontext.IstReserviert(job.Ziel) || _dialogQuellen.IstReserviert(job.Ziel))
                     zielGrund = Texte.ZielIstReservierteQuelle(job.Ziel);
                 else if (kontext.IstAktivesZiel(job.Ziel))
                     zielGrund = Texte.ZielWirdBereitsErzeugt(job.Ziel);
@@ -5967,7 +6148,7 @@ $BTNSTYLE$
         // Seriell aufgerufen (nie zwei Dialoge gleichzeitig).
         private bool SpurauswahlDialog(Job j)
         {
-            QuellschutzSitzung sitzung = new QuellschutzSitzung(_laufKontext);
+            QuellschutzSitzung sitzung = new QuellschutzSitzung(_dialogQuellen, _laufKontext);
             SpurDialog dialog = new SpurDialog(j.Quelle, j.Spuren, j.Kapitel, _ffprobe, j.Ziel, sitzung);
             dialog.Owner = this;
             dialog.ShowDialog();
@@ -6131,7 +6312,8 @@ $BTNSTYLE$
             // Uebersprungene Dateien (MP4 war schon vorhanden) verlassen am Ende die Liste wie
             // fertige Dateien; der Zaehler und das Protokoll behalten sie.
             List<Job> uebersprungen = new List<Job>();
-            foreach (Job j in new List<Job>(_jobs)) if (j.Status == JobStatus.Vorhanden) uebersprungen.Add(j);
+            foreach (Job j in new List<Job>(_jobs))
+                if (j.Status == JobStatus.Vorhanden && !j.ReserviertBlockiert) uebersprungen.Add(j);
             foreach (Job j in uebersprungen) _jobs.Remove(j);
             if (uebersprungen.Count > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, uebersprungen.Count
@@ -6255,12 +6437,7 @@ $BTNSTYLE$
                 && string.Equals(_infoLaufendPfad, pfad, StringComparison.OrdinalIgnoreCase))
                 return;   // identische Anfrage laeuft bereits
 
-            List<Spur> bekannteSpuren = null;
-            if (!mp4 && j.Spuren != null)
-            {
-                bekannteSpuren = new List<Spur>();
-                foreach (Spur s in j.Spuren) bekannteSpuren.Add(s.Kopie());
-            }
+            List<Spur> bekannteSpuren = (!mp4 && j.Spuren != null) ? KopieListe(j.Spuren) : null;
             int bekannterKapitel = mp4 ? 0 : j.Kapitel;
             double bekannteDauer = mp4 ? 0 : j.Dauer;
             long jobGroesse = j.Groesse;
@@ -6276,6 +6453,58 @@ $BTNSTYLE$
             }));
         }
 
+        private void DateiInfoFehlerMelden(int id, string text)
+        {
+            AufUi(delegate
+            {
+                if (id != _infoAnfrageId) return;
+                _infoLaeuft = false;
+                if (_schliessenBegonnen) return;
+                SetzeStatus(text, Helfer.Rot);
+            });
+        }
+
+        private void DateiInfoGeaendertMelden(int id)
+        {
+            DateiInfoFehlerMelden(id, Texte.DateiInfoGeaendert);
+        }
+
+        // Baut den Anzeigetext aus den aktuellen Spuren (inkl. Spurauswahl, externer Spuren,
+        // Sprache, Titel, Default, Versatz) und den physischen Dateidaten.
+        private static string DateiInfoText(string name, string vollpfad, long groesse, double dauer,
+            DateTime erstellt, DateTime geaendert, List<Spur> spuren, int kapitel)
+        {
+            StringBuilder s = new StringBuilder();
+            s.AppendLine("Datei:    " + name);
+            s.AppendLine("Pfad:     " + vollpfad);
+            s.AppendLine("Größe:    " + Helfer.Groesse(groesse));
+            if (dauer > 0)
+                s.AppendLine("Laufzeit: " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
+            else
+                s.AppendLine("Laufzeit: -");
+            s.AppendLine("Erstellt: " + erstellt.ToString("yyyy-MM-dd HH:mm:ss"));
+            s.AppendLine("Geändert: " + geaendert.ToString("yyyy-MM-dd HH:mm:ss"));
+            s.AppendLine();
+            foreach (Spur sp in spuren)
+            {
+                string zeile = (sp.Extern ? "[" + Path.GetFileName(sp.Datei) + "] " : "")
+                    + sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
+                    + sp.Codec + (string.IsNullOrEmpty(sp.Details) ? "" : ", " + sp.Details);
+                if (sp.Standard) zeile += "  [Standard]";
+                if (sp.VersatzMs != 0) zeile += "  [Versatz " + sp.VersatzMs + " ms]";
+                if (!sp.Kompatibel) zeile += "  (nicht MP4-fähig" + (string.IsNullOrEmpty(sp.Grund) ? "" : ": " + sp.Grund) + ")";
+                else if (!sp.Ausgewaehlt) zeile += "  (abgewählt)";
+                s.AppendLine(zeile);
+            }
+            if (spuren.Count == 0) s.AppendLine(Texte.InfoKeineSpur);
+            if (kapitel > 0)
+            {
+                s.AppendLine();
+                s.AppendLine(Texte.InfoKapitel(kapitel));
+            }
+            return s.ToString();
+        }
+
         private void DateiInfoArbeit(int id, Job anfrageJob, bool mp4, string pfad, List<Spur> bekannteSpuren,
             int bekannterKapitel, double bekannteDauer, long jobGroesse, DateTime jobMtime)
         {
@@ -6287,164 +6516,116 @@ $BTNSTYLE$
                     fi = new FileInfo(pfad);
                     if (!fi.Exists)
                     {
-                        AufUi(delegate
-                        {
-                            if (id != _infoAnfrageId) return;
-                            _infoLaeuft = false;
-                            if (_schliessenBegonnen) return;
-                            SetzeStatus(Texte.DateiFehlt(pfad), Helfer.Rot);
-                        });
+                        DateiInfoFehlerMelden(id, Texte.DateiFehlt(pfad));
                         return;
                     }
                 }
                 catch (Exception ex)
                 {
-                    AufUi(delegate
-                    {
-                        if (id != _infoAnfrageId) return;
-                        _infoLaeuft = false;
-                        if (_schliessenBegonnen) return;
-                        SetzeStatus("Dateiinformationen: " + ex.Message, Helfer.Rot);
-                    });
+                    DateiInfoFehlerMelden(id, "Dateiinformationen: " + ex.Message);
                     return;
                 }
                 long groesse = fi.Length;
                 DateTime mtime = fi.LastWriteTimeUtc;
                 string key = Helfer.PfadSchluessel(pfad);
-                string text = null;
-                lock (_infoCacheLock)
+
+                List<Spur> spuren = null;
+                int kapitel = 0;
+                double dauer = 0;
+                bool dauerBekannt = false;
+
+                // Aktuelle Spuren des Jobs (inkl. Benutzereinstellungen) nur bei unveraenderter
+                // Quelle wiederverwenden; kein Info-Cache-Text, der Einstellungen einfriert.
+                if (!mp4 && bekannteSpuren != null && jobGroesse == groesse && jobMtime == mtime)
                 {
-                    InfoCacheEintrag ce;
-                    if (_infoCache.TryGetValue(key, out ce) && ce.Groesse == groesse && ce.Mtime == mtime)
-                        text = ce.Text;
-                }
-                if (text == null)
-                {
-                    List<Spur> spuren = bekannteSpuren;
-                    int kapitel = bekannterKapitel;
-                    // Zwischengespeicherte Spuren des Jobs nur bei unveraenderter Datei wiederverwenden.
-                    if (!mp4 && spuren != null && (jobGroesse != groesse || jobMtime != mtime))
-                    {
-                        spuren = null;
-                        kapitel = 0;
-                    }
-                    double dauerFrisch = 0;
-                    if (spuren == null || mp4)
-                    {
-                        string fehler;
-                        List<Spur> frisch = Analysiere(pfad, out fehler, out kapitel, out dauerFrisch);
-                        if (frisch == null)
-                        {
-                            AufUi(delegate
-                            {
-                                if (id != _infoAnfrageId) return;
-                                _infoLaeuft = false;
-                                if (_schliessenBegonnen) return;
-                                SetzeStatus(Texte.DateiFehlt(pfad) + " " + (fehler ?? ""), Helfer.Rot);
-                            });
-                            return;
-                        }
-                        spuren = frisch;
-                    }
-                    double dauer = 0;
-                    bool dauerBekannt = false;
-                    if (!mp4 && bekannteDauer > 0 && jobGroesse == groesse && jobMtime == mtime)
+                    spuren = bekannteSpuren;
+                    kapitel = bekannterKapitel;
+                    if (bekannteDauer > 0)
                     {
                         dauer = bekannteDauer;
                         dauerBekannt = true;
                     }
-                    if (!dauerBekannt && dauerFrisch > 0)
-                    {
-                        // Containerdauer aus derselben Analyseabfrage (kein zusaetzlicher ffprobe-Lauf).
-                        dauer = dauerFrisch;
-                        dauerBekannt = true;
-                    }
-                    if (!dauerBekannt && spuren != null)
-                    {
-                        // Rueckfall: Dauer aus den bereits analysierten Spuren ableiten.
-                        foreach (Spur sp in spuren)
-                            if (!sp.Extern && sp.Dauer > dauer) dauer = sp.Dauer;
-                        if (dauer > 0) dauerBekannt = true;
-                    }
-                    if (!dauerBekannt)
-                    {
-                        double d;
-                        if (DauerErmitteln(pfad, null, out d) && d > 0) dauer = d;
-                    }
+                }
 
-                    // Datei waehrend der Analyse geaendert: Ergebnis verwerfen (nicht anzeigen/cachen).
-                    FileInfo kontrolle;
-                    try { kontrolle = new FileInfo(pfad); }
-                    catch { kontrolle = null; }
-                    if (kontrolle == null || !kontrolle.Exists || kontrolle.Length != groesse || kontrolle.LastWriteTimeUtc != mtime)
-                    {
-                        AufUi(delegate
-                        {
-                            if (id != _infoAnfrageId) return;
-                            _infoLaeuft = false;
-                            if (_schliessenBegonnen) return;
-                            SetzeStatus(Texte.DateiInfoGeaendert, Helfer.Rot);
-                        });
-                        return;
-                    }
-
-                    StringBuilder s = new StringBuilder();
-                    s.AppendLine("Datei:    " + fi.Name);
-                    s.AppendLine("Pfad:     " + fi.FullName);
-                    s.AppendLine("Größe:    " + Helfer.Groesse(groesse));
-                    if (dauer > 0)
-                        s.AppendLine("Laufzeit: " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
-                    else
-                        s.AppendLine("Laufzeit: -");
-                    s.AppendLine("Erstellt: " + fi.CreationTime.ToString("yyyy-MM-dd HH:mm:ss"));
-                    s.AppendLine("Geändert: " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"));
-                    s.AppendLine();
-                    foreach (Spur sp in spuren)
-                    {
-                        string zeile = (sp.Extern ? "[" + Path.GetFileName(sp.Datei) + "] " : "")
-                            + sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
-                            + sp.Codec + (string.IsNullOrEmpty(sp.Details) ? "" : ", " + sp.Details);
-                        if (sp.Standard) zeile += "  [Standard]";
-                        if (sp.VersatzMs != 0) zeile += "  [Versatz " + sp.VersatzMs + " ms]";
-                        if (!sp.Kompatibel) zeile += "  (nicht MP4-fähig" + (string.IsNullOrEmpty(sp.Grund) ? "" : ": " + sp.Grund) + ")";
-                        else if (!sp.Ausgewaehlt) zeile += "  (abgewählt)";
-                        s.AppendLine(zeile);
-                    }
-                    if (spuren.Count == 0) s.AppendLine(Texte.InfoKeineSpur);
-                    if (kapitel > 0)
-                    {
-                        s.AppendLine();
-                        s.AppendLine(Texte.InfoKapitel(kapitel));
-                    }
-                    text = s.ToString();
+                if (spuren == null)
+                {
+                    // Physischer Info-Cache: nur Dateianalysedaten, keine Benutzereinstellungen.
+                    InfoCacheEintrag cache = null;
                     lock (_infoCacheLock)
                     {
+                        InfoCacheEintrag ce;
+                        if (_infoCache.TryGetValue(key, out ce)
+                            && ce.Groesse == groesse && ce.Mtime == mtime && ce.Spuren != null)
+                            cache = ce;
+                    }
+                    if (cache != null)
+                    {
+                        spuren = KopieListe(cache.Spuren);
+                        kapitel = cache.Kapitel;
+                        dauer = cache.Dauer;
+                        dauerBekannt = dauer > 0;
+                    }
+                    else
+                    {
+                        string fehler;
+                        double dauerFrisch = 0;
+                        List<Spur> frisch = Analysiere(pfad, out fehler, out kapitel, out dauerFrisch);
+                        if (frisch == null)
+                        {
+                            DateiInfoFehlerMelden(id, Texte.DateiFehlt(pfad) + " " + (fehler ?? ""));
+                            return;
+                        }
+                        spuren = frisch;
+                        dauer = dauerFrisch;
+                        if (dauer <= 0)
+                        {
+                            foreach (Spur sp in spuren)
+                                if (!sp.Extern && sp.Dauer > dauer) dauer = sp.Dauer;
+                        }
+                        if (dauer <= 0)
+                        {
+                            double d;
+                            if (DauerErmitteln(pfad, null, out d) && d > 0) dauer = d;
+                        }
+                        dauerBekannt = true;
+                        // Datei waehrend der Analyse geaendert: Ergebnis verwerfen, nicht cachen.
+                        if (!Helfer.DateiNochUnveraendert(pfad, groesse, mtime))
+                        {
+                            DateiInfoGeaendertMelden(id);
+                            return;
+                        }
                         InfoCacheEintrag neu = new InfoCacheEintrag();
                         neu.Groesse = groesse;
                         neu.Mtime = mtime;
-                        neu.Text = text;
-                        _infoCache[key] = neu;
+                        neu.Spuren = KopieListe(spuren);
+                        neu.Kapitel = kapitel;
+                        neu.Dauer = dauer;
+                        lock (_infoCacheLock) { _infoCache[key] = neu; }
                     }
                 }
-                else
+                if (!dauerBekannt)
                 {
-                    // Auch bei Cache-Treffer sicherstellen, dass die Datei noch unveraendert ist.
-                    FileInfo kontrolle;
-                    try { kontrolle = new FileInfo(pfad); }
-                    catch { kontrolle = null; }
-                    if (kontrolle == null || !kontrolle.Exists || kontrolle.Length != groesse || kontrolle.LastWriteTimeUtc != mtime)
+                    foreach (Spur sp in spuren)
+                        if (!sp.Extern && sp.Dauer > dauer) dauer = sp.Dauer;
+                    if (dauer <= 0)
                     {
-                        AufUi(delegate
+                        double d;
+                        if (DauerErmitteln(pfad, null, out d) && d > 0) dauer = d;
+                        if (!Helfer.DateiNochUnveraendert(pfad, groesse, mtime))
                         {
-                            if (id != _infoAnfrageId) return;
-                            _infoLaeuft = false;
-                            if (_schliessenBegonnen) return;
-                            SetzeStatus(Texte.DateiInfoGeaendert, Helfer.Rot);
-                        });
-                        return;
+                            DateiInfoGeaendertMelden(id);
+                            return;
+                        }
                     }
+                }
+                // Aktualitaetspruefung fuer alle Pfade (Job-Spuren, Cache-Treffer, frische Analyse).
+                if (!Helfer.DateiNochUnveraendert(pfad, groesse, mtime))
+                {
+                    DateiInfoGeaendertMelden(id);
+                    return;
                 }
 
+                string text = DateiInfoText(fi.Name, fi.FullName, groesse, dauer, fi.CreationTime, fi.LastWriteTime, spuren, kapitel);
                 string endText = text;
                 string titel = Texte.InfoTitel + " — " + Path.GetFileName(pfad);
                 AufUi(delegate
@@ -6461,13 +6642,7 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                AufUi(delegate
-                {
-                    if (id != _infoAnfrageId) return;
-                    _infoLaeuft = false;
-                    if (_schliessenBegonnen) return;
-                    SetzeStatus("Dateiinformationen: " + ex.Message, Helfer.Rot);
-                });
+                DateiInfoFehlerMelden(id, "Dateiinformationen: " + ex.Message);
             }
         }
 
@@ -6481,6 +6656,29 @@ $BTNSTYLE$
 
         private void OnClosing(object sender, CancelEventArgs e)
         {
+            if (!_schliessenBegonnen && Application.Current != null)
+            {
+                // Einen offenen modalen Spurdialog nicht synchron aus OnClosing schliessen
+                // (Reentranz der verschachtelten ShowDialog-Schleife): erst asynchron schliessen
+                // und danach das Hauptfenster erneut schliessen. Der Dialog bricht laufende
+                // Analysen ueber sein Token ab und raeumt nach Prozessende auf.
+                List<SpurDialog> offeneDialoge = new List<SpurDialog>();
+                foreach (Window offen in Application.Current.Windows)
+                    if (offen is SpurDialog) offeneDialoge.Add((SpurDialog)offen);
+                if (offeneDialoge.Count > 0)
+                {
+                    e.Cancel = true;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        foreach (SpurDialog dlg in offeneDialoge)
+                        {
+                            try { dlg.Close(); } catch { }
+                        }
+                        try { Close(); } catch { }
+                    }), System.Windows.Threading.DispatcherPriority.Background);
+                    return;
+                }
+            }
             if (_toast != null) _toast.IsOpen = false;
             if (_schliessenBegonnen)
             {
@@ -6748,12 +6946,12 @@ $BTNSTYLE$
         private ListView _liste;
         private TextBlock _lblMeldung, _lblHinweis, _lblInfo;
 
+        // Nur erfolgreiche Audioanalysen werden gespeichert (Fehler nie als Cache-Ergebnis).
         private sealed class AudioAnalyseEintrag
         {
             public long Groesse;
             public DateTime Mtime;
             public List<Spur> Spuren;
-            public string Fehler;
         }
 
         private sealed class AudioDateiErgebnis
@@ -6829,7 +7027,8 @@ $BTNSTYLE$
             ((Button)w.FindName("BtnAbbr")).Click += delegate
             {
                 Bestaetigt = false;
-                ReservierungenFreigeben();
+                // Freigabe laufender Reservierungen erst nach tatsaechlichem Analyseende (OnClosed
+                // bzw. AnalyseBeendetAufraeumen im Analyse-Task).
                 Close();
             };
         }
@@ -6919,8 +7118,9 @@ $BTNSTYLE$
         }
 
         // Hintergrundanalyse aller ausgewaehlten Audiodateien: reserviert vor der Analyse,
-        // analysiert mit Abbruchmoeglichkeit, cached unveraenderte Dateien und meldet Ergebnisse
-        // nur an den noch offenen Dialog zurueck.
+        // analysiert mit Abbruchmoeglichkeit, cached nur erfolgreiche unveraenderte Analysen und
+        // meldet Ergebnisse nur an den noch offenen Dialog zurueck. Reservierungen werden erst
+        // nach tatsaechlichem Task-/Prozessende freigegeben (AnalyseBeendetAufraeumen).
         private void AudioAnalyseArbeit(List<string> dateien, CancellationToken token)
         {
             try
@@ -6973,15 +7173,8 @@ $BTNSTYLE$
                                     _analyseLaufend.Add(f);
                                 }
 
-                                long len = -1;
-                                DateTime mtime = DateTime.MinValue;
-                                bool zustand = false;
-                                try
-                                {
-                                    FileInfo fi = new FileInfo(f);
-                                    if (fi.Exists) { len = fi.Length; mtime = fi.LastWriteTimeUtc; zustand = true; }
-                                }
-                                catch { }
+                                long len; DateTime mtime;
+                                bool zustand = Helfer.DateiZustand(f, out len, out mtime);
                                 string key = Helfer.PfadSchluessel(f);
                                 List<Spur> gefunden = null;
                                 string fehler = null;
@@ -6992,36 +7185,45 @@ $BTNSTYLE$
                                     {
                                         AudioAnalyseEintrag ce;
                                         if (_audioCache.TryGetValue(key, out ce)
-                                            && ce.Groesse == len && ce.Mtime == mtime)
+                                            && ce.Groesse == len && ce.Mtime == mtime && ce.Spuren != null)
                                         {
                                             ausCache = true;
-                                            if (ce.Spuren == null) fehler = ce.Fehler;
-                                            else
-                                            {
-                                                gefunden = new List<Spur>();
-                                                foreach (Spur s in ce.Spuren) gefunden.Add(s.Kopie());
-                                            }
+                                            gefunden = MainWindow.KopieListe(ce.Spuren);
                                         }
                                     }
                                 }
                                 if (!ausCache)
                                 {
-                                    gefunden = MainWindow.AnalysiereAudioDatei(_ffprobe, f, out fehler, token);
-                                    if (token.IsCancellationRequested) return;
-                                    if (zustand)
+                                    if (!zustand)
                                     {
-                                        lock (_analyseLock)
+                                        fehler = Texte.AudioDateiGeaendert(f);
+                                    }
+                                    else
+                                    {
+                                        gefunden = MainWindow.AnalysiereAudioDatei(_ffprobe, f, out fehler, token);
+                                        if (token.IsCancellationRequested) return;
+                                        if (gefunden != null)
                                         {
-                                            AudioAnalyseEintrag neu = new AudioAnalyseEintrag();
-                                            neu.Groesse = len;
-                                            neu.Mtime = mtime;
-                                            neu.Fehler = fehler;
-                                            if (gefunden != null)
+                                            // Datei waehrend der Analyse geaendert/verschwunden:
+                                            // Ergebnis verwerfen und nicht cachen.
+                                            long nachLen; DateTime nachMtime;
+                                            bool nochDa = Helfer.DateiZustand(f, out nachLen, out nachMtime);
+                                            if (!nochDa || nachLen != len || nachMtime != mtime)
                                             {
-                                                neu.Spuren = new List<Spur>();
-                                                foreach (Spur s in gefunden) neu.Spuren.Add(s.Kopie());
+                                                gefunden = null;
+                                                fehler = Texte.AudioDateiGeaendert(f);
                                             }
-                                            _audioCache[key] = neu;
+                                            else
+                                            {
+                                                lock (_analyseLock)
+                                                {
+                                                    AudioAnalyseEintrag neu = new AudioAnalyseEintrag();
+                                                    neu.Groesse = len;
+                                                    neu.Mtime = mtime;
+                                                    neu.Spuren = MainWindow.KopieListe(gefunden);
+                                                    _audioCache[key] = neu;
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -7055,8 +7257,8 @@ $BTNSTYLE$
                     }
                     catch (Exception ex)
                     {
-                        // Uebernahmefehler nicht verschlucken: sichtbar melden und Analyse abschliessen,
-                        // damit Fortfahren nicht dauerhaft gesperrt bleibt.
+                        // Uebernahmefehler nicht verschlucken: sichtbar melden und Analyse
+                        // abschliessen, damit Fortfahren nicht dauerhaft gesperrt bleibt.
                         try
                         {
                             AufDialogUi(delegate
@@ -7098,7 +7300,33 @@ $BTNSTYLE$
                     }
                     catch { }
                 }
+                finally
+                {
+                    // Erst nach Rueckkehr der Analyse (Prozess beendet/abgewartet) und nach dem
+                    // Abschluss auf dem UI-Thread: bei geschlossenem Dialog alle Reservierungen frei.
+                    AnalyseBeendetAufraeumen();
+                }
             }
+        }
+
+        // Laeuft im Analyse-Task, nachdem alle Analysen und Prozesse beendet sind. Bei
+        // geschlossenem Dialog werden die noch vorhandenen Reservierungen freigegeben; bei
+        // offenem Dialog bleiben sie fuer die uebernommenen Spuren bis zur Bestaetigung bestehen.
+        private void AnalyseBeendetAufraeumen()
+        {
+            List<QuellReservierung> frei = null;
+            lock (_analyseLock)
+            {
+                _analyseLaufend.Clear();
+                if (!_dialogGeschlossen) return;
+                if (_reserviert.Count > 0)
+                {
+                    frei = new List<QuellReservierung>(_reserviert.Values);
+                    _reserviert.Clear();
+                }
+            }
+            if (frei != null)
+                foreach (QuellReservierung r in frei) _schutz.Freigeben(r);
         }
 
         // Uebernimmt ein einzelnes Analyseergebnis auf dem UI-Thread.
@@ -7217,6 +7445,9 @@ $BTNSTYLE$
             }
         }
 
+        // Gibt alle Reservierungen frei. Nur aufrufen, wenn keine Analyse mehr aktiv ist
+        // (OnClosed prueft _audioAnalyseAktiv/_analyseLaufend); laufende Analysen werden
+        // ausschliesslich in AnalyseBeendetAufraeumen nach dem Prozessende freigegeben.
         private void ReservierungenFreigeben()
         {
             List<QuellReservierung> offen;
@@ -7334,12 +7565,16 @@ $BTNSTYLE$
 
         protected override void OnClosed(EventArgs e)
         {
-            // Schliessen beendet die Analyse endgueltig: keine spaeten Uebernahmen oder
-            // Reservierungen. Der laufende ffprobe-Prozess wird ueber das Token beendet.
+            // Schliessen beendet die Annahme spaeterer Ergebnisse. Laufende Analysen werden ueber
+            // das Token abgebrochen; ihre Reservierungen bleiben wirksam, bis der Analyse-Task
+            // Prozessende und Aufraeumen abgeschlossen hat (AnalyseBeendetAufraeumen). Nur wenn
+            // keine Analyse mehr aktiv ist, werden Reservierungen hier sofort freigegeben.
+            bool analysenAktiv;
             CancellationTokenSource cts;
             lock (_analyseLock)
             {
                 _dialogGeschlossen = true;
+                analysenAktiv = _audioAnalyseAktiv || _analyseLaufend.Count > 0;
                 cts = _audioAnalyseCts;
                 _audioAnalyseCts = null;
             }
@@ -7347,7 +7582,7 @@ $BTNSTYLE$
             {
                 try { cts.Cancel(); } catch { }
             }
-            ReservierungenFreigeben();
+            if (!analysenAktiv) ReservierungenFreigeben();
             base.OnClosed(e);
         }
     }

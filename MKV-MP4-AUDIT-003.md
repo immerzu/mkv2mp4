@@ -539,3 +539,85 @@ AUD3-017 bleiben unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
   `FFEA3B3C6965B0DD5ED116C17551B9D3D1610A58093D58D6773EC3347A9A3F55`; 33 vor Auftrag vorhandene
   EXEs SHA-256-identisch; `dist\mkv2mp4_v3.70.exe` und `1Ausgabe\mkv2mp4_v3.70.exe` identisch
   (gleicher SHA-256); Release-Smoke mit externer Audiospur OK.
+
+## 17. Nachtrag FIX-057 (2026-12-14, v3.71)
+
+**Fünf Restmängel aus der Abnahme von FIX-056 behoben; AUD3-011 und AUD3-015 damit vollständig abgeschlossen.**
+- **A01 – fehlerhafte Cache-Einträge (Ursache bestätigt):** `AnalyseCacheEintrag.Fehler` und
+  `AudioAnalyseEintrag.Fehler` speicherten Fehlschläge unter (Pfad, Größe, MTime), und
+  `HinzugefuegtUebernehmen` verwarf die erfolgreiche Wiederholung eines Fehler-Jobs als
+  „unverändert“. Neu: nur erfolgreiche Analysen werden gecacht; `AnalyseLauf` (1868) veröffentlicht
+  Erfolg oder Fehler unter `_analyseCacheLock`, gleichzeitige Anfrager teilen sich das Ergebnis
+  eines Laufs, spätere Versuche analysieren erneut; `altFehler` (2679) ersetzt Fehler-Jobs auch
+  bei gleicher Größe/MTime; `_audioCache` speichert nur Spuren. Tests: MKV `fail.mkv` erster
+  Aufruf injiziert fehlgeschlagen (1 Fehlstart, 0 Erfolgsstarts davor), unverändert erneut →
+  1 Stream-Start + Kapitel, 1 Audio-Spur im Dialog, 1 Zeile, dritter Add 0 ffprobe; parallel
+  Ordnerscan + `-dateien` mit 1500 ms Delay: genau 1 Fehlstart, 0 parallele Erfolgsstarts, nach
+  Fehlerbereinigung erneut erfolgreich; externe `fail.m4a` ebenso (Meldung „Audiodatei nicht
+  lesbar …“, danach „1 Audiospur hinzugefügt“, 1 Analyse-Start).
+- **A02 – Änderung während der Analyse (Ursache bestätigt):** `ErzeugeJob` prüfte den
+  Dateizustand nur vor der Analyse (und las `FileInfo` nach `Monitor.Wait` unter der globalen
+  Cache-Sperre); `AudioAnalyseArbeit` speicherte/übernahm ohne Nachkontrolle. Neu:
+  `Helfer.DateiZustand`/`DateiNochUnveraendert` (1323/1338) außerhalb jeder Cache-Sperre;
+  Zustandsvergleich nach MKV- und Audioanalyse; MKV verwirft geänderte Ergebnisse, analysiert
+  kontrolliert höchstens ein zweites Mal (`MaxVersuche = 2`) und meldet danach
+  `Texte.AnalyseDateiGeaendert` (456); Audio verwirft und meldet
+  `Texte.AudioDateiGeaendert` (461); nichts davon wird gecacht. Tests: MKV während Versuch 1
+  auf Version C geändert → Versuch 1 verworfen, 2 Stream- und 2 Kapitel-Starts, Job ersetzt mit
+  3 Audiospuren, erneuter Add 0 ffprobe; zwei Änderungen → nach genau 2 Stream-Starts Fehler,
+  danach unverändert erneut → Erfolg mit 1 Audiospur (Fehler nicht gecacht); externe `chg.m4a`
+  während 3200-ms-Delay auf MP3-Inhalt ersetzt → Meldung „Audiodatei wurde während der Analyse
+  geändert oder entfernt …“, 0 übernommene Spuren, BtnOk frei, 1 Analyse-Start; danach erneut →
+  1 Analyse-Start, „1 Audiospur hinzugefügt“.
+- **A03 – Dateiinformationscache (Ursache bestätigt):** `InfoCacheEintrag.Text` speicherte den
+  fertigen Anzeigetext einschließlich Spurauswahl, externer Spuren, Sprache, Titel, Default und
+  Versatz; ein Cache-Treffer lieferte veraltete Benutzereinstellungen. Neu: der Cache hält nur
+  physische Analysedaten (Spuren, Kapitel, Dauer; 1889); `DateiInfoText` (6474) baut den Text bei
+  jeder Anfrage aus den aktuellen Job-Spuren, `DateiInfoArbeit` (6508) nutzt Job-Spuren bei
+  unveränderter Quelle, sonst physischen Cache bzw. eine Analyse. Test: MKV-Info zunächst
+  0 ffprobe; externe `ext.m4a` mit Sprache `ger`, Titel, Default an, Versatz 250 → Info
+  „[ext.m4a] Audio 1 [extern: ext.m4a]: Deutsch, aac, mono, 63 kbit/s [Standard] [Versatz 250 ms]“,
+  0 ffprobe; Sprachwechsel auf `eng`, Default aus, Versatz −75 → „Englisch … [Versatz -75 ms]“
+  ohne `[Standard]`/`Deutsch`, 0 ffprobe; Abwahl → „(abgewählt)“; Entfernen → kein `ext.m4a`;
+  stets 0 ffprobe. MP4-Info: 1. Aufruf 2 ffprobe (Stream+Kapitel, 2998 ms mit 800-ms-Delay),
+  2. Aufruf 0 ffprobe und gleicher Inhalt (1217 ms inkl. Menüautomation).
+- **A04 – Reservierungen und Analysebeendigung (Ursachen bestätigt):** `OnClosed`/`BtnAbbr` gaben
+  alle Reservierungen sofort frei, obwohl der Analyse-Task und sein ffprobe-Prozess noch liefen;
+  die Reservierung lag zudem im `_laufKontext`, den `Starten` durch einen neuen `LaufKontext`
+  ersetzt – ein Zielstart nach Dialogschluss sah sie nicht. Neu: langlebiger
+  `_dialogQuellen`-Kontext (1843), `QuellschutzSitzung` (1377) reserviert dort und prüft aktive
+  Ziele des aktuellen `_laufKontext`; `AnalyseBeendetAufraeumen` (7315) gibt Reservierungen erst
+  im finally des Analyse-Tasks nach Rückkehr von `Helfer.Run` (Prozess-Kill + `WaitForExit`) frei;
+  `OnClosed` (7566) gibt nur sofort frei, wenn keine Analyse mehr aktiv ist; `Starten` (3674),
+  `QuellkonfliktSetzen` (3496) und `StarteNaechsten` (3848) prüfen `_dialogQuellen`;
+  `Job.ReserviertBlockiert` (760/6316) verhindert, dass ein blockiertes Ziel als „bereits
+  vorhanden“ entsorgt wird; `OnClosing` (6657) schließt einen modalen Spurdialog asynchron statt
+  synchron aus der verschachtelten `ShowDialog`-Schleife; `Helfer.Run` (1170) startet beim
+  Programmende kein zweites `taskkill` parallel zur Bereinigung. Test 3×: `aud.mp4` als externe
+  Spur mit 4000-ms-Delay reserviert, Dialog nach 99–101 ms geschlossen, Start-Klick auf `aud.mkv`
+  (Ziel `aud.mp4`) nach 138–152 ms, Task-/Prozessende nach 311–605 ms; währenddessen blockiert
+  (0 `.part`, `aud.mp4` unverändert, Protokoll „Quellenschutz: aud.mkv: Zieldatei ist eine gerade
+  im Spurdialog ausgewählte Quelle …“); nach Prozessende erneuter Start → `aud.mp4` neu erzeugt,
+  0 Restteile. Vergleichbare Läufe aus FIX-056: Audio-Slow 5089 ms/UI-Toggle 6,4 ms (FIX-056:
+  5020 ms/5,6 ms); Info 4288 ms/UI 150,6 ms (FIX-056: 4301–4359 ms/149–162 ms). Weitere
+  Regressionen: Abbruch 3× (Dialog zu 86–152 ms, ffprobe weg 140–149 ms, 0 späte Übernahmen),
+  Fehlerfall 3×, Dialog-Close 3× (76–94 ms), Info-Programm-Close 3× (199–277 ms), fremder
+  ffprobe-Prozess überlebte, Historien-/Scan-Test 3× (Endliste `v1,v2,v3`, 0 ffprobe für v1),
+  externe Mehrfachauswahl 3× (ger/eng/spa, Titel `TestA1/2/3`, Default 1/0/0, Versatz +250/−120 ms),
+  Schutz aktives Ziel, Autostart/Verfall, Filter, Hinzufügen während Konvertierung („3 von 3“),
+  Schließen während Konvertierung (368 ms), Abbruch+Neustart „2 von 2“.
+- **A05 – Duplikation:** doppelte Aktualitätsprüfung in `DateiInfoArbeit` durch
+  `Helfer.DateiNochUnveraendert` (1338), `DateiInfoGeaendertMelden` (6467) und `DateiInfoText`
+  (6474) ersetzt. jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60): `src` **0 Klone**
+  (8127 Zeilen); Gesamtrepo **5 Klone** (46 Zeilen, 0,46 %), ausschließlich `legacy/`.
+- **Prüfgrenzen:** Kontrollierte ffprobe-Wrapper-Delays (Fail-Injektion, 800–4000 ms) statt echter
+  Netzwerk-/Langsammedien; UI-Automation per UIA/Win32 in `%TEMP%`; keine Produktivdaten.
+  **Offener Randfall:** Schließen des Hauptfensters per `WM_CLOSE` während eines offenen modalen
+  Spurdialogs mit laufender Audioanalyse (Testpfad, künstlich) – mit finalem Stand 8× geprüft:
+  7× Ende nach 0,26–1,36 s, 1× Nachlauf von 3,5–6,5 s, danach selbst beendet, 0 Waisenprozesse;
+  kein dauerhafter Deadlock, aber kein garantierter Sofortabschluss in diesem Randfall.
+- **Version 3.71.0.0**, `1Ausgabe\mkv2mp4_v3.71.exe`: 803.328 B, SHA-256
+  `9A12127BA4A78F59905D724FE608CB1F9A43D7D193565C64B98C6942DBB31ED9`; 35 vor Auftrag vorhandene
+  EXEs SHA-256-identisch; `dist\mkv2mp4_v3.71.exe` identisch; Release-Smoke mit externer
+  Audiospur (2 Audiospuren im MP4) OK. Die übrigen Befunde AUD3-003…009, AUD3-013, AUD3-014,
+  AUD3-016, AUD3-017 bleiben offen (nicht Gegenstand von FIX-057).

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.70.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.71.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1380,6 +1380,54 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `FFEA3B3C6965B0DD5ED116C17551B9D3D1610A58093D58D6773EC3347A9A3F55`); 33 vorher vorhandene EXEs
   SHA-256-identisch; `dist\mkv2mp4_v3.70.exe` identisch; Release-Smoke mit externer Spur OK;
   Auditbericht um Nachtrag FIX-056 ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.71 - FIX-057: Cache-Konsistenz, Dateiänderungen, Info-Cache, sichere Reservierungsfreigabe (AUD3-011, AUD3-015)
+
+- **A01 fehlerhafte Cache-Einträge:** Nur erfolgreiche Analysen werden gecacht
+  (`AnalyseCacheEintrag` 1858, `_audioCache`); `AnalyseLauf` 1868 veröffentlicht Ergebnis/Fehler
+  unter Lock, gleichzeitige Anfrager teilen es, spätere Versuche starten neu; `altFehler` 2679
+  ersetzt Fehler-Jobs auch bei gleicher Größe/MTime. Tests: MKV-/Audio-Fehler injiziert →
+  Wiederholung unverändert erfolgreich (MKV 1 Stream+Kapitel, Audio 1 Analyse, Spuren im Dialog),
+  dritter MKV-Add 0 ffprobe; paralleler Scan+Add mit Fehler: 1 Fehlstart, 0 parallele
+  Erfolgsstarts, danach erfolgreich; keine Fehler im Cache.
+- **A02 Dateiänderung während Analyse:** `Helfer.DateiZustand`/`DateiNochUnveraendert` 1323/1338
+  außerhalb der Cache-Sperre; Prüfung vor/nach MKV- und Audioanalyse; MKV verwirft und
+  analysiert max. 2× (`AnalyseDateiGeaendert` 456), Audio verwirft und meldet
+  (`AudioDateiGeaendert` 461), kein Cache. Tests: MKV während Versuch 1 geändert → 2 Stream-
+  und 2 Kapitel-Starts, Job mit Version C (3 Audiospuren), danach Cache 0 Starts; zweimal
+  geändert → nach 2 Versuchen Fehler, Folgeversuch erfolgreich (1 Audiospur); Audio während
+  3200-ms-Delay ersetzt → Meldung „geändert oder entfernt“, 0 Spuren, danach 1 Analyse erfolgreich.
+- **A03 Info-Cache:** `InfoCacheEintrag` 1889 nur physische Daten; `DateiInfoText` 6474 baut den
+  Text je Anfrage aus aktuellen Job-Spuren; `DateiInfoArbeit` 6508 nutzt Job-Spuren/Cache/Analyse.
+  Test: externe `ext.m4a` mit ger/Default/Versatz 250 → Info „Deutsch … [Standard] [Versatz
+  250 ms]“, Sprachwechsel auf eng/Default aus/Versatz −75 → „Englisch … [Versatz -75 ms]“,
+  Abwahl → „(abgewählt)“, Entfernen → ohne `ext.m4a`; stets 0 ffprobe. MP4-Info 2 ffprobe
+  (2998 ms mit Delay), 2. Aufruf 0 ffprobe, gleicher Inhalt.
+- **A04 Reservierungen/Analyseende:** `_dialogQuellen` 1843 + `QuellschutzSitzung` 1377;
+  `AnalyseBeendetAufraeumen` 7315 gibt erst nach Task-/Prozessende frei; `OnClosed` 7566 nur
+  ohne aktive Analyse sofort; Prüfungen in `Starten` 3674, `QuellkonfliktSetzen` 3496,
+  `StarteNaechsten` 3848; `ReserviertBlockiert` 760/6316; `OnClosing` 6657 schließt modalen
+  Spurdialog asynchron; `Helfer.Run` 1170 kein doppeltes taskkill beim Programmende. Test 3×:
+  Dialog zu nach 99–101 ms, Zielstart-Klick 138–152 ms, Task-/Prozessende 311–605 ms; während
+  der Analyse blockiert (0 Parts, `aud.mp4` unverändert, Protokoll „Ziel ist reservierte
+  Quelle“), nach Prozessende Zielstart erfolgreich (`aud.mp4` neu, 0 Reste).
+- **Reaktivität:** Audio-Slow 5089 ms/UI-Toggle 6,4 ms (FIX-056: 5020/5,6 ms); Info 4288 ms/UI
+  150,6 ms (FIX-056: 4301–4359/149–162 ms). Weitere Regression: A01-Doppelt/Parallel/Geändert,
+  Historie 3×, externe Mehrfachauswahl 3× (ger/eng/spa, Titel, Default, Versatz), Schutz aktives
+  Ziel, Abbruch 3×, Fehler 3×, Dialog-Close 3× (76–94 ms), Info-Programm-Close 3× (199–277 ms),
+  Fremdprozess, Autostart/Verfall, Filter, Add während Konvertierung („3 von 3“), Close
+  Konvertierung 368 ms, Abbruch+Neustart „2 von 2“ – alle OK.
+- **A05 Duplikation:** jscpd 5.4.3: `src` 0 Klone (8127 Zeilen); Gesamtrepo 5 Klone (46 Zeilen,
+  0,46 %), nur `legacy/`; doppelte Prüfung durch `DateiNochUnveraendert` 1338,
+  `DateiInfoGeaendertMelden` 6467, `DateiInfoText` 6474 ersetzt.
+- **Prüfgrenzen/offen:** Wrapper-Delays statt Netzwerkmedien; UI-Automation in `%TEMP%`;
+  Randfall Programm-Close während modaler Audioanalyse: 8× geprüft, 7× 0,26–1,36 s, 1× Nachlauf
+  3,5–6,5 s (danach selbst beendet, 0 Waisen); kein dauerhafter Deadlock. Übrige Auditbefunde
+  AUD3-003…009, 013, 014, 016, 017 bleiben offen.
+- **EXE/Stand:** Version 3.71.0.0, `1Ausgabe\mkv2mp4_v3.71.exe` (803.328 B, SHA-256
+  `9A12127BA4A78F59905D724FE608CB1F9A43D7D193565C64B98C6942DBB31ED9`); 35 vorher vorhandene EXEs
+  SHA-256-identisch; `dist\mkv2mp4_v3.71.exe` identisch; Release-Smoke OK; Auditbericht
+  (Nachtrag 17) und Checkliste ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 

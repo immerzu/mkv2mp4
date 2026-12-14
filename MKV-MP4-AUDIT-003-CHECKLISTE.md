@@ -76,3 +76,29 @@
   `pcm.mkv`; Testordner `tests\*`, Skripte `audit_lib.ps1`, `run_cli.ps1`, `ui_*.ps1`.
 - Für AUD3-012: `slowbin\ffprobe.exe` als reines Testwerkzeug (schläft 20 s) neben einer EXE-Kopie.
 - Keine Produktivdaten, keine Original-EXE und kein Quellcode verändert; Testmedien/-ordner und Test-EXE-Kopie entfernt, Skripte/Logs als Nachweise in `%TEMP%\opencode\audit003` belassen.
+
+## Nachtrag FIX-056/FIX-057 (v3.70/v3.71)
+
+Die Tabelle oben dokumentiert den Audit-Snapshot v3.64. Für die inzwischen behobenen Befunde gilt:
+
+- **A02.1 / AUD3-002, AUD3-010:** exakte `.mkv`-Prüfung und asynchrones Drag-and-drop seit
+  v3.69 (FIX-055) behoben; in v3.70/v3.71 weiter geprüft (Filter `gut.mkv,gross.MKV,tief.mkv`).
+- **A03.5 / Reservierungen:** seit v3.70 asynchron koordiniert; seit v3.71 (FIX-057) bleiben
+  Reservierungen bis zum tatsächlichen Analyseende wirksam (`_dialogQuellen`,
+  `AnalyseBeendetAufraeumen`), Zielkonflikte werden auch nach Dialogschluss erkannt
+  (3× praktisch geprüft), danach vollständig freigegeben.
+- **A04.3 / A04.9 / A05.2 / AUD3-011:** synchrone Audio-/Dateiinfo-Analysen seit v3.70 im
+  Hintergrund (Cache, Absagen/Abbruch, Info-Cache); seit v3.71 nur erfolgreiche Analysen im
+  Cache, Zustandsprüfung vor/nach Analyse, Info-Text aus aktuellen Job-Spuren (Sprache, Titel,
+  Default, Versatz, Auswahl), maximale Wiederholung 2, stets 0 ffprobe bei Einstellungsänderung.
+- **A04.6 / AUD3-015:** Zusammenführen konkurrierender Einlesevorgänge seit v3.69/v3.70;
+  historische ausgeblendete Dateien bleiben bei erneuter Zugabe während eines Scans erhalten
+  (3× geprüft, keine Duplikate).
+- **A07.1 / A07.2:** Produktivcode-Duplikat in `DateiInfoArbeit` in v3.71 beseitigt; jscpd 5.4.3:
+  `src` 0 Klone (8127 Zeilen), Gesamtrepo 5 Klone (46 Zeilen, 0,46 %), nur `legacy/`.
+- **Offen:** AUD3-003…009, AUD3-013, AUD3-014, AUD3-016, AUD3-017 (nicht Gegenstand von
+  FIX-056/FIX-057). Randfall: Nachlauf von 3,5–6,5 s in 1 von 8 Läufen beim Schließen des
+  Hauptfensters während modaler Audioanalyse (kein dauerhafter Deadlock, 0 Waisen).
+- **Stand:** Version 3.71.0.0, `1Ausgabe\mkv2mp4_v3.71.exe` 803.328 B, SHA-256
+  `9A12127BA4A78F59905D724FE608CB1F9A43D7D193565C64B98C6942DBB31ED9`; Details im Bericht,
+  Nachtrag 17.
