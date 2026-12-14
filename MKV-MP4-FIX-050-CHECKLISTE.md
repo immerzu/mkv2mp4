@@ -49,9 +49,9 @@
 | Übrige Bedienung | unverändert |
 
 **Screenshots:**
-- `F:\001_Coding_Projekte\mkv2mp4\1Ausgabe\FIX-050-Button.png`
-- `F:\001_Coding_Projekte\mkv2mp4\1Ausgabe\FIX-050-Overlay.png`
-- `F:\001_Coding_Projekte\mkv2mp4\1Ausgabe\FIX-050-Button-760.png`
+- `<Projektordner>\1Ausgabe\FIX-050-Button.png`
+- `<Projektordner>\1Ausgabe\FIX-050-Overlay.png`
+- `<Projektordner>\1Ausgabe\FIX-050-Button-760.png`
 
 ## A05 — Abschluss
 

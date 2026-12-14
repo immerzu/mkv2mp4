@@ -60,25 +60,25 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Nach Bestätigung/`-alle` fehlt die dauerhafte Rückmeldung, dass eine Tonspur nicht übernommen wurde; nur die Einlese-Warnung im Protokoll erinnert daran.
 - **Korrekturhinweis:** Verworfene/inkompatible Tonspuren in `Verworfen`/`HinweisAuswahl` und ggf. Statuszelle aufnehmen.
 
-### AUD3-006 — P3 — Erste Untertitelspur im MP4 wird zusätzlich `default=1` (Quelle `default=0`)
+### AUD3-006 — P3 — Erste Untertitelspur im MP4 wird zusätzlich `default=1` (Quelle `default=0`) — **dokumentiert in v3.73 (FIX-059), FFmpeg-Muxer-Einschränkung**
 - **Fundstelle:** `Dispositionen` 4768–4787 setzt für die forced-Spur `forced`; mov-Muxer setzt beim ersten Untertitelstream dennoch `default=1`.
 - **Nachweis:** `multi.mkv`: SRT-Vorlage `disposition:forced=1, default=0`; `multi.mp4`: `mov_text` mit `forced=1, **default=1**`. Minimaler Direktaufruf mit ffmpeg 9.1 (`-map 0:s:1 -c:s mov_text -disposition:s:0 forced`) und auch `-disposition:s:0 0` ergab ebenfalls `default=1` — Verhalten des FFmpeg-Muxers, nicht der App-Logik; die App überträgt die Default-Kennzeichnung aber nicht wie dokumentiert.
 - **Auswirkung:** Player können die Forced-Untertitelspur automatisch aktivieren, obwohl sie in der Quelle nicht als Standard markiert war; Abweichung von „Standardkennzeichnung übertragen“.
 - **Korrekturhinweis:** FFmpeg-Optionen/Muxer-Verhalten prüfen (z. B. `-default_mode`, Nachbearbeitung) oder Einschränkung dokumentieren und testsichern.
 
-### AUD3-007 — P3 — Englische Oberfläche im Spurdialog und in Dateiinformationen nur teilweise englisch
+### AUD3-007 — P3 — Englische Oberfläche im Spurdialog und in Dateiinformationen nur teilweise englisch — **behoben in v3.73 (FIX-059)**
 - **Fundstelle:** `Spur.KompatibilitaetText` 143–151 („Kompatibel“/„Inkompatibel: “), `Helfer.SpracheName` 970–986 („Deutsch“, „Englisch“ …), `Bezeichnung` 4679–4690 („Video/Audio/Untertitel/Anhang/Daten“), `Details` 4661 („Kanäle“), `IstKompatibel` 4385–4432 (deutsche Gründe), `DateiInfoZeigen` 5719–5747 („Datei:“, „Pfad:“, „Größe:“, „Laufzeit:“ …).
 - **Nachweis:** `-sprache en`, `multi.mkv`, Spurdialog per UIA gelesen: Spalten/Bedienelemente englisch, Zeilen aber „Video 1 … | **Kompatibel**“, „**Untertitel 1** … | **Inkompatibel: Untertitel-Codec 'subrip' passt nicht in MP4**“; Sprachspalten „Deutsch“, „Englisch“.
 - **Auswirkung:** Gemischte Sprache in der englischen Oberfläche; Verstoß gegen die DE/EN-Paar-Regel in `AGENTS.md`.
 - **Korrekturhinweis:** Dynamische Texte (Spurname, Gründe, Typbezeichnungen, Dateiinfo-Labels) in `Texte` mit DE/EN-Paar überführen.
 
-### AUD3-008 — P3 — Sensible Angaben in `AGENT_STATUS.md`
-- **Fundstelle:** `AGENT_STATUS.md` Zeilen 80 und 378 (private IPv4-Adresse und UNC-/NAS-Freigabename), Zeilen 157 und 607 (lokaler Laufwerkspfad unter `E:\…`).
+### AUD3-008 — P3 — Sensible Angaben in `AGENT_STATUS.md` — **behoben in v3.73 (FIX-059)**
+- **Fundstelle:** `AGENT_STATUS.md` Zeilen 80 und 378 (private IPv4-Adresse und UNC-/NAS-Freigabename), Zeilen 157 und 607 (lokaler Laufwerkspfad auf einem externen Laufwerk); weitere ältere Belege mit Laufwerkspfaden in `MKV-MP4-AUDIT-001.md`, `MKV-MP4-FIX-034-CHECKLISTE.md`, `MKV-MP4-FIX-050-CHECKLISTE.md`.
 - **Ursache:** Ältere Belegeinträge wurden nicht anonymisiert.
 - **Auswirkung:** Verstoß gegen die harte Regel in `AGENTS.md` („Keine sensiblen Daten ins Repo: keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens“). Kein Laufzeitfehler.
 - **Korrekturhinweis:** Belegstellen durch Platzhalter ersetzen (`<NAS-Quelle>`, `<lokaler Ordner>`); im Audit nicht behoben (Auftrag: keine Fehlerbehebung).
 
-### AUD3-009 — P3 — `HANDOVER.md` inhaltlich veraltet und in DE/EN widersprüchlich
+### AUD3-009 — P3 — `HANDOVER.md` inhaltlich veraltet und in DE/EN widersprüchlich — **behoben in v3.73 (FIX-059)**
 - **Fundstelle:** `HANDOVER.md` Zeile 1 („v3.50 / FIX-036“), 12 („v3.43 veröffentlicht (v3.44–v3.50 vorbereitet …)“), 113 (EN: „v3.07 released“), 115 („target folder optional (then flat)“), 129–133 („Video packet count identical, duration within ±0.5 s; otherwise error“, „Subtitles: not copied“, „Extra video tracks: only the first one is kept“). Letzte Änderung: Commit `ebf1405` (2026-12-04, v3.50) — 10 Versionen alt.
 - **Auswirkung:** Falsche Übergabeinformationen für neue Sitzungen (Prüfung als Fehler statt Warnung, Untertitel/Forced, Videospur-Übernahme, Zielordner, Architektur/Stand). AUD2-009 war als behoben geführt; der HANDOVER-Teil ist erneut/weiter offen.
 - **Korrekturhinweis:** HANDOVER DE/EN auf v3.64 bringen oder als historisches Dokument kennzeichnen und auf `AGENT_STATUS.md`/README verweisen.
@@ -100,12 +100,12 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Verwaiste `ffprobe`-Prozesse lesen Quellen weiter bzw. können auf Netzwerkfreigaben lange hängen; der 60-s-Timeout im beendeten Elternprozess greift nicht mehr. Kein Datenverlust.
 - **Korrekturhinweis:** In `OnClosing` `Helfer.Prozesse` (und Task-Kontext) in allen Pfaden beenden und auf Exit warten; Einlese-Task abbrechbar machen.
 
-### AUD3-013 — P4 — Toter Code und unvollständige Prozessabmeldung
+### AUD3-013 — P4 — Toter Code und unvollständige Prozessabmeldung — **behoben in v3.73 (FIX-059)**
 - **Fundstelle/Funde:** `MainWindow._prozesse` (1630) und `_prozessLock` (1641) werden nie befüllt; in `ExtrahiereUntertitel`-finally (3667) wird `lock(_prozessLock){ _prozesse.Remove(p); }` aufgerufen statt `kontext.ProzessEntfernen(p)`. Der UT-ffmpeg bleibt dadurch in `LaufKontext._prozesse` bis Laufende registriert (bereits disposte Referenz; `Abbrechen()` fängt die Ausnahme in `catch { }`). Weitere tote/unbenutzte Elemente: `_fertigBytes` (1651; nur geschrieben 2224/3096/3476/5474, nie gelesen), CLI-Parameter `-ziel` (6838; Konstruktorparameter 1721 ungenutzt), `Protokoll.Fehler` (nie gelesen), `ProtokollZeile.AusZeile` 6405 (nie aufgerufen), `Texte.KeineDateiGewaehlt` 474 (seit FIX-050 unbenutzt), `Spur.Handler` 64/4477/4602/6016 (nur geschrieben/kopiert), `Job.Temp` 703/3303 + `TempLoeschen(Job)` 3732 (ungenutzt), Platzhalter `$BEREIT$` 1718 und `$INFOMKV$`/`$INFOHINT$`/`$EXP$`/`$EXPHINT$` ohne Vorkommen im XAML.
 - **Auswirkung:** Keine Laufzeitfehler in den Tests; erschwert Wartung, geringer Ressourcen-/Hygiene-Rest bis Laufende.
 - **Korrekturhinweis:** `kontext.ProzessEntfernen(p)` in `ExtrahiereUntertitel` nutzen; tote Felder/Methoden entfernen.
 
-### AUD3-014 — P4 — `TempLoeschen` wiederholt nicht, obwohl der Kommentar es ankündigt
+### AUD3-014 — P4 — `TempLoeschen` wiederholt nicht, obwohl der Kommentar es ankündigt — **behoben in v3.73 (FIX-059)**
 - **Fundstelle:** Kommentar 3729–3731 („Windows gibt die Handles beendeter Prozesse kurz verzögert frei -> kurz erneut versuchen“), Implementierung 3739–3752 löscht genau einmal und protokolliert nur eine Warnung.
 - **Nachweis:** Code; in allen praktischen Abbrüchen/Fehlern keine Reste beobachtet.
 - **Auswirkung:** Bei Virenscanner/Indexer oder verzögerter Handle-Freigabe kann eine `.mkv2mp4-part` liegen bleiben (Speichermüll, kein Datenverlust); Hinweis nur im Protokoll.
@@ -123,7 +123,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Bei Aufruf mit `-autostart` und ungültigem Pfad beginnt ein später manuell ausgelöster Scan ohne „Start“-Klick zu konvertieren. Kein Datenverlust (Überschreibschutz/Fragen bleiben).
 - **Korrekturhinweis:** Flag bei fehlgeschlagenem `Einlesen` zurücksetzen.
 
-### AUD3-017 — P4 — Portable-/Schreibfehler-Randfälle ohne Hinweis
+### AUD3-017 — P4 — Portable-/Schreibfehler-Randfälle ohne Hinweis — **behoben in v3.73 (FIX-059)**
 - **Fundstelle:** `Helfer.LetzterOrdnerMerken` 922–930 verschluckt Schreibfehler leer (Regel `AGENTS.md`: fehlende Schreibrechte → verständlicher Hinweis); `Helfer.ProgrammOrdner` 902 fällt auf `Directory.GetCurrentDirectory()` zurück (Regel: keine Abhängigkeit vom Arbeitsverzeichnis; nur theoretischer Fallback, `BaseDirectory` ist regulär gesetzt); `Protokoll.SpeichereFfmpegAusgabe` 6592 gibt bei Fehler still `null` zurück.
 - **Auswirkung:** Nutzer erfährt nicht, dass `lastdir.txt`/Diagnosedatei nicht gespeichert wurden; im Fallback theoretisch cwd-Abhängigkeit. Kein Datenverlust.
 - **Korrekturhinweis:** Fehler in `lastdir`/Diagnosedatei ins Fensterprotokoll schreiben; `ProgrammOrdner`-Fallback ohne cwd (z. B. leerer Pfad mit Fehlerbehandlung).
@@ -705,3 +705,105 @@ AUD3-017 bleiben unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
   EXEs SHA-256-identisch; `dist\mkv2mp4_v3.72.exe` identisch; Release-Smoke mit externer
   Audiospur (2 Audiospuren im MP4) OK. Übrige Befunde AUD3-006…009, AUD3-013, AUD3-014,
   AUD3-016, AUD3-017 bleiben offen (AUD3-016 bleibt abgeschlossen).
+
+## 19. Nachtrag FIX-059 (2026-12-14, v3.73) – Abschluss AUDIT-003
+
+**Alle verbliebenen Befunde sind bearbeitet; AUDIT-003 ist fachlich abgeschlossen. AUD3-016 bleibt
+abgeschlossen.** Abweichend vom ursprünglichen Testplan wurden die GUI-Prüfungen auf Anweisung des
+Nutzers abgebrochen; die Nachweise zu FIX-059 sind Codeprüfung, Compiler/Reflection und kurze
+technische Tests ohne GUI. Nicht praktisch geprüfte Stellen sind unten ausdrücklich genannt.
+
+- **Quellenschutz-Restmangel (langlebiger `_dialogQuellen`-Kontext):** Ursache: `ReservierungUebernehmen`
+  verschob bestätigte Reservierungen aus `_dialogQuellen._reservierungen` in `_dialogQuellen._quellen`.
+  Diese festen Quellen wurden nie freigegeben; nach späterem Entfernen einer bestätigten externen
+  Tonspur blieb die Datei dauerhaft als Quelle im Dialogkontext und `BereitstellenGeschuetzt` wies
+  das Ziel dauerhaft ab („Die erzeugte Ausgabe wird verworfen“). Änderung: `ReservierungUebernehmen(r,
+  laufZiel = null)` entfernt den Token atomar unter `SchutzLock` und legt den Eintrag nur noch im
+  laufenden Laufkontext (`_laufZiele`) ab; ohne laufenden Lauf wird die Reservierung freigegeben
+  (den Schutz zwischen Bestätigung und Start tragen `JobQuellen(j)` sowie `Starten`/
+  `QuellkonfliktSetzen`). `QuellschutzSitzung.Uebernehmen` reicht `_laufZiele` durch. `SpurDialog.
+  Fortfahren` übernimmt nur Reservierungen ausgewählter externer Spuren und gibt die übrigen
+  (abgewählte/entfernte) frei. Gemeinsames `SchutzLock`, stabile Tokens, Dateiidentität und
+  verzögerte Freigabe aus FIX-057/FIX-058 bleiben unverändert. Prüfung: Codeprüfung (Aufrufketten,
+  Lock, finally/OnClosed). **Nicht praktisch geprüft:** der geplante Dialog-Ablauf „hinzufügen →
+  bestätigen → entfernen → Ziel erzeugen“ (GUI-Test abgebrochen).
+- **AUD3-006 (Default der ersten Untertitelspur) – technische Einschränkung dokumentiert:** FFmpeg
+  9.1-Direktversuche (16 Kombinationen: `forced.mkv` und `plain.mkv` mit `default=0`; `-disposition:s:0
+  forced|0`; `-default_mode` ohne/`passthrough`/`infer`/`infer_no_subs`): die erste `mov_text`-Spur
+  erhält **immer** `default=1`; `forced`/Disposition werden korrekt übernommen, die
+  Default-Kennzeichnung der Quelle lässt sich mit dem MOV/MP4-Muxer nicht auf 0 halten. Die App
+  übergibt die Quellflags in `Dispositionen` korrekt (erklärender Code-Kommentar ergänzt); keine
+  einfache zuverlässige FFmpeg-Option gefunden, keine Container-Manipulation. Einschränkung in
+  Auditbericht, `HANDOVER.md`, `AGENT_STATUS.md` und Code dokumentiert. **Prüfgrenze:** nicht erneut
+  mit der App-EXE praktisch ausgeführt (keine GUI-Starts mehr); belegt sind die FFmpeg-Direktaufrufe
+  mit denselben Optionen und Stream Copy.
+- **AUD3-007 (englische Oberfläche):** Dynamische Texte in `Texte` als DE/EN-Paare überführt:
+  `KompatibelText`/`InkompatibelText`, `SpracheName` (German/English/French/…), `SpurTypName`/
+  `SpurName`, `Kanaele`, Gründe (`GrundCover`, `VideoPasstNicht`, `GrundTonCodec`,
+  `GrundForcedKonvertiert`, `GrundUtCodec`, `GrundAnhang`, `GrundDatenstrom`,
+  `GrundBildForcedUnsicher`), Dateiinfo-Labels/Marken (`InfoDatei`, `InfoPfad`, `InfoGroesse`,
+  `InfoLaufzeit`, `InfoErstellt`, `InfoGeaendert`, `InfoStandard`, `InfoVersatz`, `InfoNichtMp4`,
+  `InfoAbgewaehlt`), Meldungen (`AudioanalyseMeldung`, `DateiInfoMeldung`, `ProtokollFilter`,
+  `UtZielNichtAnlegbar`, `UtKeinFreierName`, `UtKeineFortschrittsmeldung`,
+  `ZielNichtErstellbar`, `ZielZwischenzeitlichGeaendert`, `SicherungOrt`, `ErsetzenFehlgeschlagen`,
+  erweiterte `ZielIstQuelleLauf`). `Spur.KompatibilitaetText`, `Helfer.SpracheName`, `Details`,
+  `Bezeichnung`, `AnalysiereAudioDatei`, `IstKompatibel`, `DateiInfoText`, die UT-/Bereitstellungs-
+  Fehlerpfade und der Speicherdialog-Filter nutzen sie. Nachweis per Reflection an Dev-EXE und
+  Release 3.73 (Assembly.LoadFrom, kein Fenster): für `en` sind Sprach-/Typnamen, Kompatibilitätstext,
+  Gründe, `Kanäle`, Dateiinfo-Zeilen und Marken englisch; `de` liefert die bisherigen deutschen Texte.
+  **Prüfgrenzen:** keine UIA-Sichtprüfung des laufenden Dialogs (abgebrochen); Protokoll-/Logtexte
+  bleiben unverändert deutsch (Diagnose, nicht Teil der Oberflächenlokalisierung).
+- **AUD3-008 (sensible Angaben):** In `AGENT_STATUS.md` die privaten IP-/UNC-Angaben durch
+  `<NAS-Quelle>`, die lokalen Laufwerkspfade durch `<lokaler Ordner>` ersetzt; weitere aktuelle
+  Belege in `MKV-MP4-AUDIT-001.md`, `MKV-MP4-FIX-034-CHECKLISTE.md` und `MKV-MP4-FIX-050-CHECKLISTE.md`
+  anonymisiert (`<Netzwerkfreigabe>`, `<Projektordner>`), Fundstelle in AUD3-008 ohne konkreten
+  Laufwerkspfad umformuliert. Keine Git-Historie umgeschrieben. Nachweis: Mustersuche über die
+  geänderten Dokumente (keine private IPv4, keine UNC-Pfade, keine Laufwerkspfade mit
+  Laufwerksbuchstaben); die Projektpfad-Angaben in `AGENTS.md` sind Projektregel und unverändert.
+- **AUD3-009 (`HANDOVER.md`):** auf Stand **v3.73** neu gefasst, DE/EN gleichwertig und
+  widerspielfrei: Versionsstand v3.73, kein separater Zielordner, Prüfung als Warnung, Untertitel
+  (inkl. Forced, Separater Export, Statusmeldungen, AUD3-006-Einschränkung), Übernahme aller
+  kompatiblen Video-/Tonspuren, externe Audiodateien, Quellenschutz, Portable-Regeln, Architektur,
+  Entscheidungen, Fallstricke, Prüfgrenzen, Build/Release. Verweis auf `AGENT_STATUS.md` als
+  maßgeblichen Stand. Nachweis: Doku-Abgleich mit Code/AGENTS/AGENT_STATUS.
+- **AUD3-013 (toter Code, Prozessabmeldung):** Entfernt: `MainWindow._prozesse` und
+  `_prozessLock` (nie befüllt); `_fertigBytes` samt Schreibstellen; CLI-Parameter `-ziel` und
+  ungenutzter `MainWindow`-Konstruktorparameter; `Protokoll.Fehler`; `ProtokollZeile.AusZeile`;
+  `Texte.KeineDateiGewaehlt`; `Spur.Handler` samt Zuweisungen/Kopie; `Job.Temp`;
+  `TempLoeschen(Job)`; Platzhalter `$BEREIT$`, `$INFOMKV$`, `$INFOHINT$`, `$EXP$`, `$EXPHINT$`
+  samt Replace-Zeilen. Im `finally` der Untertitel-Extraktion (`UntertitelExtrahieren`, UT-ffmpeg)
+  wird nun `kontext.ProzessEntfernen(p)` aufgerufen statt der nie befüllten MainWindow-Liste. Nachweis:
+  erfolgreicher `build.ps1` (0 Fehler), Symbolsuche in `src/WpfMain.cs` (0 Treffer für die toten
+  Symbole/Platzhalter; `_prozesse` nur noch im `LaufKontext`), Codeprüfung des finally.
+  **Nicht praktisch geprüft:** Laufzeitverhalten der UT-Extraktion (kein GUI-/App-Lauf mehr).
+- **AUD3-014 (`TempLoeschen`-Retry):** `TempLoeschen(string)` versucht bis zu 5 Mal mit wachsendem
+  Abstand (100/200/300/400 ms = 1 s gesamt) und protokolliert nach dem letzten Fehlschlag die
+  Warnung „Temporaere Ausgabe nicht entfernt (…): …“. Nachweis per Reflection: Datei mit exklusivem
+  Handle 250 ms gesperrt → nach 312 ms gelöscht (Retry griff); dauerhaft gesperrt → Rückkehr nach
+  1025,7 ms, Datei bleibt, Warnung im Protokollpuffer.
+- **AUD3-017 (Portable-/Schreibfehler):** `Helfer.ProgrammOrdner` fällt nicht mehr auf
+  `Directory.GetCurrentDirectory()` zurück, sondern liefert bei nicht bestimmbarem Ordner einen
+  leeren Wert (keine cwd-Abhängigkeit). `LetzterOrdnerDatei`/`LetzterOrdner` behandeln das;
+  `LetzterOrdnerMerken`, `Protokoll.Speichern` und `Protokoll.SpeichereFfmpegAusgabe` melden
+  Schreib-/Bestimmungsfehler über `Protokoll.Schreibe(Warnung, …)` mit DE/EN-Texten
+  (`LetzterOrdnerNichtSpeicherbar`, `ProtokollNichtSpeicherbar`, `DiagnoseNichtSpeicherbar`,
+  `ProgrammordnerUnbekannt`), keine Ausweichablage. Nachweis mit C#-Testhost im schreibgeschützten
+  Ordner (ACL `WD,AD,WA` verweigert; `AppDomain.BaseDirectory` = Testordner): alle drei Warnungen im
+  Protokollpuffer, `Speichern`/`SpeichereFfmpegAusgabe` liefern `null`, 0 Dateien im Test- und
+  Arbeitsordner, `ProgrammOrdner` = Testordner. **Prüfgrenzen:** kein Sicht-/UIA-Test des
+  Protokollfensters (GUI abgebrochen); der rein theoretische Fall „BaseDirectory und
+  Assembly.Location beide leer“ ist nur per Code geprüft.
+- **Prüfgrenzen FIX-059:** Die GUI-Testautomatisierung wurde auf ausdrückliche Anweisung des Nutzers
+  abgebrochen (keine automatisierten Fensteröffnungen/-schließungen, keine UIA-/Win32-Tests, keine
+  wiederholten Programmstarts). Daher keine praktische App-Regression in 3.73 (Remux, externe
+  Spuren, Überschreibschutz, UT-Export, Parallelität, Cache) und kein Release-Smoke; diese
+  Funktionen wurden in 3.72 praktisch geprüft und in 3.73 nur in den oben genannten Punkten
+  geändert. Der zuvor kompilierte Dev-Build und die Release-3.73-EXE wurden nur per
+  Assembly-Reflection (Lokalisierung) bzw. Compiler/Symbolsuche geprüft.
+- **Duplikation:** jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60): `src` **0 Klone**
+  (8346 Zeilen, 54633 Tokens); Gesamtrepo **5 Klone** (46 Zeilen, 0,45 %; 392 Tokens, 0,56 %),
+  ausschließlich `legacy/`.
+- **Version 3.73.0.0**, `1Ausgabe\mkv2mp4_v3.73.exe`: 812.032 B, SHA-256
+  `9A1CFDC1A2730B1DFD7F1FD8BBE81CC8A63D5B80F92D9530DD018241640003A5`; 39 vor Auftrag vorhandene
+  EXEs SHA-256-identisch; `dist\mkv2mp4_v3.73.exe` identisch. Kein Tag, kein Release, kein
+  Force-Push, keine GitHub Actions.

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.72.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.73.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -77,7 +77,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   bleiben sichtbar.
 - Nach dem Remux steht die Anzeige auf 100 %, Status „Prüfung: <Datei>"; auf Netzwerkzielen
   entfällt der `+faststart`-Umschreibedurchlauf (Ursache für „ewig 99 %").
-- Belege: UNC-Quelle `\\192.168.1.21\NAS-Share\VU_Serien\MobLand` eingelesen und konvertiert;
+- Belege: UNC-Quelle `<NAS-Quelle>` eingelesen und konvertiert;
   Testbaum mit Unterordner → MP4 neben MKV, kein `MP4`-Ordner; Ziel gesetzt → flach; Titel und
   Zähler per UI Automation gelesen; Lauf mit 3 Dateien (2 fertig, 1 DTS-Fehler) → Liste 1 Zeile,
   Zähler „3 eingelesen - 2 umgewandelt", Abschluss „2 von 3"; Lauf mit 1 Datei → Liste 0 Zeilen.
@@ -154,7 +154,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Datenströme sind jetzt „ignorierbar": kein Dialogblocker, Hinweis in der Statuszeile
   („N Datenstrom/Datenströme nicht übernommen"), im Dialog weiterhin sichtbar.
 - `-quelle` (und ein auf die EXE gezogener Ordner) liest beim Start sofort ein und setzt das Ziel.
-- Beleg: `E:\Downloads\!rar\mkv2mp4` (4 MobLand-Folgen mit timed_id3) → „4 MKV-Datei(en)
+- Beleg: `<lokaler Ordner>\mkv2mp4` (4 Quellfolgen mit timed_id3) → „4 MKV-Datei(en)
   eingelesen", Ziel gesetzt, Wartend 4, keine Auswahlblockade.
 
 ### v3.15 — Windows-Dateiauswahl (UI-006)
@@ -375,7 +375,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Belege: 4 Ebenen (`e1\e2\e3\e4\deep.mkv`), Hauptordner ohne MKV, gleichnamige `film.mkv` in
   `s1`/`s2`, Junction auf die Wurzel (nicht verfolgt, keine Duplikate), gesperrter Ordner →
   „Ordner nicht lesbar: …gesperrt (Zugriff verweigert)"; 4/4, 3 parallel (3 gleichzeitig, 4.
-  danach); UNC `\\192.168.1.21\…\a\b\c` + `d` → 2/2, MP4 dort; Überschreiben 4/4; Log neben der EXE.
+  danach); UNC `<NAS-Quelle>` + `d` → 2/2, MP4 dort; Überschreiben 4/4; Log neben der EXE.
 - Audit: Produktivcode 0 Klone.
 - Stand: Version 3.27.0.0, `1Ausgabe\mkv2mp4_v3.27.exe` (673.792 B, SHA-256
   `51805E4741030E45DFF3AC8440157345AD27379DB784CE2D5CADE613F8ADB53B`); lokaler Commit,
@@ -604,7 +604,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 ### v3.38 — Audio-Schnellprüfung: keine Fehlalarme mehr (Korrektur zu FEATURE-029)
 
-- **Analyse der sechs Dateien (E:\Downloads\!rar):** Alle sind MPEG-TS mit AAC und timed_id3.
+- **Analyse der sechs Dateien (<lokaler Ordner>):** Alle sind MPEG-TS mit AAC und timed_id3.
   Die Dekodier-Stichproben treffen bei vier Dateien einzelne beschädigte AAC-Frames
   (decode_pce, scalefactor bands, reserved bit, „Decode error rate"). Ein echter Remux derselben
   Datei läuft jedoch fehlerfrei: Memories of Murder → `-c copy` nach %TEMP% **Exit 0**, 4,47 GB
@@ -1471,6 +1471,70 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `C48A1FBCEF1CB8FE40C63BEF89DEE30FEC28477AFB6EDF78D1B23D51D4F8F9BE`); 37 vorher vorhandene EXEs
   SHA-256-identisch; `dist\mkv2mp4_v3.72.exe` identisch; Release-Smoke OK; Auditbericht
   (Nachtrag 18) und Checkliste ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.73 - FIX-059: Abschluss AUDIT-003 (AUD3-006, 007, 008, 009, 013, 014, 017, Quellenschutz-Restmangel)
+
+- **Quellenschutz-Restmangel:** Ursache war `ReservierungUebernehmen`: bestätigte Reservierungen
+  wanderten in `_dialogQuellen._quellen` und blieben nach späterem Entfernen der externen Spur
+  dauerhaft als Quelle gesperrt. Neu: `LaufKontext.ReservierungUebernehmen(r, laufZiel = null)`
+  entfernt den Token atomar unter `SchutzLock` und legt den Eintrag nur im laufenden Laufkontext ab
+  (ohne laufenden Lauf Freigabe; Schutz zwischen Bestätigung und Start über `JobQuellen`/`Starten`/
+  `QuellkonfliktSetzen`). `QuellschutzSitzung.Uebernehmen` reicht `_laufZiele` durch;
+  `SpurDialog.Fortfahren` übernimmt nur Reservierungen ausgewählter externer Spuren und gibt die
+  übrigen frei. Gemeinsames `SchutzLock`, Tokens, Dateiidentität und verzögerte Freigabe erhalten.
+  Beleg: Codeprüfung. **Nicht praktisch geprüft** (Dialogtest auf Nutzeranweisung abgebrochen).
+- **AUD3-006:** FFmpeg-9.1-Direktversuche (16 Kombinationen aus `forced.mkv`/`plain.mkv`,
+  `-disposition:s:0 forced|0`, `-default_mode` ohne/passthrough/infer/infer_no_subs): erste
+  `mov_text`-Spur stets `default=1`; Quelle war `default=0`. Keine einfache zuverlässige Lösung,
+  keine Container-Manipulation; Einschränkung in Auditbericht, `HANDOVER.md`, hier und im
+  Code-Kommentar `Dispositionen` dokumentiert. Nicht mit der App-EXE nachgestellt (keine
+  GUI-Starts); die App übergibt die Quellflags unverändert wie zuvor.
+- **AUD3-007:** Dynamische Texte als DE/EN-Paare in `Texte`: `KompatibelText`/`InkompatibelText`,
+  Sprachnamen (German/English/…), `SpurTypName`/`SpurName`, `Kanaele`, Kompatibilitätsgründe,
+  Dateiinfo-Labels/Marken, `AudioanalyseMeldung`, `DateiInfoMeldung`, `ProtokollFilter`,
+  `UtZielNichtAnlegbar`/`UtKeinFreierName`/`UtKeineFortschrittsmeldung`,
+  `ZielNichtErstellbar`/`ZielZwischenzeitlichGeaendert`/`SicherungOrt`/`ErsetzenFehlgeschlagen`,
+  `ZielIstQuelleLauf` (Zusatz). `Spur.KompatibilitaetText`, `Helfer.SpracheName`, `Details`,
+  `Bezeichnung`, `AnalysiereAudioDatei`, `IstKompatibel`, `DateiInfoText` nutzen sie. Beleg:
+  Reflection an Dev- und Release-3.73-EXE (kein Fenster): EN-Ausgaben für Sprache, Typ, Gründe,
+  Kanäle, Dateiinfo komplett englisch; DE wie zuvor. Keine UIA-Sichtprüfung (abgebrochen);
+  Protokoll-/Logtexte bleiben deutsch.
+- **AUD3-008:** `AGENT_STATUS.md` anonymisiert (`<NAS-Quelle>`, `<lokaler Ordner>`); weitere
+  aktuelle Doku-Belege in `MKV-MP4-AUDIT-001.md`, `MKV-MP4-FIX-034-CHECKLISTE.md`,
+  `MKV-MP4-FIX-050-CHECKLISTE.md` und die Fundstelle in AUD3-008 bereinigt. Keine Git-Historie
+  umgeschrieben. Beleg: Mustersuche über die geänderten Dokumente.
+- **AUD3-009:** `HANDOVER.md` auf v3.73 neu gefasst, DE/EN gleichwertig; veraltete Angaben
+  (Version, Zielordner, Prüfung als Fehler, Untertitel nicht kopiert, nur erste Videospur) durch
+  aktuellen Stand ersetzt; Verweis auf `AGENT_STATUS.md`.
+- **AUD3-013:** Tote Elemente entfernt: `MainWindow._prozesse`/`_prozessLock`, `_fertigBytes`,
+  CLI `-ziel` + Konstruktorparameter, `Protokoll.Fehler`, `ProtokollZeile.AusZeile`,
+  `Texte.KeineDateiGewaehlt`, `Spur.Handler`, `Job.Temp`, `TempLoeschen(Job)`, Platzhalter
+  `$BEREIT$`/`$INFOMKV$`/`$INFOHINT$`/`$EXP$`/`$EXPHINT$`. UT-finally nutzt
+  `kontext.ProzessEntfernen(p)`. Beleg: `build.ps1` erfolgreich, Symbolsuche 0 Treffer (außer
+  gewolltem `LaufKontext._prozesse`), Codeprüfung. Kein Laufzeittest der UT-Extraktion.
+- **AUD3-014:** `TempLoeschen(string)` mit 5 Versuchen (100/200/300/400 ms) und Warnung nach dem
+  letzten Fehlschlag. Reflection-Test: Handle 250 ms gesperrt → nach 312 ms gelöscht; dauerhaft
+  gesperrt → Rückkehr nach 1025,7 ms, Datei bleibt, Warnung im Protokollpuffer.
+- **AUD3-017:** `Helfer.ProgrammOrdner` ohne cwd-Fallback (leer = nicht bestimmbar);
+  `LetzterOrdnerMerken`, `Protokoll.Speichern`, `Protokoll.SpeichereFfmpegAusgabe` melden
+  Schreibfehler über `Protokoll.Schreibe(Warnung, …)` (DE/EN), keine Ausweichablage. Testhost im
+  schreibgeschützten Ordner (ACL `WD,AD,WA` verweigert): alle drei Warnungen im Puffer, Rückgaben
+  `null`, 0 Dateien im Test-/Arbeitsordner. Kein UIA-Test des Protokollfensters; der Fall
+  „BaseDirectory und Assembly.Location leer“ nur per Code geprüft.
+- **Prüfgrenzen:** GUI-Testautomatisierung auf ausdrückliche Nutzeranweisung abgebrochen – keine
+  automatisierten Fensteröffnungen/-schließungen, keine UIA-/Win32-Tests, keine wiederholten
+  Programmstarts. Daher in 3.73 keine praktische App-Regression (Remux, externe Spuren,
+  Überschreibschutz, UT-Export, Parallelität, Cache) und kein Release-Smoke; die neuen Pfade
+  (Quellenschutz-Übernahme/-Freigabe im Dialog, UT-Prozessabmeldung zur Laufzeit, englische
+  Sichtprüfung, Portable-Hinweis im Protokollfenster) sind nicht praktisch in der laufenden App
+  geprüft. AUDIT-003 fachlich abgeschlossen; AUD3-016 bleibt abgeschlossen.
+- **Duplikation:** jscpd 5.4.3: `src` 0 Klone (8346 Zeilen, 54633 Tokens); Gesamtrepo 5 Klone
+  (46 Zeilen, 0,45 %; 392 Tokens, 0,56 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.73.0.0, `1Ausgabe\mkv2mp4_v3.73.exe` 812.032 B, SHA-256
+  `9A1CFDC1A2730B1DFD7F1FD8BBE81CC8A63D5B80F92D9530DD018241640003A5`; 39 vor Auftrag vorhandene
+  EXEs SHA-256-identisch; `dist\mkv2mp4_v3.73.exe` identisch. Auditbericht (Nachtrag 19),
+  Checkliste und `HANDOVER.md` aktualisiert. Kein Tag/Release/Force-Push, keine GitHub Actions.
+  Details und Belege: `MKV-MP4-AUDIT-003.md` Nachtrag 19, Checkliste Nachtrag FIX-059.
 
 ### AUDIT-001 (2026-12-02)
 

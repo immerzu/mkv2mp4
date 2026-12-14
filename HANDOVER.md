@@ -1,75 +1,132 @@
-# mkv2mp4 — Übergabe / Handover (v3.50 / FIX-036, 2026-12-04)
+# mkv2mp4 – Übergabe / Handover (v3.73 / FIX-059, 2026-12-14)
+
+Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.73**; ältere Versionsabschnitte in
+`AGENT_STATUS.md` sind historisch.
 
 ## Deutsch
 
 ### Ziel
 
-MKV-Dateien verlustfrei in MP4 umpacken, damit Kodi beim Spulen nicht ruckelt.
-Remux mit `-c copy`: Bitrate, Auflösung, Bildrate bleiben unverändert.
+MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`), damit Kodi beim Spulen nicht ruckelt.
+Kein Neukodieren: Codecs, Bitrate, Auflösung und Bildrate bleiben unverändert. Zusätzlich lassen sich
+externe Audiodateien hinzufügen und ihre Tonspuren per Stream Copy übernehmen.
 
-### Stand
+### Stand (v3.73)
 
-- **v3.43 veröffentlicht** (v3.44–v3.50 vorbereitet, nicht veröffentlicht):
-  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.43>
-- Ablage: MP4 neben der MKV; der Zielordner ist fest (kein separater Zielordner).
-- Drag und Drop: Ordner/Datei irgendwo ins Fenster ziehen setzt die Quelle und liest ein.
-- Zähler in Titel und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
-- Repo: <https://github.com/immerzu/mkv2mp4>, Branch `main`.
-- EXE: `dist\mkv2mp4_v3.50.exe` und `1Ausgabe\mkv2mp4_v3.50.exe` (Release-Ablage); im Repo nicht.
-- Logo: oben rechts im Fenster (Vektor), dasselbe Symbol als EXE-Icon (`src\app.ico`,
-  Titelleiste/Taskleiste/Explorer).
-- Oberfläche zweisprachig: Deutsch bei deutscher Windows-Sprache, sonst Englisch; Vorgabe per
-  `-sprache de|en`.
-- Oberfläche: WPF, DPI-unabhängig (bei 175 % getestet, 1435×728 physisch, scharf).
-- Konvertierung: 1–3 parallel, Fortschritt je Datei aus `ffmpeg -progress`, Gesamtbalken und
-  Zähler laufen mit, Pause (stoppt Nachschub), Abbruch (beendet Prozesse, entfernt die eigene
-  temporäre Ausgabe; eine vorhandene MP4 bleibt erhalten), Start setzt danach ohne Neu-Einlesen fort.
-- Prüfung je Datei blockiert nicht: Paket-/Dauerabweichungen werden als Warnung protokolliert und
-  am Job sowie in der Abschlussmeldung angezeigt; der Remux entscheidet.
-- Untertitel: Text-Forced wird nach mov_text konvertiert und mit `forced`-Flag übernommen; andere
-  nicht MP4-fähige Spuren bleiben Hinweis („Fertig (ohne UT)", Anzahl in der Statuszeile).
-- Fehler: Grund sofort in der Statuszeile, dauerhaft als Tooltip an der Statuszelle; die angefangene
-  temporäre Ausgabe wird entfernt, eine vorhandene MP4 bleibt unverändert.
-- Videospuren: alle kompatiblen ausgewählten Spuren werden übernommen; nicht ausgewählte als
-  „Fertig (1. Video)" gemeldet.
+- **Repo:** `https://github.com/immerzu/mkv2mp4`, Branch `main`. Jede Version wird committet und
+  gepusht; ein Tag/Release (EXE-Upload) entsteht nur auf ausdrückliche Freigabe.
+- **EXE-Ablage:** `dist\mkv2mp4_v<version>.exe` und `1Ausgabe\mkv2mp4_v<version>.exe`; beide Ordner
+  sind nicht versioniert. Vorhandene nummerierte EXEs werden nie überschrieben.
+- **Oberfläche:** WPF, DPI-unabhängig (`PerMonitorV2`), zweisprachig. Deutsch bei deutscher
+  Windows-Anzeigesprache, sonst Englisch; übersteuerbar mit `-sprache de|en`. Alle Texte stehen als
+  DE/EN-Paare in `Texte` (auch Spurdialog und Dateiinformationen).
+- **Portable:** Das Verzeichnis der gestarteten EXE ist der einzige Speicherort für programmeigene
+  Dateien: `lastdir.txt` direkt dort, Protokolle und ffmpeg-Diagnosen in `log\` (höchstens 20 Dateien,
+  je 5 MB mit Fortsetzungsdatei). Keine Registry, kein `%APPDATA%`, kein `%TEMP%`, kein Ausweichen auf
+  das Arbeitsverzeichnis. Schreibfehler erscheinen als verständlicher Hinweis im Fensterprotokoll.
+- **Quelle/Ziel:** Jede MP4 liegt neben ihrer MKV (gleicher Name, Endung `.mp4`). Einen separaten
+  Zielordner gibt es nicht. Ordner werden rekursiv ohne Tiefenbegrenzung gelesen; Verknüpfungen
+  (Junction/Symlink) werden nicht verfolgt.
+- **Einlesen:** `-quelle` liest beim Start ein; `-dateien` ergänzt Dateien, `-autostart` startet
+  automatisch. Drag und Drop eines Ordners oder einer Datei setzt die Quelle und liest asynchron ein.
+  Die Analyse läuft im Hintergrund; erfolgreiche unveränderte Analysen werden wiederverwendet
+  (Cache), Änderungen an der Datei lösen eine neue Analyse aus.
+- **Konvertierung:** 1–3 parallele Prozesse (Scheduler-Guard hält die gewählte Parallelität strikt
+  ein; das Auswahlfeld ist während Lauf und Pause gesperrt). Fortschritt je Datei aus
+  `ffmpeg -progress`, Gesamtbalken und Zähler laufen mit. Pause stoppt den Nachschub, laufende
+  Dateien werden fertig. Abbruch beendet Prozesse, entfernt die eigene temporäre Ausgabe und lässt
+  eine vorhandene MP4 unverändert. „Start“ setzt offene Dateien ohne Neu-Einlesen fort.
+- **Spuren:** Alle kompatiblen Video- und Tonspuren sowie MP4-fähige Untertitel werden übernommen
+  (Stream Copy); Sprach-, Titel-, Standard- und Forced-Kennzeichnungen werden übertragen. Nicht
+  ausgewählte weitere Videospuren erscheinen als „Fertig (1. Video)“. Der Spurdialog zeigt Spuren,
+  Kompatibilität und Gründe und erlaubt Auswahl, Sprache, Titel, Standard, Zeitversatz und separaten
+  Untertitel-Export. Externe Audiodateien werden per Stream Copy und eigener Eingabe je ausgewählter
+  Spur übernommen (kein `-shortest`, keine Laufzeitkorrektur).
+- **Untertitel:** Nicht MP4-fähige Untertitel sind ein Hinweis, kein Abbruch. Sie können im
+  Spurdialog einzeln als SRT/ASS/SUP neben der MKV gespeichert werden. Forced-Textuntertitel werden
+  nach `mov_text` konvertiert und mit `forced=1` übernommen; bildbasierte Forced-Untertitel lösen die
+  bestehende Warnung/Entscheidung aus. Statuszelle, Tooltip, Protokoll und Abschluss unterscheiden
+  korrekt: in MP4 übernommen, separat gespeichert, tatsächlich nicht übernommen (abgewählt oder
+  fehlgeschlagen). „Fertig (ohne UT)“ erscheint nur, wenn wirklich keine Untertitel übernommen oder
+  exportiert wurden. **Bekannte FFmpeg-Einschränkung (AUD3-006):** Der MOV/MP4-Muxer setzt die erste
+  `mov_text`-Spur zusätzlich auf `default=1`, auch wenn die Quelle `default=0` hat und
+  `-disposition:s:0 0` bzw. `-default_mode` (`passthrough`, `infer`, `infer_no_subs`) gesetzt ist.
+  Die App übergibt die Quellkennzeichnung korrekt; eine Änderung wäre Container-Manipulation und
+  ist nicht Teil des Programms.
+- **Tonspuren:** Nicht übernommene Tonspuren werden dauerhaft gemeldet: inkompatibel („nicht
+  MP4-fähig und nicht übernommen“) getrennt von bewusst abgewählt („bewusst abgewählt und nicht
+  übernommen“), in Statuszelle, Tooltip, Protokoll und Abschluss. Vollständig übernommene Tonspuren
+  erzeugen keine Warnung.
+- **Fehler und Prüfung:** Fehler nennen ihren Grund sofort in der Statuszeile und dauerhaft als
+  Tooltip an der Statuszelle; die angefangene temporäre Ausgabe wird entfernt, eine vorhandene MP4
+  bleibt erhalten. Die abschließende Paket-/Dauerprüfung blockiert nicht: Abweichungen sind eine
+  Warnung im Protokoll, am Job und in der Abschlussmeldung (kein Fehler). Vorhandene MP4 werden ohne
+  ausdrückliche Freigabe nie überschrieben; mit Freigabe nur, wenn die Zieldatei seit der Abfrage
+  unverändert ist. Ersetzt wird atomar über eine temporäre Datei im Zielordner
+  (`File.Replace`, Fallback für Netzlaufwerke).
+- **Quellenschutz:** Keine Zieldatei darf eine Quelle desselben oder eines anderen Jobs sein.
+  Prüfung über Dateiidentität (Datenträger + Dateiindex, erkennt Hardlinks/Symlinks und andere
+  Schreibweisen) sowie normalisierten Pfad; Registrierungen nutzen stabile Tokens. Aktive Ziele und
+  Quellenreservierungen aus dem Spurdialog sind gegenseitig exklusiv: gemeinsames
+  `LaufKontext.SchutzLock` macht Prüfung und Registrierung atomar. Bestätigte externe Tonspuren
+  werden in den laufenden Laufkontext übernommen und beim Job über dessen Quellen geschützt; wird
+  eine bestätigte Spur später entfernt, bleibt sie nicht dauerhaft gesperrt.
 
 ### Architektur
 
-Alles in `src/WpfMain.cs`:
+Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
 
-- `Texte` — alle sichtbaren Texte als DE/EN-Paare; Sprache aus `CurrentUICulture`, übersteuerbar.
-- `Job` — eine Datei (Quelle, Ziel, Größe, Dauer, Prozent, Status, Untertitelzahl) mit
-  `INotifyPropertyChanged`; `StatusAuffrischen()` meldet StatusText/StatusBrush neu.
-- `MainWindow` — XAML als Zeichenkette mit `$PLATZHALTER$`, die `XamlBauen()` ersetzt, dann
-  `XamlReader.Parse`; Steuerung per Name.
-- Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; jeder Job läuft in `Task.Run`.
-- `StarteFfmpeg` liest `-progress pipe:1` (`out_time_us=…`) und meldet Prozent über den Dispatcher,
-  inklusive `StatistikAktualisieren()`.
-- Kopfzeile: Titel links, `Image` rechts mit eingebettetem PNG (`src/logo.png`, Ressource).
-- `src/app.ico` (16–256 px) wird per `/win32icon` eingebettet; `tools/make-icon.ps1` skaliert die
-  Vorlage aus `1Bilder/`.
+- `Texte` – alle sichtbaren Texte als DE/EN-Paare; Sprache aus `CurrentUICulture`, übersteuerbar.
+  Dynamische Texte (Spurname, Kompatibilitätsgründe, Sprach-, Dateiinfo- und Fehlermeldungen) liegen
+  ebenfalls hier.
+- `Spur` – eine Quelle-Spur (Typ, Codec, Sprache, Titel, Standard, Forced, Kompatibilität, Grund,
+  externe Datei, Versatz, Auswahl, Untertitel-Export).
+- `Job` – eine Datei mit `INotifyPropertyChanged`, Status, Hinweisen und Zählern (übernommene UT,
+  Exporte, verworfene Tonspuren, weitere Videos).
+- `Helfer` – `ffprobe`-Aufrufe, Sprach-/Größendarstellung, Prozessbaum-Beenden, Dateiidentität,
+  Portable-Pfade (`ProgrammOrdner`, `LetzterOrdnerMerken`).
+- `LaufKontext` – bündelt Prozesse, Tasks und Finalisierungen eines Laufs; hält Quellen,
+  Reservierungen und Ziele unter dem gemeinsamen `SchutzLock`; `BereitstellenGeschuetzt` prüft den
+  Quellenschutz atomar um das Bereitstellen.
+- `QuellschutzSitzung` – vermittelt Reservierungen zwischen langlebigem Dialogkontext und laufendem
+  Laufkontext (stabile Tokens, verzögerte Freigabe bis zum tatsächlichen Analyseende).
+- `MainWindow` – XAML als Zeichenkette mit `$PLATZHALTER$`, ersetzt in `XamlBauen()`, dann
+  `XamlReader.Parse`; Scheduler (`_warteschlange`, `_slots[3]`, `StarteNaechsten`), Analyse samt
+  Cache, `StarteFfmpeg`/`Arbeite`, Untertitel-Extraktion, Prüfung, Abschluss, Dateiinformationen.
+- `SpurDialog` – Spurauswahl und externe Audiodateien; analysiert im Hintergrund, reserviert
+  Quellen und übernimmt nur ausgewählte Spuren in den Job.
+- `Protokoll` – Ringpuffer fürs Fenster und Logdatei unter `log\` (Rotation 20 Dateien / 5 MB);
+  Schreibfehler werden gemeldet.
+- `build.ps1` – kompiliert mit `csc.exe` (.NET Framework 4.8), prüft Version und Kollisionen vor
+  jeder Änderung, schreibt atomar nach `dist\` und kopiert nach `1Ausgabe\` (`-Test` nur nach
+  `dist\test\`). `tools/make-icon.ps1` erzeugt `src\app.ico` aus der Logo-Vorlage.
 
 ### Entscheidungen (und warum)
 
 1. **WPF statt WinForms.** WinForms ließ sich unter 175 % nicht zuverlässig skalieren.
 2. **Remux statt Neukodierung.** Zweck des Programms; Kodierung kostet Qualität und Zeit.
-3. **Vorhandene MP4 nicht überschreiben.** Status „Vorhanden", kein Dialog, kein Datenverlust.
-4. **Pause = Nachschub stoppen.** Laufende Dateien laufen zu Ende.
-5. **Prüfung nach jeder Datei.** Schutz davor, eine kaputte Ausgabe als Erfolg zu melden.
-6. **Untertitel = Hinweis, kein Fehler.** PGS/SRT passen nicht in MP4; DTS & Co. bleiben Fehler.
-7. **dist/ nicht versioniert.** EXE je Release per `gh release upload` anhängen.
+3. **Vorhandene MP4 nicht ohne Freigabe überschreiben.** Status „Vorhanden“; Überschreiben nur
+   nach Rückfrage und nur für die unveränderte Zieldatei.
+4. **Pause = Nachschub stoppen.** Laufende Dateien laufen zu Ende; die Parallelität bleibt gesperrt
+   und der Scheduler überschreitet sie nie.
+5. **Prüfung nach jeder Datei, als Warnung.** Schutz vor kaputten Ausgaben, ohne eine
+   lauffähige Ausgabe wegen kleiner Abweichungen zu verwerfen.
+6. **Untertitel = Hinweis, kein Fehler.** Text-Forced wird nach `mov_text` konvertiert; alle anderen
+   nicht MP4-fähigen Spuren bleiben Hinweis und können separat exportiert werden. Die erste
+   `mov_text`-Spur erhält vom FFmpeg-Muxer zusätzlich `default=1` (dokumentierte Einschränkung).
+7. **`dist/` und `1Ausgabe/` nicht versioniert.** Die EXE liegt am Release; der Quellcode bleibt
+   allein im Repo.
 8. **Sprache aus dem System, nicht per Umschalter.** Kein zusätzliches Bedienelement; `-sprache`
    nur als Übersteuerung für Tests und Support.
 9. **Logo aus einer Vorlage.** PNG-Ressource für das Fenster, ICO in der EXE; beide stammen aus
-   `1Bilder/`. Ablage jeder Version zusätzlich in `1Ausgabe/`.
-10. **Wiederholte Logik in kleine Helfer gezogen (v3.07).** `Helfer.Werte` (ffprobe-Ausgabe),
-    `Probe` (ein ffprobe-Aufruf), `SetzeStatus` (Statuszeile), `Knoepfe` (Knopfzustand),
-    `MaxSlots`, `Zaehlen` (Statuszählung), `Helfer.Klemme/Prozent`. Kein Verhalten geändert,
-    Produktivcode wieder klonfrei (jscpd 0).
-11. **Alle Spuren übernehmen, Verlust nur mit Zustimmung (v3.12).** Dynamisches Mapping je
-    ausgewählter Spur (`-map 0:v:N` usw.), Dispositionen und Metadaten werden übertragen. Der
-    Dialog zeigt Details und Gründe; Audio/Untertitel gelten für die ganze Datei, nicht für ein
-    einzelnes Video. MKV-Untertitel (subrip/ass/pgs) sind für MP4 nicht streambar.
+   `1Bilder/`. Jede Version wird zusätzlich nach `1Ausgabe/` kopiert.
+10. **Quellenschutz atomar.** Prüfung und Registrierung von Quellen, Reservierungen und Zielen
+    laufen unter einem gemeinsamen Lock; Dateiidentität statt bloßem Pfadvergleich. Der Schutz
+    bleibt während laufender Prozesse und Analysen erhalten und endet danach.
+11. **Alle Spuren übernehmen, Verlust nur mit Zustimmung.** Dynamisches Mapping je ausgewählter
+    Spur, Dispositionen und Metadaten werden übertragen. Audio/Untertitel gelten für die ganze
+    Datei. Nicht übernommene oder abgewählte Spuren werden dauerhaft und getrennt gemeldet.
 
 ### Fallstricke (teuer gelernt)
 
@@ -79,94 +136,164 @@ Alles in `src/WpfMain.cs`:
   verdeckten Fenstern `PrintWindow` mit Flag 2 nutzen.
 - `ProcessStartInfo.ArgumentList` gibt es im .NET Framework nicht; Argumente als String quoten.
 - `UIAutomationClient` scheitert in **PowerShell 7**; mit `powershell.exe` (5.1) funktioniert es.
-- ffmpeg bei Abbruch killen und die angefangene Zieldatei löschen.
+- ffmpeg bei Abbruch killen und die angefangene Zieldatei löschen; die temporäre Datei gehört immer
+  zum Task (lokale Variable), nicht zum Job.
 - Testdateien nie in Nutzer-Videoordnern anlegen; `%TEMP%` verwenden.
 - ICO für `System.Drawing.Icon`/csc **klassisch als DIB** schreiben (32 bpp, bottom-up, AND-Maske);
-  PNG-Einträge lehnt die Icon-Klasse ab. byte[] aus einer PowerShell-Funktion mit `,$arr`
+  PNG-Einträge lehnt die Icon-Klasse ab. `byte[]` aus einer PowerShell-Funktion mit `,$arr`
   zurückgeben, sonst zerlegt PowerShell das Array in Einzelbytes.
 - `ItemContainerStyle` mit `BasedOn='{StaticResource {x:Type ListViewItem}}'` lässt sich über
-  `XamlReader.Parse` **nicht** auflösen („Ressource kann nicht gefunden werden") — Tooltip direkt
-  an den Zell-`TextBlock` binden.
+  `XamlReader.Parse` **nicht** auflösen; Tooltip direkt an die Zell-`TextBlock` binden.
+- PowerShell-Variablen sind case-insensitiv; in Testskripten nicht `$a`/`$A` mischen.
+- `-default_mode` beim MOV/MP4-Muxer ändert nichts daran, dass die erste `mov_text`-Spur
+  `default=1` erhält (mit FFmpeg 9.1 praktisch belegt).
 
-### Offene Punkte
+### Offene Punkte / Prüfgrenzen
 
-- Erster Lauf über die echten Serienordner (viele Dateien, Netzwerkpfad) und Spultest in Kodi.
-- Pause-Semantik ist dokumentiert, aber noch nicht mit sehr langen Dateien praktisch geprüft.
+- Erster Lauf über echte Serienordner (viele Dateien, Netzwerkpfad) und Spultest in Kodi.
+- Pause-Semantik ist dokumentiert, mit sehr langen Dateien aber nicht praktisch geprüft.
+- Bildbasierte Forced-Untertitel (PGS/VobSub) sind ohne passende Testmedien nur über Code und
+  temporäre Hooks geprüft.
+- AUDIT-003 ist mit v3.73 fachlich abgeschlossen; AUD3-006 bleibt als FFmpeg-Muxer-Einschränkung
+  dokumentiert. Details und Belege stehen in `MKV-MP4-AUDIT-003.md` (Nachträge), der Checkliste und
+  `AGENT_STATUS.md`.
+- Kein Tag/Release ohne ausdrückliche Freigabe; keine GitHub Actions/Cloud-Builds (Kostensperre).
 
 ### Nächster Schritt
 
-1. Testlauf mit einem echten Serienordner (kleine Auswahl, `Unterordner` aus).
-2. Ergebnis in Kodi spulen; erst danach den ganzen Bestand umwandeln.
-3. Bei Änderungen: Version in `version.txt` anheben, bauen, committen, Release + `gh release upload`.
+1. Bei Änderungen Version in `version.txt` anheben und `pwsh -NoProfile -File .\build.ps1` ausführen
+   (vorhandene EXEs nie überschreiben).
+2. Prüfung, Commit und regulärer Push nach `main`; CI-Auslöser vorher prüfen.
+3. Release nur auf Freigabe: `gh release create v<version> --title "v<version>" --notes-file RELEASE_NOTES.md --target main`
+   und `gh release upload v<version> dist\mkv2mp4_v<version>.exe`.
 
 ---
 
 ## English
 
+The authoritative running status is `AGENT_STATUS.md` (German); project rules are in `AGENTS.md`;
+usage and build instructions are in `README.md` (German/English/Russian). This document describes the
+architecture and decisions as of **v3.73**.
+
 ### Goal
 
-Remux MKV files into MP4 losslessly so Kodi can seek without stutter.
-Remux with `-c copy`: bitrate, resolution and frame rate stay unchanged.
+Remux MKV files into MP4 losslessly (`-c copy`) so Kodi can seek without stutter. No re-encoding:
+codecs, bitrate, resolution and frame rate stay unchanged. External audio files can be added and
+their tracks are copied as streams.
 
-### State
+### State (v3.73)
 
-- **v3.07 released** (v3.08/v3.09 prepared, not released):
-  <https://github.com/immerzu/mkv2mp4/releases/tag/v3.07>
-- Output: MP4 next to its MKV; target folder optional (then flat); no `MP4` subfolder.
-- Drag and drop: dropping a folder/file anywhere on the window sets the source and scans it.
-- Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
-- Repo: <https://github.com/immerzu/mkv2mp4>, branch `main`.
-- EXE: `dist\mkv2mp4_v3.07.exe` and `1Ausgabe\mkv2mp4_v3.07.exe` (release drop folder); not in the
-  repo.
-- Logo: top right in the window (vector), same symbol as the EXE icon (`src\app.ico`,
-  title bar/task bar/Explorer).
-- UI in German and English: German for a German Windows display language, otherwise English;
-  override with `-sprache de|en`.
-- UI: WPF, DPI-independent (tested at 175 %, 1435×728 physical pixels, sharp).
-- Conversion: 1–3 in parallel, per-file progress from `ffmpeg -progress`, overall bar and counters
-  update live, pause (stops feeding), cancel (kills processes, deletes partial outputs), start
-  resumes afterwards without a rescan.
-- Verification per file: identical video packet count, duration within ±0.5 s; otherwise error.
-- Subtitles: not copied, but reported ("Done (no subs)", count in the status bar).
-- Errors: reason immediately in the status bar, permanently as a tooltip on the status cell; the
-  target file is deleted.
-- Extra video tracks: only the first one is kept, the rest is reported as "Done (1st video)".
+- **Repo:** `https://github.com/immerzu/mkv2mp4`, branch `main`. Every version is committed and
+  pushed; a tag/release (EXE upload) is created only on explicit approval.
+- **EXE locations:** `dist\mkv2mp4_v<version>.exe` and `1Ausgabe\mkv2mp4_v<version>.exe`; neither
+  folder is versioned. Existing numbered EXEs are never overwritten.
+- **UI:** WPF, DPI-independent (`PerMonitorV2`), bilingual. German for a German Windows display
+  language, otherwise English; override with `-sprache de|en`. All visible strings are DE/EN pairs
+  in `Texte`, including the track dialog and file information.
+- **Portable:** The directory of the running EXE is the only place for program-owned files:
+  `lastdir.txt` directly there, logs and ffmpeg diagnostics in `log\` (at most 20 files, 5 MB each
+  with continuation files). No registry, no `%APPDATA%`, no `%TEMP%`, no falling back to the
+  working directory. Write errors are reported as a clear message in the window's log.
+- **Source/target:** Every MP4 is placed next to its MKV (same name, `.mp4`). There is no separate
+  target folder. Folders are scanned recursively without a depth limit; junctions/symlinks are not
+  followed.
+- **Loading:** `-quelle` loads at start; `-dateien` adds files, `-autostart` starts automatically.
+  Drag and drop of a folder or file sets the source and loads asynchronously. Analysis runs in the
+  background; successful unchanged analyses are cached and reused, file changes trigger a new
+  analysis.
+- **Conversion:** 1–3 parallel jobs (the scheduler enforces the selected limit strictly; the
+  selector is locked while running or paused). Per-file progress comes from `ffmpeg -progress`;
+  overall bar and counters follow. Pause stops feeding, running files finish. Cancel terminates
+  processes, removes the own temporary output and keeps an existing MP4 untouched. Start resumes
+  pending files without rescanning.
+- **Tracks:** All compatible video and audio tracks and MP4-capable subtitles are copied as streams;
+  language, title, default and forced flags are carried over. Further video tracks that were not
+  selected are reported as "Done (1st video)". The track dialog shows tracks, compatibility and
+  reasons and allows selection, language, title, default, time offset and separate subtitle export.
+  External audio files are copied as streams with one input per selected track (no `-shortest`, no
+  runtime correction).
+- **Subtitles:** Subtitles that do not fit MP4 are a hint, not a failure. They can be saved
+  separately as SRT/ASS/SUP next to the MKV. Forced text subtitles are converted to `mov_text` and
+  included with `forced=1`; image-based forced subtitles trigger the existing warning/decision.
+  Status cell, tooltip, log and summary correctly distinguish: included in MP4, saved separately,
+  actually not included (deselected or failed). "Done (no subs)" appears only when no subtitle was
+  included or exported at all. **Known FFmpeg limitation (AUD3-006):** the MOV/MP4 muxer also sets
+  the first `mov_text` track to `default=1`, even if the source has `default=0` and
+  `-disposition:s:0 0` or `-default_mode` (`passthrough`, `infer`, `infer_no_subs`) is used. The app
+  passes the source flag correctly; changing it would require container manipulation, which is not
+  part of the program.
+- **Audio tracks:** Dropped audio tracks are reported permanently: incompatible ("not MP4-compatible
+  and not copied") separately from deliberately deselected ("deliberately deselected and not
+  copied"), in the status cell, tooltip, log and summary. Fully included audio produces no warning.
+- **Errors and verification:** Errors show their reason immediately in the status bar and
+  permanently as a tooltip on the status cell; the partial temporary output is deleted, an existing
+  MP4 is kept. The final packet/duration check does not block: deviations are a warning in the log,
+  on the job and in the final summary (not an error). Existing MP4 files are never overwritten
+  without explicit approval; with approval only if the target is unchanged since the prompt. The
+  target is replaced atomically via a temporary file in the target folder (`File.Replace`, fallback
+  for network shares).
+- **Source protection:** No target may be a source of the same or another job. Identity is checked
+  via Windows file identity (volume + file index, covering hard links, symlinks and other spellings)
+  and normalised path; registrations use stable tokens. Active targets and source reservations from
+  the track dialog are mutually exclusive: the shared `LaufKontext.SchutzLock` makes check and
+  registration atomic. Confirmed external audio tracks are handed over to the running context and
+  protected through the job's sources; once a confirmed track is removed later, it is not locked
+  permanently.
 
 ### Architecture
 
-All in `src/WpfMain.cs`:
+Everything is in `src/WpfMain.cs` (one file, about 8,300 lines):
 
-- `Texte` — every visible string as a DE/EN pair; language from `CurrentUICulture`, overridable.
-- `Job` — one file (source, target, size, duration, percent, status, subtitle count) with
-  `INotifyPropertyChanged`; `StatusAuffrischen()` re-raises StatusText/StatusBrush.
-- `MainWindow` — XAML as a string with `$PLACEHOLDERS$` replaced by `XamlBauen()`, then
-  `XamlReader.Parse`; controls accessed by name.
-- Scheduler: `_warteschlange`, `_slots[3]`, `StarteNaechsten()`; each job runs in `Task.Run`.
-- `StarteFfmpeg` reads `-progress pipe:1` (`out_time_us=…`) and reports percent through the
-  dispatcher, including `StatistikAktualisieren()`.
-- Header row: title on the left, `Image` on the right with the embedded PNG (`src/logo.png`, resource).
-- `src/app.ico` (16–256 px) is embedded via `/win32icon`; `tools/make-icon.ps1` scales the template in `1Bilder/`.
+- `Texte` – every visible string as a DE/EN pair; language from `CurrentUICulture`, overridable.
+  Dynamic texts (track names, compatibility reasons, language, file info and error messages) live
+  here too.
+- `Spur` – one source track (type, codec, language, title, default, forced, compatibility, reason,
+  external file, offset, selection, subtitle export).
+- `Job` – one file with `INotifyPropertyChanged`, status, hints and counters (included subtitles,
+  exports, dropped audio tracks, extra videos).
+- `Helfer` – `ffprobe` calls, language/size formatting, process tree termination, file identity,
+  portable paths (`ProgrammOrdner`, `LetzterOrdnerMerken`).
+- `LaufKontext` – bundles processes, tasks and finalisations of a run; keeps sources, reservations
+  and targets under the shared `SchutzLock`; `BereitstellenGeschuetzt` checks source protection
+  atomically around publishing.
+- `QuellschutzSitzung` – mediates reservations between the long-lived dialog context and the
+  running context (stable tokens, delayed release until the analysis has really finished).
+- `MainWindow` – XAML as a string with `$PLACEHOLDERS$` replaced by `XamlBauen()`, then parsed with
+  `XamlReader.Parse`; scheduler (`_warteschlange`, `_slots[3]`, `StarteNaechsten`), analysis and
+  cache, `StarteFfmpeg`/`Arbeite`, subtitle extraction, verification, summary, file information.
+- `SpurDialog` – track selection and external audio files; analyses in the background, reserves
+  sources and hands only selected tracks over to the job.
+- `Protokoll` – ring buffer for the window and log file under `log\` (rotation 20 files / 5 MB);
+  write errors are reported.
+- `build.ps1` – compiles with `csc.exe` (.NET Framework 4.8), checks version and collisions before
+  any change, writes atomically to `dist\` and copies to `1Ausgabe\` (`-Test` only to `dist\test\`).
+  `tools/make-icon.ps1` creates `src\app.ico` from the logo template.
 
 ### Decisions (and why)
 
 1. **WPF instead of WinForms.** WinForms did not scale reliably at 175 %.
 2. **Remux instead of re-encoding.** That is the purpose; encoding costs quality and time.
-3. **Never overwrite existing MP4 files.** Status "Present", no dialog, no data loss.
-4. **Pause = stop feeding.** Running files finish first.
-5. **Verify after every file.** Protects against reporting a broken output as success.
-6. **Subtitles = hint, not an error.** PGS/SRT do not fit MP4; DTS etc. remain errors.
-7. **dist/ is not versioned.** Attach the EXE per release with `gh release upload`.
+3. **Never overwrite existing MP4 files without approval.** Status "Present"; overwrite only after
+   confirmation and only for the unchanged target.
+4. **Pause = stop feeding.** Running files finish; the parallelism selector stays locked and the
+   scheduler never exceeds the selected limit.
+5. **Verification after every file, as a warning.** Protects against broken output without throwing
+   away a playable result because of small deviations.
+6. **Subtitles = hint, not an error.** Forced text is converted to `mov_text`; all other
+   incompatible tracks remain hints and can be exported separately. The FFmpeg muxer additionally
+   sets the first `mov_text` track to `default=1` (documented limitation).
+7. **`dist/` and `1Ausgabe/` are not versioned.** The EXE is kept at the release; only source code
+   lives in the repo.
 8. **Language from the system, not a switch.** No extra control; `-sprache` is a test/support
    override only.
 9. **Logo from one template.** PNG resource for the window, ICO inside the EXE; both come from
    `1Bilder/`. Every version is also copied to `1Ausgabe/`.
-10. **Repeated logic moved into small helpers (v3.07).** `Helfer.Werte` (ffprobe output), `Probe`
-    (single ffprobe call), `SetzeStatus` (status bar), `Knoepfe` (button state), `MaxSlots`,
-    `Zaehlen` (status counting), `Helfer.Klemme/Prozent`. No behaviour changed.
-11. **Keep all tracks, lose only with consent (v3.12).** Dynamic mapping per selected track
-    (`-map 0:v:N` etc.), dispositions and metadata are carried over. The dialog shows details and
-    reasons; audio/subtitles apply to the whole file, not to one video. MKV subtitles
-    (subrip/ass/pgs) are not streamable into MP4.
+10. **Source protection is atomic.** Checking and registering sources, reservations and targets
+    share one lock; file identity is used instead of plain path comparison. Protection lasts while
+    processes and analyses run and ends afterwards.
+11. **Keep all tracks, lose only with consent.** Dynamic mapping per selected track, dispositions
+    and metadata are carried over. Audio/subtitles apply to the whole file. Tracks not copied or
+    deselected are reported permanently and separately.
 
 ### Pitfalls (learned the hard way)
 
@@ -176,20 +303,32 @@ All in `src/WpfMain.cs`:
   windows use `PrintWindow` with flag 2.
 - `ProcessStartInfo.ArgumentList` does not exist in the .NET Framework; quote a single string.
 - `UIAutomationClient` fails in **PowerShell 7**; use `powershell.exe` (5.1).
-- Kill ffmpeg on cancel and delete the partial target file.
+- Kill ffmpeg on cancel and delete the partial target; the temporary file belongs to the task (local
+  variable), not to the job.
 - Never create test files in user video folders; use `%TEMP%`.
 - ICO for `System.Drawing.Icon`/csc must be DIB (32 bpp, bottom-up, AND mask); the icon class
-  rejects PNG entries. Return byte[] from a PowerShell function with `,$arr`.
+  rejects PNG entries. Return `byte[]` from a PowerShell function with `,$arr`.
 - `ItemContainerStyle` with `BasedOn='{StaticResource {x:Type ListViewItem}}'` cannot be resolved
-  through `XamlReader.Parse`; bind the tooltip to the cell TextBlock instead.
+  through `XamlReader.Parse`; bind the tooltip directly to the cell `TextBlock`.
+- PowerShell variables are case-insensitive; do not mix `$a`/`$A` in test scripts.
+- The MOV/MP4 muxer's `-default_mode` does not prevent the first `mov_text` track from getting
+  `default=1` (verified with FFmpeg 9.1).
 
-### Open points
+### Open points / limits of verification
 
-- First run over the real show folders (many files, network path) and a seek test in Kodi.
-- Pause semantics are documented but not yet exercised with very long files.
+- First run over real show folders (many files, network path) and a seek test in Kodi.
+- Pause semantics are documented but have not been exercised with very long files.
+- Image-based forced subtitles (PGS/VobSub) have only been verified via code and temporary hooks,
+  without suitable test media.
+- AUDIT-003 is functionally closed with v3.73; AUD3-006 remains documented as an FFmpeg muxer
+  limitation. Details and evidence are in `MKV-MP4-AUDIT-003.md` (addenda), the checklist and
+  `AGENT_STATUS.md`.
+- No tag/release without explicit approval; no GitHub Actions/cloud builds (cost freeze).
 
 ### Next step
 
-1. Test run on a real show folder (small selection, `Subfolders` off).
-2. Seek through the result in Kodi; only then convert the whole library.
-3. On changes: bump `version.txt`, build, commit, create release + `gh release upload`.
+1. On changes bump the version in `version.txt` and run `pwsh -NoProfile -File .\build.ps1`
+   (existing EXEs are never overwritten).
+2. Verify, commit and push regularly to `main`; check CI triggers first.
+3. Release only on approval: `gh release create v<version> --title "v<version>" --notes-file RELEASE_NOTES.md --target main`
+   and `gh release upload v<version> dist\mkv2mp4_v<version>.exe`.

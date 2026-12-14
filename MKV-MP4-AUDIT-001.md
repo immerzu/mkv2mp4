@@ -10,7 +10,7 @@ Prüfer: Agent · Prüfart: Quellcode-, Dokumentations- und praktische Prüfung 
 | Untersucht | `src/WpfMain.cs` (4.107 Zeilen, 278 Methoden), `src/VersionInfo.cs` (generiert), `src/app.manifest` (24), `build.ps1` (57), `tools/make-icon.ps1` (96) |
 | Ausgeschlossen | `legacy/*` (1.426 Zeilen, WinForms/PowerShell) — nicht Teil von `build.ps1` |
 | Dokumentation | `AGENTS.md`, `README.md`, `AGENT_STATUS.md`, `HANDOVER.md`, `RELEASE_NOTES.md` |
-| Praktisch | UI-Automation auf separatem Windows-Desktop, isolierte Testdaten in `%TEMP%`, Netzwerkdateien auf `Z:\VU_avi` (nur lesend) |
+| Praktisch | UI-Automation auf separatem Windows-Desktop, isolierte Testdaten in `%TEMP%`, Netzwerkdateien auf `<Netzwerkfreigabe>` (nur lesend) |
 | Nicht verändert | Quellcode, Version, EXE, Nutzerdateien; keine Commits außer der Auditdokumentation |
 
 ## 2. Ergebnisse im Überblick

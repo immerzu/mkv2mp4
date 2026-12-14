@@ -131,3 +131,44 @@ Die Tabelle oben dokumentiert den Audit-Snapshot v3.64. Für die inzwischen beho
 - **Stand:** Version 3.72.0.0, `1Ausgabe\mkv2mp4_v3.72.exe` 807.424 B, SHA-256
   `C48A1FBCEF1CB8FE40C63BEF89DEE30FEC28477AFB6EDF78D1B23D51D4F8F9BE`; Details im Bericht,
   Nachtrag 18.
+
+## Nachtrag FIX-059 (v3.73) – Abschluss AUDIT-003
+
+- **Quellenschutz-Restmangel:** `ReservierungUebernehmen` legt bestätigte Reservierungen nur noch
+  atomar im laufenden Laufkontext ab statt dauerhaft in `_dialogQuellen._quellen`;
+  `SpurDialog.Fortfahren` übernimmt nur ausgewählte externe Spuren und gibt die übrigen frei.
+  Gemeinsames `SchutzLock`, Tokens und Dateiidentität aus FIX-057/058 erhalten. Beleg:
+  Codeprüfung; praktischer Dialogtest abgebrochen (Nutzeranweisung).
+- **AUD3-006:** FFmpeg 9.1-Muxer setzt die erste `mov_text`-Spur stets `default=1` (16
+  Direktversuche: zwei Quellen, `-disposition:s:0 forced|0`, `-default_mode` ohne/passthrough/
+  infer/infer_no_subs). Keine einfache zuverlässige Lösung; keine Container-Manipulation;
+  Einschränkung in Auditbericht, HANDOVER, AGENT_STATUS und Code dokumentiert.
+- **AUD3-007:** Dynamische Texte (Sprach-/Typnamen, Kompatibilitätsgründe, Kanäle,
+  Dateiinfo-Labels, UT-/Bereitstellungs-/Audioanalyse-/Dateiinfo-Meldungen, Speicherdialog-Filter)
+  als DE/EN-Paare in `Texte`; Reflection-Nachweis an Dev- und Release-3.73-EXE (EN vollständig
+  englisch, DE wie zuvor). Keine UIA-Sichtprüfung (abgebrochen); Logtexte bleiben deutsch.
+- **AUD3-008:** `AGENT_STATUS.md` und weitere aktuelle Doku-Belege anonymisiert (`<NAS-Quelle>`,
+  `<lokaler Ordner>`, `<Netzwerkfreigabe>`, `<Projektordner>`); keine Git-Historie umgeschrieben.
+  Nachweis: Mustersuche über die geänderten Dokumente.
+- **AUD3-009:** `HANDOVER.md` auf v3.73 neu gefasst (DE/EN gleichwertig, Widersprüche beseitigt).
+- **AUD3-013:** Tote Symbole entfernt (`MainWindow._prozesse`/`_prozessLock`, `_fertigBytes`,
+  `-ziel`/Konstruktorparameter, `Protokoll.Fehler`, `AusZeile`, `KeineDateiGewaehlt`,
+  `Spur.Handler`, `Job.Temp`, `TempLoeschen(Job)`, Platzhalter `$BEREIT$`/`$INFOMKV$`/
+  `$INFOHINT$`/`$EXP$`/`$EXPHINT$`); UT-finally nutzt `kontext.ProzessEntfernen(p)`. Beleg:
+  Build, Symbolsuche, Codeprüfung; kein Laufzeittest der UT-Extraktion.
+- **AUD3-014:** `TempLoeschen` mit 5 Versuchen (100/200/300/400 ms); Reflection-Test: Freigabe
+  nach 250 ms → gelöscht nach 312 ms; Dauer-Sperre → 1025,7 ms, Datei bleibt, Warnung
+  protokolliert.
+- **AUD3-017:** `ProgrammOrdner` ohne cwd-Fallback; `LetzterOrdnerMerken`, `Protokoll.Speichern`
+  und `Protokoll.SpeichereFfmpegAusgabe` melden Schreibfehler im Fensterprotokoll. Testhost im
+  schreibgeschützten Ordner: drei Warnungen, Rückgaben `null`, 0 Ausweichdateien.
+- **Prüfgrenzen:** GUI-Testautomatisierung auf Nutzeranweisung abgebrochen; keine Fenster-/UIA-/
+  Win32-Tests, keine wiederholten Programmstarts, kein Release-Smoke und keine App-Regression in
+  3.73. Nicht praktisch geprüft: Quellenschutz-Übernahme/Entfernen im Dialog,
+  UT-Prozessabmeldung zur Laufzeit, Sichtprüfung der englischen Oberfläche, Protokollfenster-
+  Hinweis. AUDIT-003 fachlich abgeschlossen; AUD3-016 bleibt abgeschlossen.
+- **A07.2:** jscpd 5.4.3: `src` 0 Klone (8346 Zeilen, 54633 Tokens); Gesamtrepo 5 Klone
+  (46 Zeilen, 0,45 %), nur `legacy/`.
+- **Stand:** Version 3.73.0.0, `1Ausgabe\mkv2mp4_v3.73.exe` 812.032 B, SHA-256
+  `9A1CFDC1A2730B1DFD7F1FD8BBE81CC8A63D5B80F92D9530DD018241640003A5`; 39 vorherige EXEs
+  SHA-256-identisch; Details im Bericht, Nachtrag 19.

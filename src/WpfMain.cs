@@ -59,9 +59,6 @@ namespace Mkv2Mp4
                 Melde("Titel");
             }
         }
-        // In der Quelle gespeicherte MP4-Spurbezeichnung (handler_name); dient als
-        // Ausgangswert fuer bearbeitbare externe Spuren.
-        public string Handler { get; set; }
         public bool Standard
         {
             get { return _standard; }
@@ -142,7 +139,7 @@ namespace Mkv2Mp4
 
         public string KompatibilitaetText
         {
-            get { return Kompatibel ? "Kompatibel" : "Inkompatibel: " + Grund; }
+            get { return Kompatibel ? Texte.KompatibelText : Texte.InkompatibelText(Grund); }
         }
 
         public Brush ZeilenFarbe
@@ -165,7 +162,6 @@ namespace Mkv2Mp4
             k.Details = Details;
             k.SpracheCode = SpracheCode;
             k.Titel = Titel;
-            k.Handler = Handler;
             k.Standard = Standard;
             k.Forced = Forced;
             k.ForcedVerdacht = ForcedVerdacht;
@@ -392,8 +388,10 @@ namespace Mkv2Mp4
         }
         public static string ZielIstQuelleLauf(string ziel)
         {
-            return W("Zieldatei ist eine Quelldatei dieses Laufs und wird nicht überschrieben: " + ziel,
-                     "Target is a source file of this run and will not be overwritten: " + ziel);
+            return W("Zieldatei ist eine Quelldatei dieses Laufs und wird nicht überschrieben: " + ziel
+                     + " Die erzeugte Ausgabe wird verworfen.",
+                     "Target is a source file of this run and will not be overwritten: " + ziel
+                     + " The generated output is discarded.");
         }
         public static string AudioIstZiel(string datei)
         {
@@ -481,6 +479,23 @@ namespace Mkv2Mp4
         }
         public static string TempoErmitteln { get { return ""; } }
         public static string ProtokollHinweis { get { return W("Wird beim Abschluss eines Laufs im Ordner log neben der EXE gespeichert.", "Saved in the log folder next to the EXE when a run finishes."); } }
+        // Portable Schreibfehler: verstaendlicher Hinweis im Fensterprotokoll, keine Ausweichablage.
+        public static string ProgrammordnerUnbekannt { get { return W("Programmordner nicht bestimmbar", "program folder cannot be determined"); } }
+        public static string LetzterOrdnerNichtSpeicherbar(string grund)
+        {
+            return W("Zuletzt verwendeter Ordner nicht speicherbar: " + grund,
+                     "Could not save last used folder: " + grund);
+        }
+        public static string ProtokollNichtSpeicherbar(string ordner, string grund)
+        {
+            return W("Protokoll nicht speicherbar (" + ordner + "): " + grund + " - Eintraege bleiben nur im Fenster.",
+                     "Log cannot be saved (" + ordner + "): " + grund + " - entries remain in the window only.");
+        }
+        public static string DiagnoseNichtSpeicherbar(string ordner, string grund)
+        {
+            return W("ffmpeg-Diagnose nicht speicherbar (" + ordner + "): " + grund,
+                     "ffmpeg diagnostics cannot be saved (" + ordner + "): " + grund);
+        }
     public static string ProtokollOeffnenTip { get { return W("Protokoll öffnen", "Open log"); } }
         public static string SpalteAuswahl { get { return W("Auswahl", "Include"); } }
         public static string SpalteSpur { get { return W("Spur", "Track"); } }
@@ -522,10 +537,6 @@ namespace Mkv2Mp4
                       : n + " file(s) waiting for track selection.";
         }
 
-        public static string KeineDateiGewaehlt
-        {
-            get { return W("Bitte zuerst eine Datei in der Liste auswählen.", "Select a file in the list first."); }
-        }
         public static string Abgewaehlt { get { return W("abgewählt", "deselected"); } }
         public static string Ja { get { return W("Ja", "Yes"); } }
         public static string Nein { get { return W("Nein", "No"); } }
@@ -639,6 +650,75 @@ namespace Mkv2Mp4
         // Fehlertexte der Prüfung
         public static string VideoPasstNicht(string codec) { return W("Videocodec '" + codec + "' passt nicht in MP4", "video codec '" + codec + "' does not fit MP4"); }
         public static string TonPasstNicht(string codec) { return W("Tonspur-Codec '" + codec + "' passt nicht in MP4", "audio codec '" + codec + "' does not fit MP4"); }
+        // Dynamische Texte des Spurdialogs und der Dateiinformationen (DE/EN, AUD3-007).
+        public static string KompatibelText { get { return W("Kompatibel", "Compatible"); } }
+        public static string InkompatibelText(string grund) { return W("Inkompatibel: ", "Incompatible: ") + grund; }
+        public static string Kanaele(string ch) { return W(ch + " Kanäle", ch + " channels"); }
+        public static string GrundCover { get { return W("Titelbild (Cover) kann MP4 nicht als Cover aufnehmen", "cover picture cannot be stored as cover art in MP4"); } }
+        public static string GrundTonCodec(string codec) { return W("Tonspur-Codec '" + codec + "' lässt sich nicht per Stream Copy in MP4 schreiben", "audio codec '" + codec + "' cannot be written to MP4 via stream copy"); }
+        public static string GrundForcedKonvertiert(string codec) { return W("Erzwungener Textuntertitel ('" + codec + "') wird nach mov_text konvertiert", "forced text subtitle ('" + codec + "') is converted to mov_text"); }
+        public static string GrundUtCodec(string codec) { return W("Untertitel-Codec '" + codec + "' passt nicht in MP4 (nur mov_text/tx3g)", "subtitle codec '" + codec + "' does not fit MP4 (mov_text/tx3g only)"); }
+        public static string GrundAnhang { get { return W("Anhang (z. B. Schriftart) kann MP4 nicht aufnehmen", "attachment (e.g. font) cannot be stored in MP4"); } }
+        public static string GrundDatenstrom(string codec) { return W("Datenstrom ('" + codec + "') wird nicht übernommen", "data stream ('" + codec + "') is not copied"); }
+        public static string GrundBildForcedUnsicher { get { return W("; einzelne Forced-Einblendungen nicht abschliessend pruefbar", "; individual forced events cannot be fully verified"); } }
+        public static string SpurTypName(string typ)
+        {
+            switch (typ)
+            {
+                case "video": return W("Video", "Video");
+                case "audio": return W("Audio", "Audio");
+                case "subtitle": return W("Untertitel", "Subtitle");
+                case "attachment": return W("Anhang", "Attachment");
+                default: return W("Daten", "Data");
+            }
+        }
+        public static string SpurName(string typ, int nummer) { return SpurTypName(typ) + " " + nummer; }
+        public static string InfoDatei { get { return W("Datei:", "File:"); } }
+        public static string InfoPfad { get { return W("Pfad:", "Path:"); } }
+        public static string InfoGroesse { get { return W("Größe:", "Size:"); } }
+        public static string InfoLaufzeit { get { return W("Laufzeit:", "Duration:"); } }
+        public static string InfoErstellt { get { return W("Erstellt:", "Created:"); } }
+        public static string InfoGeaendert { get { return W("Geändert:", "Modified:"); } }
+        public static string InfoStandard { get { return W("  [Standard]", "  [Default]"); } }
+        public static string InfoVersatz(int ms) { return W("  [Versatz " + ms + " ms]", "  [Offset " + ms + " ms]"); }
+        public static string InfoNichtMp4(string grund)
+        {
+            string zusatz = string.IsNullOrEmpty(grund) ? "" : ": " + grund;
+            return W("  (nicht MP4-fähig" + zusatz + ")", "  (not MP4-compatible" + zusatz + ")");
+        }
+        public static string InfoAbgewaehlt { get { return W("  (abgewählt)", "  (deselected)"); } }
+        public static string AudioanalyseMeldung(string text) { return W("Audioanalyse: ", "Audio analysis: ") + text; }
+        public static string DateiInfoMeldung(string text) { return W("Dateiinformationen: ", "File information: ") + text; }
+        public static string ProtokollFilter { get { return W("Protokoll (*.log)|*.log|Textdatei (*.txt)|*.txt", "Log (*.log)|*.log|Text file (*.txt)|*.txt"); } }
+        public static string UtZielNichtAnlegbar(string kandidat) { return W("Ziel nicht anlegbar: " + kandidat, "cannot create target: " + kandidat); }
+        public static string UtKeinFreierName { get { return W("kein freier Dateiname gefunden", "no free file name found"); } }
+        public static string UtKeineFortschrittsmeldung(int sekunden)
+        {
+            return W("Keine Fortschrittsmeldung seit " + sekunden + " s - Prozess beendet.",
+                     "No progress message for " + sekunden + " s - process terminated.");
+        }
+        public static string ZielNichtErstellbar(string ziel, string grund)
+        {
+            return W("Ziel nicht erstellbar (" + ziel + "): " + grund,
+                     "Target cannot be created (" + ziel + "): " + grund);
+        }
+        public static string ZielZwischenzeitlichGeaendert(string ziel)
+        {
+            return W("Zieldatei wurde zwischenzeitlich erstellt oder geaendert - nicht ersetzt (" + ziel
+                     + "); die erzeugte Ausgabe wird verworfen, die Zieldatei bleibt unveraendert.",
+                     "Target file was created or changed in the meantime - not replaced (" + ziel
+                     + "); the generated output is discarded, the target file remains unchanged.");
+        }
+        public static string SicherungOrt(string sicherung, bool vorhanden)
+        {
+            return vorhanden ? W("Sicherung erhalten: " + sicherung, "Backup kept: " + sicherung)
+                             : W("Sicherung nicht mehr vorhanden.", "Backup no longer available.");
+        }
+        public static string ErsetzenFehlgeschlagen(string ersatz, string fallback, string ort)
+        {
+            return W("Vorhandene MP4 konnte nicht sicher ersetzt werden: " + ersatz + " / " + fallback + " - " + ort,
+                     "Existing MP4 could not be safely replaced: " + ersatz + " / " + fallback + " - " + ort);
+        }
         public static string KeinVideo { get { return W("keine Videospur", "no video track"); } }
         public static string ProbeFehlt { get { return W("ffprobe konnte die Datei nicht lesen", "ffprobe could not read the file"); } }
         public static string FfmpegCode(int code) { return W("ffmpeg endete mit Code ", "ffmpeg exited with code ") + code; }
@@ -770,8 +850,6 @@ namespace Mkv2Mp4
         public string ZielName { get; set; }
         public string Quelle { get; set; }
         public string Ziel { get; set; }
-        // Temporaere Ausgabedatei im Zielordner (wird erst nach erfolgreicher Pruefung zum Ziel).
-        public string Temp { get; set; }
         // Ueberschreibfreigabe fuer genau diese Datei (beim Start bestaetigt) und die beim Start
         // vorgefundene Zieldatei, damit eine zwischenzeitlich neue MP4 nicht ersetzt wird.
         public bool Ueberschreiben { get; set; }
@@ -1002,7 +1080,7 @@ namespace Mkv2Mp4
         }
 
         // Verbindlicher Programmordner: das Verzeichnis der gestarteten EXE (portabel).
-        // Keine Abhaengigkeit vom aktuellen Arbeitsverzeichnis.
+        // Keine Abhaengigkeit vom aktuellen Arbeitsverzeichnis; leer = nicht bestimmbar.
         public static string ProgrammOrdner()
         {
             string basis = null;
@@ -1011,14 +1089,15 @@ namespace Mkv2Mp4
             {
                 try { basis = Path.GetDirectoryName(typeof(Helfer).Assembly.Location); } catch { }
             }
-            if (string.IsNullOrEmpty(basis)) basis = Directory.GetCurrentDirectory();
-            return basis.TrimEnd('\\');
+            return string.IsNullOrEmpty(basis) ? "" : basis.TrimEnd('\\');
         }
 
         // Zuletzt verwendeter Ordner - liegt neben der EXE (portabel).
         private static string LetzterOrdnerDatei()
         {
-            return Path.Combine(ProgrammOrdner(), "lastdir.txt");
+            string basis = ProgrammOrdner();
+            if (string.IsNullOrEmpty(basis)) return null;
+            return Path.Combine(basis, "lastdir.txt");
         }
 
         public static string LetzterOrdner()
@@ -1026,19 +1105,30 @@ namespace Mkv2Mp4
             try
             {
                 string p = LetzterOrdnerDatei();
+                if (string.IsNullOrEmpty(p)) return null;
                 return File.Exists(p) ? File.ReadAllText(p).Trim() : null;
             }
             catch { return null; }
         }
 
+        // Schreibfehler nicht verschlucken: Hinweis ins Fensterprotokoll, keine Ausweichdatei.
         public static void LetzterOrdnerMerken(string ordner)
         {
+            string p = LetzterOrdnerDatei();
+            if (string.IsNullOrEmpty(p))
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung,
+                    Texte.LetzterOrdnerNichtSpeicherbar(Texte.ProgrammordnerUnbekannt));
+                return;
+            }
             try
             {
-                string p = LetzterOrdnerDatei();
                 File.WriteAllText(p, ordner);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Protokoll.Schreibe(ProtokollStufe.Warnung, Texte.LetzterOrdnerNichtSpeicherbar(ex.Message));
+            }
         }
 
         public static string Q(string s)
@@ -1084,14 +1174,14 @@ namespace Mkv2Mp4
         {
             switch ((code ?? "").ToLowerInvariant())
             {
-                case "ger": case "deu": case "de": return "Deutsch";
-                case "eng": case "en": return "Englisch";
-                case "fre": case "fra": case "fr": return "Französisch";
-                case "spa": case "es": return "Spanisch";
-                case "ita": case "it": return "Italienisch";
-                case "rus": case "ru": return "Russisch";
-                case "pol": case "pl": return "Polnisch";
-                case "tur": case "tr": return "Türkisch";
+                case "ger": case "deu": case "de": return Texte.W("Deutsch", "German");
+                case "eng": case "en": return Texte.W("Englisch", "English");
+                case "fre": case "fra": case "fr": return Texte.W("Französisch", "French");
+                case "spa": case "es": return Texte.W("Spanisch", "Spanish");
+                case "ita": case "it": return Texte.W("Italienisch", "Italian");
+                case "rus": case "ru": return Texte.W("Russisch", "Russian");
+                case "pol": case "pl": return Texte.W("Polnisch", "Polish");
+                case "tur": case "tr": return Texte.W("Türkisch", "Turkish");
                 case "": case "und": return "-";
                 default: return code;
             }
@@ -1457,7 +1547,7 @@ namespace Mkv2Mp4
 
         public void Uebernehmen(QuellReservierung r)
         {
-            if (_kontext != null) _kontext.ReservierungUebernehmen(r);
+            if (_kontext != null) _kontext.ReservierungUebernehmen(r, _laufZiele);
         }
     }
 
@@ -1555,7 +1645,10 @@ namespace Mkv2Mp4
             lock (SchutzLock) { _reservierungen.Remove(r.Id); }
         }
 
-        public void ReservierungUebernehmen(QuellReservierung r)
+        // Bestaetigte Reservierung: Schutz atomar auf den laufenden Laufkontext uebertragen
+        // (dort bis Laufende wirksam) oder ohne laufenden Lauf freigeben; JobQuellen/Starten
+        // schuetzen die ausgewaehlten externen Spuren. Nie dauerhaft im Dialog-Kontext ablegen.
+        public void ReservierungUebernehmen(QuellReservierung r, LaufKontext laufZiel = null)
         {
             if (r == null) return;
             lock (SchutzLock)
@@ -1563,7 +1656,7 @@ namespace Mkv2Mp4
                 QuellEintrag e;
                 if (!_reservierungen.TryGetValue(r.Id, out e)) return;
                 _reservierungen.Remove(r.Id);
-                QuelleHinzufuegen(e);
+                if (laufZiel != null) laufZiel.QuelleHinzufuegen(e);
             }
         }
 
@@ -1636,7 +1729,7 @@ namespace Mkv2Mp4
                 bool geschuetzt = GeschuetztLocked(jetzt)
                     || (weitereQuellen != null && weitereQuellen != this && weitereQuellen.GeschuetztLocked(jetzt));
                 if (geschuetzt)
-                    return Texte.ZielIstQuelleLauf(ziel) + " Die erzeugte Ausgabe wird verworfen.";
+                    return Texte.ZielIstQuelleLauf(ziel);
                 return aktion();
             }
         }
@@ -1893,7 +1986,6 @@ $BTNSTYLE$
         private const int MaxSlots = 3;
 
         private readonly bool[] _slots = new bool[MaxSlots];
-        private readonly List<Process> _prozesse = new List<Process>();
         private readonly List<Job> _alleJobs = new List<Job>();
         private volatile int _laufId;
         // Schuetzt Laufwechsel und die daran gebundenen Aenderungen gemeinsamer Job-Daten.
@@ -1912,7 +2004,6 @@ $BTNSTYLE$
         private bool _analyseBereinigungFertig;
         private bool _analyseBereinigungLaeuft;
         private bool _schliessenAbgeschlossen;
-        private readonly object _prozessLock = new object();
 
         // Threadsicherer Analyse-Cache fuer MKV-Quellen: nur erfolgreiche Analysen der gleichen
         // Datei (Groesse + Aenderungszeit) werden wiederverwendet. Fehler und abgebrochene Laeufe
@@ -1973,7 +2064,6 @@ $BTNSTYLE$
         private Button _btnStart, _btnPause, _btnAbbruch, _btnQuelle, _btnZiel, _btnNeu, _btnSpuren;
         private TextBlock _stLinks, _stRechts;
         private TextBlock _lblRest, _lblTempo;
-        private long _fertigBytes;
         private double _rateBytesProSek;
         private long _messBytes;          // tatsaechlich geschriebene/gelesene Bytes seit dem letzten Messpunkt
         private double _restSek;
@@ -2013,10 +2103,6 @@ $BTNSTYLE$
                 .Replace("$TITEL$", Texte.Titel)
                 .Replace("$APPTITEL$", Texte.Titel)
                 .Replace("$PROTOKOLL$", Texte.Protokoll)
-                .Replace("$INFOMKV$", Texte.InfoMkv)
-                .Replace("$INFOHINT$", Texte.InfoMp4)
-                .Replace("$EXP$", Texte.ExpMkv)
-                .Replace("$EXPHINT$", Texte.ExpMp4)
                 .Replace("$QUELLE$", Texte.Quelle)
                 .Replace("$ZIEL$", Texte.Ziel)
                 .Replace("$DURCH$", Texte.Durchsuchen)
@@ -2039,11 +2125,10 @@ $BTNSTYLE$
                 .Replace("$P0$", Texte.ProzentNull)
                 .Replace("$START$", Texte.Start)
                 .Replace("$PAUSE$", Texte.Pause)
-                .Replace("$ABBRUCH$", Texte.Abbruch)
-                .Replace("$BEREIT$", Texte.Bereit);
+                .Replace("$ABBRUCH$", Texte.Abbruch);
         }
 
-        public MainWindow(string quelle, string ziel, bool autostart, bool? ueberschreiben, bool alleSpuren, string[] dateien)
+        public MainWindow(string quelle, bool autostart, bool? ueberschreiben, bool alleSpuren, string[] dateien)
         {
             _startQuelle = quelle;
             _autostart = autostart;
@@ -2848,10 +2933,7 @@ $BTNSTYLE$
                 _alleJobs.Remove(j);
                 _bytesGesamt -= j.Groesse;
                 if (j.Status == JobStatus.Fertig)
-                {
                     _anzahlFertig = Math.Max(0, _anzahlFertig - 1);
-                    _fertigBytes = Math.Max(0, _fertigBytes - j.Groesse);
-                }
                 entfernt++;
             }
             if (_bytesGesamt < 0) _bytesGesamt = 0;
@@ -3833,7 +3915,6 @@ $BTNSTYLE$
                     _laufKontext.Schuetze(p);
             _laufStart = DateTime.Now;
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
-            _fertigBytes = 0;
             _anzahlFertig = 0;
             _anzahlOhneUt = 0;
             _anzahlMitUt = 0;
@@ -4066,7 +4147,6 @@ $BTNSTYLE$
                 lock (_laufLock)
                 {
                     if (!LaufAktuell(kontext)) { TempLoeschen(temp); return; }
-                    j.Temp = temp;
                     // Warnungen gelten nur fuer den aktuellen Vorgang.
                     j.PruefWarnung = null;
                 }
@@ -4243,7 +4323,6 @@ $BTNSTYLE$
                             if (j.Hinweis != null && j.Hinweis.Length > 0)
                                 SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
                             _anzahlFertig++;
-                            _fertigBytes += j.Groesse;
                             if (j.HatUtSpuren && j.UtUebernommen == 0 && j.UtExportOk == 0) _anzahlOhneUt++;
                             if (j.UtUebernommen > 0) _anzahlMitUt++;
                             if (j.UtExportOk > 0) _anzahlUtExport++;
@@ -4408,7 +4487,7 @@ $BTNSTYLE$
                 catch { err = ""; }
                 if (haengt != 0)
                 {
-                    grund = "Keine Fortschrittsmeldung seit " + (UntertitelInaktivitaetMs / 1000) + " s - Prozess beendet.";
+                    grund = Texte.UtKeineFortschrittsmeldung(UntertitelInaktivitaetMs / 1000);
                     Protokoll.Schreibe(ProtokollStufe.Warnung, "  ffmpeg Untertitel: " + grund);
                     return false;
                 }
@@ -4445,7 +4524,7 @@ $BTNSTYLE$
                 TempLoeschen(temp);
                 if (p != null)
                 {
-                    lock (_prozessLock) { _prozesse.Remove(p); }
+                    kontext.ProzessEntfernen(p);
                     p.Dispose();
                 }
             }
@@ -4470,7 +4549,7 @@ $BTNSTYLE$
                 catch (IOException)
                 {
                     if (File.Exists(kandidat)) continue;   // belegt: naechster Name
-                    fehler = "Ziel nicht anlegbar: " + kandidat;
+                    fehler = Texte.UtZielNichtAnlegbar(kandidat);
                     return null;
                 }
                 catch (Exception ex)
@@ -4479,7 +4558,7 @@ $BTNSTYLE$
                     return null;
                 }
             }
-            fehler = "kein freier Dateiname gefunden";
+            fehler = Texte.UtKeinFreierName;
             return null;
         }
 
@@ -4507,16 +4586,11 @@ $BTNSTYLE$
             }
         }
 
-        // Entfernt die Zieldatei; null = ok, sonst Meldung (Datei gesperrt/Rechte).
-        // Windows gibt die Handles beendeter Prozesse kurz verzoegert frei -> kurz erneut versuchen.
-        // Entfernt ausschliesslich die eigene temporaere Ausgabedatei eines Jobs.
-        private static void TempLoeschen(Job j)
-        {
-            if (j == null) return;
-            TempLoeschen(j.Temp);
-        }
-
         // Entfernt genau den uebergebenen temporaeren Pfad (an den Task gebunden).
+        // Windows gibt die Handles beendeter Prozesse kurz verzoegert frei (Virenscanner/Indexer
+        // aehnlich): bis zu 5 Versuche mit wachsendem Abstand (100+200+300+400 ms = 1 s).
+        private const int TempLoeschVersuche = 5;
+        private const int TempLoeschPauseMs = 100;
         private static void TempLoeschen(string pfad)
         {
             if (string.IsNullOrEmpty(pfad)) return;
@@ -4524,12 +4598,24 @@ $BTNSTYLE$
             // Nur Testbuild: kontrolliert verzoegerte Temp-Bereinigung fuer den Abbruchtest.
             if (File.Exists(pfad)) System.Threading.Thread.Sleep(20000);
 #endif
-            try { if (File.Exists(pfad)) File.Delete(pfad); }
-            catch (Exception ex)
+            Exception letzter = null;
+            for (int versuch = 1; versuch <= TempLoeschVersuche; versuch++)
             {
-                Protokoll.Schreibe(ProtokollStufe.Warnung, "Temporaere Ausgabe nicht entfernt ("
-                    + pfad + "): " + ex.Message);
+                try
+                {
+                    if (!File.Exists(pfad)) return;
+                    File.Delete(pfad);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    letzter = ex;
+                    if (versuch < TempLoeschVersuche)
+                        System.Threading.Thread.Sleep(TempLoeschPauseMs * versuch);
+                }
             }
+            Protokoll.Schreibe(ProtokollStufe.Warnung, "Temporaere Ausgabe nicht entfernt ("
+                + pfad + "): " + letzter.Message);
         }
 
         // Stellt die gepruefte temporaere Ausgabe am endgueltigen Ziel bereit. Eine vorhandene MP4
@@ -4551,7 +4637,7 @@ $BTNSTYLE$
                 try { File.Move(temp, ziel); return null; }
                 catch (Exception ex)
                 {
-                    return "Ziel nicht erstellbar (" + ziel + "): " + ex.Message;
+                    return Texte.ZielNichtErstellbar(ziel, ex.Message);
                 }
             }
 
@@ -4568,8 +4654,7 @@ $BTNSTYLE$
             }
             catch { freigabe = false; }
             if (!freigabe)
-                return "Zieldatei wurde zwischenzeitlich erstellt oder geaendert - nicht ersetzt ("
-                    + ziel + "); die erzeugte Ausgabe wird verworfen, die Zieldatei bleibt unveraendert.";
+                return Texte.ZielZwischenzeitlichGeaendert(ziel);
 
             string sicherung = ziel + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mkv2mp4-alt";
             try
@@ -4603,9 +4688,8 @@ $BTNSTYLE$
                     {
                         try { File.Move(sicherung, ziel); wiederhergestellt = File.Exists(ziel); } catch { }
                     }
-                    string ort = File.Exists(sicherung) ? "Sicherung erhalten: " + sicherung : "Sicherung nicht mehr vorhanden.";
-                    return "Vorhandene MP4 konnte nicht sicher ersetzt werden: "
-                        + ersatzFehler.Message + " / " + fallbackFehler.Message + " - " + ort;
+                    string ort = Texte.SicherungOrt(sicherung, File.Exists(sicherung));
+                    return Texte.ErsetzenFehlgeschlagen(ersatzFehler.Message, fallbackFehler.Message, ort);
                 }
             }
         }
@@ -5202,19 +5286,19 @@ $BTNSTYLE$
             {
                 if (attachedPic)
                 {
-                    grund = "Titelbild (Cover) kann MP4 nicht als Cover aufnehmen";
+                    grund = Texte.GrundCover;
                     return false;
                 }
                 string[] ok = new string[] { "h264", "hevc", "mpeg4", "av1", "vp9" };
                 if (Array.IndexOf(ok, codec) >= 0) return true;
-                grund = "Videocodec '" + codec + "' passt nicht in MP4";
+                grund = Texte.VideoPasstNicht(codec);
                 return false;
             }
             if (typ == "audio")
             {
                 string[] ok = new string[] { "aac", "ac3", "eac3", "mp3", "alac", "opus", "flac", "dts" };
                 if (Array.IndexOf(ok, codec) >= 0) return true;
-                grund = "Tonspur-Codec '" + codec + "' lässt sich nicht per Stream Copy in MP4 schreiben";
+                grund = Texte.GrundTonCodec(codec);
                 return false;
             }
             if (typ == "subtitle")
@@ -5226,19 +5310,19 @@ $BTNSTYLE$
                 string[] text = new string[] { "subrip", "srt", "ass", "ssa", "webvtt", "mov_text" };
                 if (forced && Array.IndexOf(text, codec) >= 0)
                 {
-                    grund = "Erzwungener Textuntertitel ('" + codec + "') wird nach mov_text konvertiert";
+                    grund = Texte.GrundForcedKonvertiert(codec);
                     return true;
                 }
-                grund = "Untertitel-Codec '" + codec + "' passt nicht in MP4 (nur mov_text/tx3g)";
+                grund = Texte.GrundUtCodec(codec);
                 return false;
             }
             if (typ == "attachment")
             {
-                grund = "Anhang (z. B. Schriftart) kann MP4 nicht aufnehmen";
+                grund = Texte.GrundAnhang;
                 return false;
             }
             // Datenstroeme (timed_id3, SCTE-35 ...) tragen keinen Wiedergabeinhalt und blockieren nicht.
-            grund = "Datenstrom ('" + codec + "') wird nicht übernommen";
+            grund = Texte.GrundDatenstrom(codec);
             ignorierbar = true;
             return false;
         }
@@ -5295,7 +5379,6 @@ $BTNSTYLE$
                 s.DateiIndex = dateiIndex;
                 s.Dauer = Zahl(Feld(felder, "duration"));
                 s.SpracheCode = Feld(felder, "tag:language");
-                s.Handler = HandlerName(felder);
                 s.Titel = SpurTitel(felder);
                 s.Standard = standard;
                 s.Forced = forced;
@@ -5316,7 +5399,7 @@ $BTNSTYLE$
                 // Bildbasierte Untertitel: einzelne Forced-Einblendungen sind ohne Vollanalyse
                 // nicht abschliessend pruefbar - ausdruecklich kennzeichnen.
                 if (typ == "subtitle" && !s.Kompatibel && IstBildUntertitel(codec))
-                    s.Grund = (s.Grund ?? "") + "; einzelne Forced-Einblendungen nicht abschliessend pruefbar";
+                    s.Grund = (s.Grund ?? "") + Texte.GrundBildForcedUnsicher;
                 s.Details = Details(typ, felder);
                 spuren.Add(s);
             }
@@ -5421,7 +5504,6 @@ $BTNSTYLE$
                 s.DateiIndex = index;
                 s.Codec = codec;
                 s.SpracheCode = Feld(f, "tag:language");
-                s.Handler = HandlerName(f);
                 s.Titel = SpurTitel(f);
                 s.Standard = standard;
                 s.Dauer = Zahl(Feld(f, "duration"));
@@ -5430,7 +5512,7 @@ $BTNSTYLE$
                 s.Grund = grund;
                 s.Ausgewaehlt = s.Kompatibel;
                 s.Details = Details("audio", f);
-                string bez = "Audio " + (nr + 1);
+                string bez = Texte.SpurName("audio", nr + 1);
                 if (!string.IsNullOrEmpty(s.Titel)) bez += " (" + s.Titel + ")";
                 s.Bezeichnung = bez + " [" + Texte.Extern + ": " + Path.GetFileName(datei) + "]";
                 try
@@ -5480,7 +5562,7 @@ $BTNSTYLE$
                 List<string> teile = new List<string>();
                 string lay = Feld(f, "channel_layout"), ch = Feld(f, "channels"), br = Feld(f, "bit_rate");
                 if (!string.IsNullOrEmpty(lay)) teile.Add(lay);
-                else if (!string.IsNullOrEmpty(ch)) teile.Add(ch + " Kanäle");
+                else if (!string.IsNullOrEmpty(ch)) teile.Add(Texte.Kanaele(ch));
                 long bits;
                 if (!string.IsNullOrEmpty(br) && long.TryParse(br, out bits) && bits > 0)
                     teile.Add((bits / 1000) + " kbit/s");
@@ -5500,13 +5582,7 @@ $BTNSTYLE$
 
         private static string Bezeichnung(string typ, int nr, string titel)
         {
-            string basis;
-            if (typ == "video") basis = "Video";
-            else if (typ == "audio") basis = "Audio";
-            else if (typ == "subtitle") basis = "Untertitel";
-            else if (typ == "attachment") basis = "Anhang";
-            else basis = "Daten";
-            string s = basis + " " + (nr + 1);
+            string s = Texte.SpurName(typ, nr + 1);
             if (!string.IsNullOrEmpty(titel)) s += " (" + titel + ")";
             return s;
         }
@@ -5598,6 +5674,10 @@ $BTNSTYLE$
                 int i;
                 nr.TryGetValue(s.Typ, out i);
                 nr[s.Typ] = i + 1;
+                // Hinweis AUD3-006: Der MOV/MP4-Muxer (FFmpeg 9.1) setzt die erste mov_text-Spur
+                // zusaetzlich auf default=1 - unabhaengig von -disposition und -default_mode
+                // (auch mit "0" / infer_no_subs praktisch belegt). Die Quellkennzeichnung wird
+                // hier korrekt uebergeben; eine Aenderung waere Container-Manipulation.
                 string disp;
                 if (s.Standard && s.Forced) disp = "default+forced";
                 else if (s.Forced) disp = "forced";
@@ -6296,7 +6376,6 @@ $BTNSTYLE$
             NeuenScanStarten();              // laufende Einlesevorgaenge entwerten, neuen Rahmen bereitstellen
             AudioPruefungBeenden();
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
-            _fertigBytes = 0;
             _rateBytesProSek = 0;
             _restSek = 0;
             _letzteMessung = DateTime.MinValue;
@@ -6582,25 +6661,25 @@ $BTNSTYLE$
             DateTime erstellt, DateTime geaendert, List<Spur> spuren, int kapitel)
         {
             StringBuilder s = new StringBuilder();
-            s.AppendLine("Datei:    " + name);
-            s.AppendLine("Pfad:     " + vollpfad);
-            s.AppendLine("Größe:    " + Helfer.Groesse(groesse));
+            s.AppendLine(Texte.InfoDatei + " " + name);
+            s.AppendLine(Texte.InfoPfad + " " + vollpfad);
+            s.AppendLine(Texte.InfoGroesse + " " + Helfer.Groesse(groesse));
             if (dauer > 0)
-                s.AppendLine("Laufzeit: " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
+                s.AppendLine(Texte.InfoLaufzeit + " " + TimeSpan.FromSeconds(dauer).ToString(@"hh\:mm\:ss"));
             else
-                s.AppendLine("Laufzeit: -");
-            s.AppendLine("Erstellt: " + erstellt.ToString("yyyy-MM-dd HH:mm:ss"));
-            s.AppendLine("Geändert: " + geaendert.ToString("yyyy-MM-dd HH:mm:ss"));
+                s.AppendLine(Texte.InfoLaufzeit + " -");
+            s.AppendLine(Texte.InfoErstellt + " " + erstellt.ToString("yyyy-MM-dd HH:mm:ss"));
+            s.AppendLine(Texte.InfoGeaendert + " " + geaendert.ToString("yyyy-MM-dd HH:mm:ss"));
             s.AppendLine();
             foreach (Spur sp in spuren)
             {
                 string zeile = (sp.Extern ? "[" + Path.GetFileName(sp.Datei) + "] " : "")
                     + sp.Bezeichnung + ": " + (sp.Sprache == "-" ? "" : sp.Sprache + ", ")
                     + sp.Codec + (string.IsNullOrEmpty(sp.Details) ? "" : ", " + sp.Details);
-                if (sp.Standard) zeile += "  [Standard]";
-                if (sp.VersatzMs != 0) zeile += "  [Versatz " + sp.VersatzMs + " ms]";
-                if (!sp.Kompatibel) zeile += "  (nicht MP4-fähig" + (string.IsNullOrEmpty(sp.Grund) ? "" : ": " + sp.Grund) + ")";
-                else if (!sp.Ausgewaehlt) zeile += "  (abgewählt)";
+                if (sp.Standard) zeile += Texte.InfoStandard;
+                if (sp.VersatzMs != 0) zeile += Texte.InfoVersatz(sp.VersatzMs);
+                if (!sp.Kompatibel) zeile += Texte.InfoNichtMp4(sp.Grund);
+                else if (!sp.Ausgewaehlt) zeile += Texte.InfoAbgewaehlt;
                 s.AppendLine(zeile);
             }
             if (spuren.Count == 0) s.AppendLine(Texte.InfoKeineSpur);
@@ -6629,7 +6708,7 @@ $BTNSTYLE$
                 }
                 catch (Exception ex)
                 {
-                    DateiInfoFehlerMelden(id, "Dateiinformationen: " + ex.Message);
+                    DateiInfoFehlerMelden(id, Texte.DateiInfoMeldung(ex.Message));
                     return;
                 }
                 long groesse = fi.Length;
@@ -6749,7 +6828,7 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                DateiInfoFehlerMelden(id, "Dateiinformationen: " + ex.Message);
+                DateiInfoFehlerMelden(id, Texte.DateiInfoMeldung(ex.Message));
             }
         }
 
@@ -7402,7 +7481,7 @@ $BTNSTYLE$
                             if (_btnOk != null) _btnOk.IsEnabled = true;
                             lock (_analyseLock) { _analyseLaufend.Clear(); }
                             ReservierungenAktualisieren();
-                            SetzeMeldung("Audioanalyse: " + ex.Message, Helfer.Rot);
+                            SetzeMeldung(Texte.AudioanalyseMeldung(ex.Message), Helfer.Rot);
                         });
                     }
                     catch { }
@@ -7655,15 +7734,32 @@ $BTNSTYLE$
                 if (!frage.Bestaetigt) return;
             }
 
-            // Erst jetzt die bestaetigte Auswahl auf den Job uebernehmen.
-            // Die zuvor reservierten externen Dateien werden feste Quellen des Jobs.
-            List<QuellReservierung> reservierungen;
+            // Erst jetzt die bestaetigte Auswahl auf den Job uebernehmen. Nur Reservierungen
+            // ausgewaehlter externer Spuren gehen in den laufenden Laufschutz ueber; abgewaehlte
+            // werden freigegeben und bleiben nicht dauerhaft gesperrt.
+            List<QuellReservierung> uebernehmen = new List<QuellReservierung>();
+            List<QuellReservierung> freigeben = new List<QuellReservierung>();
             lock (_analyseLock)
             {
-                reservierungen = new List<QuellReservierung>(_reserviert.Values);
+                foreach (KeyValuePair<string, QuellReservierung> eintrag in _reserviert)
+                {
+                    bool verwendet = false;
+                    foreach (Spur s in _arbeit)
+                    {
+                        if (s.Extern && s.Ausgewaehlt
+                            && string.Equals(s.Datei, eintrag.Key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            verwendet = true;
+                            break;
+                        }
+                    }
+                    if (verwendet) uebernehmen.Add(eintrag.Value);
+                    else freigeben.Add(eintrag.Value);
+                }
                 _reserviert.Clear();
             }
-            foreach (QuellReservierung r in reservierungen) _schutz.Uebernehmen(r);
+            foreach (QuellReservierung r in uebernehmen) _schutz.Uebernehmen(r);
+            foreach (QuellReservierung r in freigeben) _schutz.Freigeben(r);
             _spuren.Clear();
             foreach (Spur s in _arbeit) _spuren.Add(s);
             Bestaetigt = true;
@@ -7797,29 +7893,6 @@ $BTNSTYLE$
             return Zeit.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  "
                 + Kuerzel() + "  " + Text;
         }
-
-        // Deutet eine gespeicherte Zeile; unbekanntes Format bleibt als Info erhalten.
-        public static ProtokollZeile AusZeile(string roh)
-        {
-            ProtokollZeile z = new ProtokollZeile();
-            z.Zeit = DateTime.Now;
-            z.Stufe = ProtokollStufe.Info;
-            z.Text = roh;
-            if (roh == null || roh.Length < 20) return z;
-            DateTime zeit;
-            if (DateTime.TryParseExact(roh.Substring(0, 23), "yyyy-MM-dd HH:mm:ss.fff",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out zeit))
-                z.Zeit = zeit;
-            if (roh.Length >= 32)
-            {
-                string kuerzel = roh.Substring(25, 6).Trim();
-                if (kuerzel == "OK") z.Stufe = ProtokollStufe.Erfolg;
-                else if (kuerzel == "WARN") z.Stufe = ProtokollStufe.Warnung;
-                else if (kuerzel == "FEHLER") z.Stufe = ProtokollStufe.Fehler;
-                z.Text = roh.Substring(32);
-            }
-            return z;
-        }
     }
 
     internal static class Protokoll
@@ -7840,9 +7913,6 @@ $BTNSTYLE$
         // war nach einem Lauf leer).
         private static int GespeichertBis;
 
-        // Text, falls der Ordner nicht beschreibbar ist; null = alles in Ordnung.
-        public static string Fehler { get; private set; }
-
         public static event Action<ProtokollZeile> NeueZeile;
 
         public static List<ProtokollZeile> Alle()
@@ -7854,7 +7924,6 @@ $BTNSTYLE$
         public static void Starten()
         {
             lock (Sperre) { Puffer.Clear(); GespeichertBis = 0; }
-            Fehler = null;
         }
 
         // Programmende: nur festhalten; Dateien entstehen beim Abschluss eines Laufs.
@@ -7899,7 +7968,13 @@ $BTNSTYLE$
             }
             if (zeilen.Count == 0) return null;
 
-            string ordner = Path.Combine(Helfer.ProgrammOrdner(), "log");
+            string basis = Helfer.ProgrammOrdner();
+            if (string.IsNullOrEmpty(basis))
+            {
+                Schreibe(ProtokollStufe.Warnung, Texte.ProtokollNichtSpeicherbar("", Texte.ProgrammordnerUnbekannt));
+                return null;
+            }
+            string ordner = Path.Combine(basis, "log");
             string stamm = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             string ergebnis = null;
             try
@@ -7925,7 +8000,6 @@ $BTNSTYLE$
                     if (ergebnis == null) ergebnis = pfad;
                     if (index < zeilen.Count) teil++;
                 }
-                Fehler = null;
                 Aufraeumen(ordner, ergebnis);
                 // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im Puffer,
                 // damit das Protokollfenster auch nach dem Lauf den gesamten Inhalt zeigt.
@@ -7944,21 +8018,27 @@ $BTNSTYLE$
             }
             catch (Exception ex)
             {
-                Fehler = ex.Message;
-                Schreibe(ProtokollStufe.Warnung, "Protokoll nicht speicherbar (" + ordner + "): " + ex.Message
-                    + " - Eintraege bleiben nur im Fenster.");
+                Schreibe(ProtokollStufe.Warnung, Texte.ProtokollNichtSpeicherbar(ordner, ex.Message));
                 return null;
             }
         }
 
         // Vollstaendige ffmpeg-Ausgabe einer fehlgeschlagenen Umwandlung als Analysedatei im
-        // Ordner log ablegen (neben dem Protokoll, keine temporaeren Dateien).
+        // Ordner log ablegen (neben dem Protokoll, keine temporaeren Dateien). Schreibfehler
+        // werden im Fensterprotokoll gemeldet, nie still verschluckt.
         public static string SpeichereFfmpegAusgabe(string dateiname, string ausgabe)
         {
             if (string.IsNullOrEmpty(ausgabe)) return null;
+            string ordner = null;
             try
             {
-                string ordner = Path.Combine(Helfer.ProgrammOrdner(), "log");
+                string basis = Helfer.ProgrammOrdner();
+                if (string.IsNullOrEmpty(basis))
+                {
+                    Schreibe(ProtokollStufe.Warnung, Texte.DiagnoseNichtSpeicherbar("", Texte.ProgrammordnerUnbekannt));
+                    return null;
+                }
+                ordner = Path.Combine(basis, "log");
                 if (!Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
                 StringBuilder sauber = new StringBuilder();
                 foreach (char c in (dateiname ?? "datei"))
@@ -7986,7 +8066,11 @@ $BTNSTYLE$
                 string pfad = SchreibeEindeutig(ordner, name, text);
                 return pfad;
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                Schreibe(ProtokollStufe.Warnung, Texte.DiagnoseNichtSpeicherbar(ordner ?? "", ex.Message));
+                return null;
+            }
         }
 
         // CreateNew ist atomar: vorhandene Dateien werden nie ueberschrieben, gleichzeitig
@@ -8165,7 +8249,7 @@ $BTNSTYLE$
         {
             Microsoft.Win32.SaveFileDialog d = new Microsoft.Win32.SaveFileDialog();
             d.Title = Texte.SpeicherDialog;
-            d.Filter = "Protokoll (*.log)|*.log|Textdatei (*.txt)|*.txt";
+            d.Filter = Texte.ProtokollFilter;
             d.FileName = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".log";
             if (d.ShowDialog(this) != true) return;
             try
@@ -8223,7 +8307,7 @@ $BTNSTYLE$
         [STAThread]
         private static void Main(string[] args)
         {
-            string quelle = null, ziel = null;
+            string quelle = null;
             bool autostart = false;
             bool? ueberschreiben = null;
             bool alleSpuren = false;
@@ -8232,7 +8316,6 @@ $BTNSTYLE$
             {
                 if (string.Equals(args[i], "-autostart", StringComparison.OrdinalIgnoreCase)) autostart = true;
                 else if (string.Equals(args[i], "-quelle", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) quelle = args[++i];
-                else if (string.Equals(args[i], "-ziel", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ziel = args[++i];
                 else if (string.Equals(args[i], "-ueberschreiben", StringComparison.OrdinalIgnoreCase)) ueberschreiben = true;
                 else if (string.Equals(args[i], "-behalten", StringComparison.OrdinalIgnoreCase)) ueberschreiben = false;
                 else if (string.Equals(args[i], "-alle", StringComparison.OrdinalIgnoreCase)) alleSpuren = true;
@@ -8251,7 +8334,7 @@ $BTNSTYLE$
                 string[] dateien = null;
             if (!string.IsNullOrEmpty(dateienArg))
                 dateien = dateienArg.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-            app.Run(new MainWindow(quelle, ziel, autostart, ueberschreiben, alleSpuren, dateien));
+            app.Run(new MainWindow(quelle, autostart, ueberschreiben, alleSpuren, dateien));
                 Protokoll.Beenden();
             }
             catch (Exception ex)
