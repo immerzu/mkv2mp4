@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.66.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.67.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1223,6 +1223,37 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `F7FD7605154ED13042123D7F366A1879C2D18436E76C98A8622754F21B914CB2`); 15 vorher vorhandene EXEs
   SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.66_test.exe`; Auditbericht um Nachtrag
   FIX-052 ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.67 — FIX-053: Prozessbereinigung beim Programmende (AUD3-012)
+
+- **Ursache:** `Helfer.Run` startete Analyse-`ffprobe`-Prozesse und registrierte sie erst danach in
+  `Helfer.Prozesse`; `OnClosing` beendete diese Liste nicht, wenn kein Konvertierungslauf aktiv war.
+  Beim Schließen während des Einlesens blieben `ffprobe` (und Kindprozesse) verwaist.
+- **Korrektur (`src/WpfMain.cs`):** `Helfer` hat ein Stopp-Flag (`ProgrammendeEinleiten`,
+  `ProgrammendeEingeleitet`); Start und Registrierung erfolgen ohne Laufkontext atomar unter
+  `ProzessLock`, mit `ManualResetEventSlim` für das Ende der Liste. `OnClosing` stoppt die
+  Audio-Schnellprüfung (`AudioPruefungStoppen`), leitet das Programmende ein und beendet die eigenen
+  Prozesse samt Kindprozessen im Hintergrund (`AnalysenBeendenStarten`, `ProzessBaumBeenden`); das
+  Fenster schließt erst nach vollständiger Bereinigung automatisch (`VersuchSchliessen`, Zustände
+  `_schliessenBegonnen`/`_analyseBereinigungFertig`/`_analyseBereinigungLaeuft`). `AudioStichprobe`
+  startet/registriert atomar unter `_pruefProzesse` nur ohne Stopp. `Starten`/`Einlesen` sind während
+  des Schließens gesperrt; `Abbrechen()` nutzt für eigene Prozesse `ProzessBaumBeenden`. Keine
+  fremden Prozesse, keine Änderung an Konvertierung/Oberfläche/Spurauswahl/Autostart/Buildskript.
+- **Tests (Testbuild 3.67, langsame Test-`ffprobe` mit Kind):** Alter Stand 3.66 reproduzierte Waisen
+  (App 31284, `ffprobe` 31368, Kind 31768; App 46 ms beendet, beide danach am Leben). Neuer Stand:
+  5/5 Schließen während Analyse → Test-`ffprobe`+Kind vorher da, nachher weg, App beendet, je 1 Start;
+  Dauern 201–279 ms (PIDs 25788/24620/10412, 7612/37764/29940, 3540/3184/27292, 9320/38668/37004,
+  22140/40756/5928). Kontrollierter Start→Registrierungs-Übergang (Testcopy 400 ms im Lock): 0 Waisen
+  (295/517 ms). Hintergrundbereinigung mit UI-Testverzögerung (Testcopy 900 ms): `Close()` 3 ms,
+  UI-Titel 1 ms, Klick 28 ms, kein neuer Start, Ende nach 1955 ms ohne zweiten Klick. Fremder
+  Test-`ffprobe` 4180 + Kind 33616 blieb unbeanstsprucht. Regulär: 3/3 konvertiert; Abbruch 2 großer
+  Dateien (0 MP4/Reste) + Neustart 2/2; Schließen während Konvertierung ein Klick, 393 ms, 0 Reste.
+  Release-EXE 3.67: Analyse-Schließen 207 ms, Testprozesse 28504/27784 danach weg; Konvertierung 1/1.
+- **Duplikation:** `src` 0 Klone (7071 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,51 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.67.0.0, `1Ausgabe\mkv2mp4_v3.67.exe` (785.408 B, SHA-256
+  `01B740995773D90DA0B20B3ED493251F1D0D887EC9F023D893C9EDD904E1352E`); 18 vorher vorhandene EXEs
+  SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.67_test.exe`; Auditbericht um Nachtrag
+  FIX-053 ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 

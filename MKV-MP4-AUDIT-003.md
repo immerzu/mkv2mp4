@@ -94,7 +94,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Bei langsamen/Netzwerk- oder hängenden Dateien friert die Oberfläche bis zu 60 s je Datei (bzw. 120 s bei Dateiinfo), auch bei Mehrfachauswahl von Audiodateien. **Codebefund** (mit lokalen Dateien jeweils < 1 s, daher nicht als Blockade gemessen).
 - **Korrekturhinweis:** Analyse in `Task.Run` auslagern, Abbruch/Effekt-Hinweis vorsehen; Ergebnisse über Dispatcher einsammeln.
 
-### AUD3-012 — P2 — Schließen während des Einlesens lässt `ffprobe`-Prozesse verwaisen
+### AUD3-012 — P2 — Schließen während des Einlesens lässt `ffprobe`-Prozesse verwaisen — **behoben in v3.67 (FIX-053)**
 - **Fundstelle:** `OnClosing` 5762–5790: `AudioPruefungBeenden()` wird gerufen, `Helfer.Prozesse` aber nur innerhalb `Abbrechen()` (5484–5488), das bei `_laeuft == false` nicht läuft. `Helfer.Run` registriert Prozesse ohne Laufkontext in `Helfer.Prozesse` (1028); `Analysiere`/`Probe` 4376–4378 laufen beim Einlesen mit `kontext == null` (2316, 2346); `AudioStichprobe` hat eigene Liste.
 - **Nachweis:** Separate EXE-Kopie mit Test-`ffprobe.exe` (schläft 20 s) im selben Ordner; `-quelle tests\slowscan`: vor Schließen 1 `ffprobe` (PID 37260); `CloseMainWindow` → App beendet (`True`); 500 ms später lebte PID 37260 unverändert weiter; manuell beendet. (Testwerkzeug und Prozess danach entfernt.)
 - **Auswirkung:** Verwaiste `ffprobe`-Prozesse lesen Quellen weiter bzw. können auf Netzwerkfreigaben lange hängen; der 60-s-Timeout im beendeten Elternprozess greift nicht mehr. Kein Datenverlust.
@@ -309,3 +309,53 @@ Freigabe zusätzlich (jeweils nur passend zur ID bzw. global beim Lauf-/Fenstere
   3.66-Release-Ablagen.
 
 **Verbleibend:** Die übrigen Auditbefunde AUD3-002…015 und AUD3-017 bleiben unverändert offen.
+
+## 13. Nachtrag FIX-053 (2026-12-14, v3.67)
+
+**AUD3-012 ist behoben.** `Helfer` besitzt eine atomare Registrierung für Analyseprozesse ohne
+Laufkontext: `Helfer.Run` startet und registriert den Prozess unter `ProzessLock`; `ProgrammendeEinleiten()`
+setzt unter demselben Lock ein Stopp-Flag und liefert die Liste der eigenen laufenden Prozesse
+(`ProgrammendeEingeleitet` verhindert jeden weiteren Start, auch bei Aufrufen mit `LaufKontext`).
+`OnClosing` stoppt die Audio-Schnellprüfung (`AudioPruefungStoppen`), stoppt die Analyseprozess-Annahme,
+startet die Bereinigung ausschließlich der eigenen Prozesse samt Kindprozessen (`ProzessBaumBeenden`)
+im Hintergrund und schließt das Fenster erst nach vollständiger Bereinigung automatisch per `Close()`
+(`_schliessenBegonnen`, `_analyseBereinigungFertig`, `_analyseBereinigungLaeuft`, `VersuchSchliessen`).
+`AudioStichprobe` startet/registriert unter `_pruefProzesse` nur, wenn `_pruefungStopp` nicht gesetzt ist.
+`Abbrechen()` beendet eigene Analyseprozesse weiterhin mit `ProzessBaumBeenden`. Keine fremden Prozesse
+werden beendet; keine Änderung an Konvertierungslogik, Oberfläche, Spurauswahl, Autostart oder Buildskript.
+
+**Nachweise (Test-EXE `dist\test\mkv2mp4_v3.67_test.exe` mit langsamem Test-`ffprobe` inkl. Kindprozess):**
+- **Alter Stand 3.66 (Reproduktion):** App-PID 31284, Test-`ffprobe` 31368, Kind 31768; App endete
+  46 ms nach Schließen, beide Testprozesse lebten danach weiter (verwaist).
+- **5 Läufe neuer Stand (Schließen während laufender Analyse):** jeweils ein Klick; Test-`ffprobe` und
+  Kind vorher am Leben, nach Programmende beide beendet; keine weiteren Analyseprozessstarts
+  (je genau 1 Start); gemessene Bereinigungsdauer 279/238/203/201/212 ms; App jeweils beendet.
+  | Lauf | App-PID | Test-`ffprobe` | Kind | Bereinigung |
+  |---|---|---|---|---|
+  | F1 | 25788 | 24620 | 10412 | 279 ms |
+  | F2 | 7612 | 37764 | 29940 | 238 ms |
+  | F3 | 3540 | 3184 | 27292 | 203 ms |
+  | F4 | 9320 | 38668 | 37004 | 201 ms |
+  | F5 | 22140 | 40756 | 5928 | 212 ms |
+- **Kontrollierter Übergang Prozessstart→Registrierung:** Testbuild mit injizierter 400-ms-Verzögerung
+  zwischen `Process.Start` und `Prozesse.Add` (innerhalb des Locks): Schließen im Fenster; Testprozess
+  und Kind vorhanden, App beendet, danach beide weg (Lauf REG1 295 ms, REG2 517 ms), kein Orphan.
+- **Bereinigung/UI-Reaktivität (Testbuild mit 900 ms Verzögerung in der Hintergrundbereinigung):**
+  `Close()` kehrte nach 3 ms zurück, UI-Titel nach 1 ms lesbar, Klick auf „Neu einlesen“ während der
+  Bereinigung nach 28 ms beantwortet und ohne neuen `ffprobe`-Start (genau 1 Start); App beendete sich
+  ohne zweiten Klick nach 1955 ms, Testprozess + Kind danach beendet.
+- **Fremdprozess:** eigener Test-`ffprobe` (inkl. Kind) beendet; fremder Test-`ffprobe` 4180 mit Kind
+  33616 blieb währenddessen und danach am Leben (manuell aufgeräumt).
+- **Regulärer Betrieb (echter `ffprobe`):** 3 Dateien einlesen + konvertieren → „3 von 3“; Abbruch
+  zweier großer Dateien (0 MP4, 0 `.part`, 0 ffmpeg) + Neustart „2 von 2“; Schließen während der
+  Konvertierung mit einem Klick (App nach 393 ms beendet, 0 `.part`, 0 ffmpeg/ffprobe).
+- **Release-EXE 3.67 Stichprobe:** Schließen während Test-`ffprobe`-Analyse (App 9428, Test-`ffprobe`
+  28504, Kind 27784; vorher beide da, nach 207 ms beide weg, App beendet); reguläre Konvertierung „1 von 1“.
+- **Duplikation:** jscpd 5.4.3 — `src` 0 Klone (7071 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,51 %),
+  nur `legacy/`.
+- **Version 3.67.0.0**, `1Ausgabe\mkv2mp4_v3.67.exe`: 785.408 B, SHA-256
+  `01B740995773D90DA0B20B3ED493251F1D0D887EC9F023D893C9EDD904E1352E`; 18 vor Auftrag vorhandene
+  EXEs unverändert (SHA-256); neu zusätzlich `dist\test\mkv2mp4_v3.67_test.exe` und die beiden
+  3.67-Release-Ablagen.
+
+**Verbleibend:** Die übrigen Auditbefunde AUD3-002…011 und AUD3-013…017 bleiben unverändert offen.

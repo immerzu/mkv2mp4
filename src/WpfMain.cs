@@ -1000,9 +1000,32 @@ namespace Mkv2Mp4
             return werte;
         }
 
-        // Laufende ffprobe-Prozesse (fuer den Abbruch), threadsicher.
+        // Laufende Analyseprozesse dieser Programminstanz (Helfer.Run ohne LaufKontext), threadsicher.
         public static readonly List<Process> Prozesse = new List<Process>();
         public static readonly object ProzessLock = new object();
+        private static readonly ManualResetEventSlim ProzesseLeer = new ManualResetEventSlim(true);
+        private static bool _programmendeEingeleitet;
+
+        public static bool ProgrammendeEingeleitet
+        {
+            get { lock (ProzessLock) return _programmendeEingeleitet; }
+        }
+
+        // Programmende: keine neuen Analyseprozesse mehr annehmen und die laufenden zurueckgeben.
+        public static List<Process> ProgrammendeEinleiten()
+        {
+            lock (ProzessLock)
+            {
+                _programmendeEingeleitet = true;
+                return new List<Process>(Prozesse);
+            }
+        }
+
+        // Wartet, bis Helfer.Run alle beendeten Prozesse aus der Registrierung entfernt hat.
+        public static bool WartenAufProzesseBeendet(int timeoutMs)
+        {
+            return ProzesseLeer.Wait(timeoutMs);
+        }
 
         public static int Run(string exe, string args, out string stdout, out string stderr, LaufKontext kontext = null)
         {
@@ -1010,7 +1033,9 @@ namespace Mkv2Mp4
         }
 
         // Wie Run, aber mit eigenem Zeitlimit (haengende Werkzeuge werden beendet). Mit Kontext
-        // wird der Prozess nur im gueltigen Lauf gestartet und dort registriert.
+        // wird der Prozess nur im gueltigen Lauf gestartet und dort registriert. Ohne Kontext
+        // sind Start und Registrierung atomar: Das Programmende sieht den Prozess entweder in
+        // der Liste oder verhindert den Start; dazwischen liegt kein unregistriertes Zeitfenster.
         public static int Run(string exe, string args, int timeoutMs, out string stdout, out string stderr, LaufKontext kontext = null)
         {
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
@@ -1018,14 +1043,38 @@ namespace Mkv2Mp4
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            Process p = kontext != null ? kontext.Starten(psi) : Process.Start(psi);
+            Process p;
+            if (kontext != null)
+            {
+                if (ProgrammendeEingeleitet)
+                {
+                    stdout = "";
+                    stderr = "Abgebrochen - Programm wird beendet.";
+                    return -1;
+                }
+                p = kontext.Starten(psi);
+            }
+            else
+            {
+                lock (ProzessLock)
+                {
+                    if (_programmendeEingeleitet)
+                    {
+                        stdout = "";
+                        stderr = "Abgebrochen - Programm wird beendet.";
+                        return -1;
+                    }
+                    p = Process.Start(psi);
+                    Prozesse.Add(p);
+                    ProzesseLeer.Reset();
+                }
+            }
             if (p == null)
             {
                 stdout = "";
                 stderr = "Abgebrochen - kein Prozess gestartet.";
                 return -1;
             }
-            if (kontext == null) lock (ProzessLock) { Prozesse.Add(p); }
             try
             {
                 Task<string> o = p.StandardOutput.ReadToEndAsync();
@@ -1045,7 +1094,14 @@ namespace Mkv2Mp4
             finally
             {
                 if (kontext != null) kontext.ProzessEntfernen(p);
-                else lock (ProzessLock) { Prozesse.Remove(p); }
+                else
+                {
+                    lock (ProzessLock)
+                    {
+                        Prozesse.Remove(p);
+                        if (Prozesse.Count == 0) ProzesseLeer.Set();
+                    }
+                }
                 p.Dispose();
             }
         }
@@ -1653,6 +1709,11 @@ $BTNSTYLE$
         private bool _schliessenNachAbbruch;
         // Genau ein Abschlussvorgang je Abbruch.
         private bool _abbruchLaeuft;
+        // Schliessvorgang: Analyseprozesse dieser Instanz werden asynchron beendet, erst danach Close().
+        private bool _schliessenBegonnen;
+        private bool _analyseBereinigungFertig;
+        private bool _analyseBereinigungLaeuft;
+        private bool _schliessenAbgeschlossen;
         private readonly object _prozessLock = new object();
 
         private TextBox _txtQuelle, _txtZiel;
@@ -1838,7 +1899,7 @@ $BTNSTYLE$
             // F-006: Das beim Start per XamlReader erzeugte Hilfsfenster bleibt als unsichtbares
             // Window in Application.Windows registriert. Dadurch greift "OnLastWindowClose" nie
             // und der Prozess lief nach dem Schliessen weiter. Deshalb hier ausdruecklich beenden.
-            Closed += delegate { Application.Current.Shutdown(); };
+            Closed += delegate { _schliessenAbgeschlossen = true; Application.Current.Shutdown(); };
             // Drag und Drop fuer Ordner/Dateien, auch direkt in die Textfelder:
             // Preview-Ereignisse am Fenster laufen vor der TextBox und verhindern das Verbotsschild.
             AllowDrop = true;
@@ -2317,6 +2378,7 @@ $BTNSTYLE$
         {
             // Jede neue Einlese-Anforderung verwirft eine fruehere Autostart-Freigabe.
             _autostartEinleseId = 0;
+            if (_schliessenBegonnen) return;
             if (_laeuft) return;
 
             string quelle = _txtQuelle.Text.Trim();
@@ -2915,6 +2977,7 @@ $BTNSTYLE$
 
         private void Starten()
         {
+            if (_schliessenBegonnen) return;
             if (_laeuft || _jobs.Count == 0) return;
             if (_spurenBearbeitet != null) return;   // offener Spurdialog: kein Laufstart
             if (_einleseLaeuft)
@@ -3988,8 +4051,18 @@ $BTNSTYLE$
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            Process p = Process.Start(psi);
-            lock (_pruefProzesse) { _pruefProzesse.Add(p); }
+            Process p;
+            // Start und Registrierung atomar gegenueber AudioPruefungBeenden/Programmende.
+            lock (_pruefProzesse)
+            {
+                if (_pruefungStopp)
+                {
+                    fehler = Texte.PruefungAbgebrochen;
+                    return -1;
+                }
+                p = Process.Start(psi);
+                _pruefProzesse.Add(p);
+            }
             try
             {
                 Task<string> err = p.StandardError.ReadToEndAsync();
@@ -4096,6 +4169,7 @@ $BTNSTYLE$
                 // Tatsaechliche Dekodierung aller Tonspuren; der Remux entscheidet ueber die
                 // Umwandlung, Befunde bleiben Hinweise.
                 int code = AudioStichprobe(j.Quelle, pos, (int)Math.Min(rest, 3000), out err);
+                if (_pruefungStopp) { grund = Texte.PruefungAbgebrochen; break; }
                 if (code == -999) { grund = Texte.PruefungZeit; break; }
                 if (code != 0 || AudioMeldungFehlerhaft(err)) dekodierHinweis = true;
             }
@@ -4128,14 +4202,26 @@ $BTNSTYLE$
             }
         }
 
-        // Laufende Pruefungen beenden (Abbruch, neues Einlesen, Programmende).
-        private void AudioPruefungBeenden()
+        // Laufende Pruefungen stoppen, ohne Prozesse zu beenden (Programmende: Bereinigung
+        // erfolgt im Hintergrund einschliesslich Kindprozessen).
+        private void AudioPruefungStoppen()
         {
             _pruefungStopp = true;
             lock (_pruefLock) { _pruefWarteschlange.Clear(); }
+        }
+
+        // Laufende Pruefungen beenden (Abbruch, neues Einlesen; schnell und nicht blockierend).
+        private void AudioPruefungBeenden()
+        {
+            AudioPruefungStoppen();
             List<Process> prozesse;
             lock (_pruefProzesse) { prozesse = new List<Process>(_pruefProzesse); }
             foreach (Process p in prozesse) { try { p.Kill(); } catch { } }
+        }
+
+        private List<Process> AudioProzesseSnapshot()
+        {
+            lock (_pruefProzesse) { return new List<Process>(_pruefProzesse); }
         }
 
         // ------------------------------------------------------------ Fehlerdiagnose
@@ -5518,8 +5604,8 @@ $BTNSTYLE$
             if (kontext != null) kontext.Abbrechen();
             List<Process> proben;
             lock (Helfer.ProzessLock) { proben = new List<Process>(Helfer.Prozesse); }
-            foreach (Process p in proben) { try { p.Kill(); } catch { } }
-            foreach (Process p in proben) { try { p.WaitForExit(3000); } catch { } }
+            foreach (Process p in proben) { try { ProzessBaumBeenden(p); } catch { } }
+            foreach (Process p in proben) { try { if (!p.HasExited) p.WaitForExit(3000); } catch { } }
 
             // Die task-eigenen Temp-Dateien werden von den Tasks im finally entfernt;
             // AbbruchWarten wartet genau darauf. Keine Datei-I/O im UI-Thread.
@@ -5801,32 +5887,111 @@ $BTNSTYLE$
         private void OnClosing(object sender, CancelEventArgs e)
         {
             if (_toast != null) _toast.IsOpen = false;
+            if (_schliessenBegonnen)
+            {
+                // Erneuter Close()-Aufruf nach der Bereinigung: erst schliessen, wenn alles beendet ist.
+                if (!_analyseBereinigungFertig || _analyseBereinigungLaeuft || _laeuft || _abbruchLaeuft)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                LaufKontext offen;
+                lock (_laufLock) offen = _laufKontext;
+                if (offen != null && !offen.IstBeendet) { e.Cancel = true; return; }
+                return;
+            }
+            _schliessenBegonnen = true;
             _einleseId++;
             _autostartEinleseId = 0;
-            AudioPruefungBeenden();
+            AudioPruefungStoppen();
+            // Analyseprozesse dieser Instanz endgueltig stoppen; keine neuen Starts mehr zulassen.
+            // Die Bereinigung laeuft im Hintergrund, damit die Oberflaeche nicht blockiert.
+            List<Process> analysen = Helfer.ProgrammendeEinleiten();
+            List<Process> audio = AudioProzesseSnapshot();
+            if (analysen.Count == 0 && audio.Count == 0)
+            {
+                _analyseBereinigungFertig = true;
+            }
+            else
+            {
+                _analyseBereinigungFertig = false;
+                AnalysenBeendenStarten(analysen, audio);
+            }
             if (_laeuft)
             {
                 e.Cancel = true;
                 _schliessenNachAbbruch = true;
                 Abbrechen();
+                return;
             }
-            else
+            LaufKontext kontext;
+            lock (_laufLock) kontext = _laufKontext;
+            if (kontext != null && !kontext.IstBeendet)
             {
-                LaufKontext kontext;
-                lock (_laufLock) kontext = _laufKontext;
-                if (kontext != null && !kontext.IstBeendet)
+                // Bereinigung laeuft noch; erst nach ihrem Abschluss schliessen.
+                e.Cancel = true;
+                _schliessenNachAbbruch = true;
+                if (!_abbruchLaeuft)
                 {
-                    // Bereinigung laeuft noch; erst nach ihrem Abschluss schliessen.
-                    e.Cancel = true;
-                    _schliessenNachAbbruch = true;
-                    if (!_abbruchLaeuft)
-                    {
-                        _abbruchLaeuft = true;
-                        kontext.Abbrechen();
-                        AbbruchWarten(kontext);
-                    }
+                    _abbruchLaeuft = true;
+                    kontext.Abbrechen();
+                    AbbruchWarten(kontext);
                 }
+                return;
             }
+            if (!_analyseBereinigungFertig) e.Cancel = true;
+        }
+
+        // Beendet ausschliesslich die eigenen Analyseprozesse (einschliesslich Kindprozesse)
+        // im Hintergrund und schliesst das Fenster erst nach vollstaendiger Bereinigung.
+        private void AnalysenBeendenStarten(List<Process> helfer, List<Process> audio)
+        {
+            if (_analyseBereinigungLaeuft) return;
+            _analyseBereinigungLaeuft = true;
+            Task.Run(new Action(delegate
+            {
+                if (helfer == null)
+                {
+                    lock (Helfer.ProzessLock) helfer = new List<Process>(Helfer.Prozesse);
+                    audio = AudioProzesseSnapshot();
+                }
+                foreach (Process p in helfer) { try { ProzessBaumBeenden(p); } catch { } }
+                foreach (Process p in audio) { try { ProzessBaumBeenden(p); } catch { } }
+                foreach (Process p in helfer) { try { if (!p.HasExited) p.WaitForExit(3000); } catch { } }
+                foreach (Process p in audio) { try { if (!p.HasExited) p.WaitForExit(3000); } catch { } }
+                bool helferLeer = Helfer.WartenAufProzesseBeendet(3000);
+                bool audioFertig = true;
+                foreach (Process p in audio)
+                {
+                    try { if (!p.HasExited) audioFertig = false; }
+                    catch { }   // bereits beendet und freigegeben
+                }
+                bool fertig = helferLeer && audioFertig;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _analyseBereinigungLaeuft = false;
+                    if (fertig)
+                    {
+                        _analyseBereinigungFertig = true;
+                        VersuchSchliessen();
+                    }
+                    else
+                    {
+                        AnalysenBeendenStarten(null, null);
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Background);
+            }));
+        }
+
+        private void VersuchSchliessen()
+        {
+            if (_schliessenAbgeschlossen || !_schliessenBegonnen) return;
+            if (!_analyseBereinigungFertig || _analyseBereinigungLaeuft) return;
+            if (_laeuft || _abbruchLaeuft) return;
+            LaufKontext kontext;
+            lock (_laufLock) kontext = _laufKontext;
+            if (kontext != null && !kontext.IstBeendet) return;
+            Close();
         }
     }
 
