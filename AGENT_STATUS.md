@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.67.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.68.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1254,6 +1254,37 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `01B740995773D90DA0B20B3ED493251F1D0D887EC9F023D893C9EDD904E1352E`); 18 vorher vorhandene EXEs
   SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.67_test.exe`; Auditbericht um Nachtrag
   FIX-053 ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.68 — FIX-054: Prozessbereinigung vervollständigen (AUD3-012 Restrisiko)
+
+- **Ursache:** Beim Schließen während laufender Konvertierung beendete `Abbrechen()` über
+  `AudioPruefungBeenden()` den Elternprozess der Audio-Schnellprüfung mit `p.Kill()`, bevor die
+  parallele Hintergrundbereinigung `ProzessBaumBeenden` ausführen konnte; deren `HasExited`-Prüfung
+  ließ Kindprozesse zurück. Dateiauswahl/Drop konnten über `HinzugefuegtUebernehmen` außerdem
+  `_pruefungStopp` zurücksetzen und die Audio-Prüfung während des Schließens neu starten.
+- **Korrektur (`src/WpfMain.cs`):** `AudioPruefungBeenden()` beendet bei `_schliessenBegonnen` nur
+  noch den Prüflauf und überlässt die Bäume der Hintergrundbereinigung; `Abbrechen()` überspringt
+  beim Schließen die konkurrierende Helfer-Liste (Konvertierung weiter über `kontext.Abbrechen()`).
+  `AudioStichprobe` nutzt bei Zeitlimit `ProzessBaumBeenden` statt `p.Kill()`. `OnDrop`,
+  `DateienHinzufuegen`, `DateienWaehlen`, `OrdnerWaehlen`, `HinzugefuegtUebernehmen`,
+  `AudioPruefungEinreihen` und `PruefArbeiterStarten` sind bei `_schliessenBegonnen` gesperrt,
+  die Audio-Einreihung zusätzlich bei `_pruefungStopp`.
+- **Tests:** Gegenprobe alter Stand 3.67 (Test-`ffmpeg` je mit Kind, Audio-Prüfung + Konvertierung):
+  3/3 Audio-Kind verwaist (z. B. App 39792, Audio 18188/39292, Konv. 26188/25180 → Kind 39292
+  blieb). Neuer Testbuild 3.68: 5/5 mit gleichzeitiger Konvertierung + Audio-Prüfung, alle 4
+  eigenen Prozesse vorher da, nachher weg (App 25076/26632/33192/18524/22116; Bereinigung
+  296/265/279/298/351 ms; je 1 Audio- und 1 Konv.-Start). Slow-Cleanup-Testcopy (900 ms):
+  `Close()` 2 ms, UI-Titel 29 ms, Klick „Durchsuchen …“ 6 ms ohne Dialog, keine neuen Starts
+  (je 1), Ende nach 1145 ms, alle 4 Prozesse weg (App 38496, Audio 664/5884, Konv. 6428/26372).
+  Fremder Test-`ffmpeg` 38592/32988 blieb unbeanstsprucht. Schließen beim Einlesen weiter OK
+  (SCAN1 4760/26868/17436, 228 ms; SCAN2 31088/24716/23488, 241 ms). Regulär 2/2, Abbruch+Neustart
+  2/2. Release-EXE 3.68: Audio/Konv. App 31452, Audio 5504/12160, Konv. 13952/26056, 285 ms, je
+  1 Start; Konvertierung 1/1.
+- **Duplikation:** `src` 0 Klone (7089 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,51 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.68.0.0, `1Ausgabe\mkv2mp4_v3.68.exe` (785.408 B, SHA-256
+  `6DB03AA0398F140588ED875AEC6415F005ABA78765A89531A8012D0831544C93`); 21 vorher vorhandene EXEs
+  SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.68_test.exe`; Auditbericht um Nachtrag
+  FIX-054 ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 

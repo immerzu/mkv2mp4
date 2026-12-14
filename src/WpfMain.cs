@@ -1952,6 +1952,7 @@ $BTNSTYLE$
 
         private void OrdnerWaehlen(TextBox feld)
         {
+            if (_schliessenBegonnen) return;
             using (var d = new System.Windows.Forms.FolderBrowserDialog())
             {
                 d.Description = Texte.OrdnerWaehlen;
@@ -2059,6 +2060,7 @@ $BTNSTYLE$
         private void OnDrop(object sender, DragEventArgs e)
         {
             e.Handled = true;
+            if (_schliessenBegonnen) return;
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (pfade == null || pfade.Length == 0) return;
@@ -2172,6 +2174,7 @@ $BTNSTYLE$
         // Oberflaeche nicht blockieren. Waehrend eines Laufs wandern neue Dateien in die Schlange.
         private void DateienHinzufuegen(string[] dateien)
         {
+            if (_schliessenBegonnen) return;
             if (dateien == null || dateien.Length == 0) return;
 
             // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist.
@@ -2219,6 +2222,7 @@ $BTNSTYLE$
         // Uebernimmt die im Hintergrund analysierten Dateien in die Liste (UI-Thread).
         private void HinzugefuegtUebernehmen(List<Job> erzeugt)
         {
+            if (_schliessenBegonnen) return;
             int neu = 0;
             List<Job> hinzu = new List<Job>();
             foreach (Job j in erzeugt)
@@ -2337,6 +2341,7 @@ $BTNSTYLE$
         // Windows-Dateiauswahl (Explorer-Stil, Mehrfachauswahl, MKV-Filter).
         private void DateienWaehlen()
         {
+            if (_schliessenBegonnen) return;
             // Waehrend eines Laufs werden neue Dateien nur ergaenzt, nicht neu eingelesen.
             Microsoft.Win32.OpenFileDialog d = new Microsoft.Win32.OpenFileDialog();
             d.Title = Texte.DateienWaehlen;
@@ -3995,6 +4000,7 @@ $BTNSTYLE$
 
         private void AudioPruefungEinreihen(IEnumerable<Job> jobs)
         {
+            if (_schliessenBegonnen || _pruefungStopp) return;
             if (jobs == null) return;
             List<Job> liste = new List<Job>();
             foreach (Job j in jobs)
@@ -4007,6 +4013,7 @@ $BTNSTYLE$
 
         private void PruefArbeiterStarten()
         {
+            if (_schliessenBegonnen || _pruefungStopp) return;
             lock (_pruefLock)
             {
                 while (_pruefAktiv < PruefParallel && _pruefWarteschlange.Count > 0)
@@ -4073,7 +4080,9 @@ $BTNSTYLE$
                 }));
                 if (!p.WaitForExit(timeoutMs))
                 {
-                    try { p.Kill(); } catch { }
+                    // Vollstaendigen Baum beenden, damit auch hier kein Kind des Pruefprozesses
+                    // zurueckbleibt (kein reines p.Kill() des Elternprozesses).
+                    try { ProzessBaumBeenden(p); } catch { }
                     fehler = Texte.PruefungZeit;
                     return -999;
                 }
@@ -4214,6 +4223,10 @@ $BTNSTYLE$
         private void AudioPruefungBeenden()
         {
             AudioPruefungStoppen();
+            // Waehrend des Schliessens beendet die Hintergrundbereinigung die vollstaendigen
+            // Prozessbaeume. Ein vorschnelles p.Kill() des Elternprozesses wuerde deren
+            // Kindprozesse der Baumbereinigung entziehen.
+            if (_schliessenBegonnen) return;
             List<Process> prozesse;
             lock (_pruefProzesse) { prozesse = new List<Process>(_pruefProzesse); }
             foreach (Process p in prozesse) { try { p.Kill(); } catch { } }
@@ -5600,12 +5613,17 @@ $BTNSTYLE$
             Protokoll.Schreibe(ProtokollStufe.Warnung, "Abbruch angefordert: " + AktiveAnzahl()
                 + " Datei(en) aktiv, " + _warteschlange.Count + " wartend.");
 
-            // Lauf-Prozesse (ffmpeg/ffprobe) und Analyse-Prozesse des Einlesens beenden.
+            // Lauf-Prozesse (ffmpeg/ffprobe) beenden. Analyse- und Audio-Pruefprozesse werden beim
+            // Programmende ausschliesslich von der Hintergrundbereinigung als vollstaendige
+            // Prozessbaeume beendet (keine konkurrierenden Einzel-Kills).
             if (kontext != null) kontext.Abbrechen();
-            List<Process> proben;
-            lock (Helfer.ProzessLock) { proben = new List<Process>(Helfer.Prozesse); }
-            foreach (Process p in proben) { try { ProzessBaumBeenden(p); } catch { } }
-            foreach (Process p in proben) { try { if (!p.HasExited) p.WaitForExit(3000); } catch { } }
+            if (!_schliessenBegonnen)
+            {
+                List<Process> proben;
+                lock (Helfer.ProzessLock) { proben = new List<Process>(Helfer.Prozesse); }
+                foreach (Process p in proben) { try { ProzessBaumBeenden(p); } catch { } }
+                foreach (Process p in proben) { try { if (!p.HasExited) p.WaitForExit(3000); } catch { } }
+            }
 
             // Die task-eigenen Temp-Dateien werden von den Tasks im finally entfernt;
             // AbbruchWarten wartet genau darauf. Keine Datei-I/O im UI-Thread.

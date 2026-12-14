@@ -94,7 +94,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Bei langsamen/Netzwerk- oder hängenden Dateien friert die Oberfläche bis zu 60 s je Datei (bzw. 120 s bei Dateiinfo), auch bei Mehrfachauswahl von Audiodateien. **Codebefund** (mit lokalen Dateien jeweils < 1 s, daher nicht als Blockade gemessen).
 - **Korrekturhinweis:** Analyse in `Task.Run` auslagern, Abbruch/Effekt-Hinweis vorsehen; Ergebnisse über Dispatcher einsammeln.
 
-### AUD3-012 — P2 — Schließen während des Einlesens lässt `ffprobe`-Prozesse verwaisen — **behoben in v3.67 (FIX-053)**
+### AUD3-012 — P2 — Schließen während des Einlesens lässt `ffprobe`-Prozesse verwaisen — **behoben in v3.67/v3.68 (FIX-053/FIX-054)**
 - **Fundstelle:** `OnClosing` 5762–5790: `AudioPruefungBeenden()` wird gerufen, `Helfer.Prozesse` aber nur innerhalb `Abbrechen()` (5484–5488), das bei `_laeuft == false` nicht läuft. `Helfer.Run` registriert Prozesse ohne Laufkontext in `Helfer.Prozesse` (1028); `Analysiere`/`Probe` 4376–4378 laufen beim Einlesen mit `kontext == null` (2316, 2346); `AudioStichprobe` hat eigene Liste.
 - **Nachweis:** Separate EXE-Kopie mit Test-`ffprobe.exe` (schläft 20 s) im selben Ordner; `-quelle tests\slowscan`: vor Schließen 1 `ffprobe` (PID 37260); `CloseMainWindow` → App beendet (`True`); 500 ms später lebte PID 37260 unverändert weiter; manuell beendet. (Testwerkzeug und Prozess danach entfernt.)
 - **Auswirkung:** Verwaiste `ffprobe`-Prozesse lesen Quellen weiter bzw. können auf Netzwerkfreigaben lange hängen; der 60-s-Timeout im beendeten Elternprozess greift nicht mehr. Kein Datenverlust.
@@ -357,5 +357,59 @@ werden beendet; keine Änderung an Konvertierungslogik, Oberfläche, Spurauswahl
   `01B740995773D90DA0B20B3ED493251F1D0D887EC9F023D893C9EDD904E1352E`; 18 vor Auftrag vorhandene
   EXEs unverändert (SHA-256); neu zusätzlich `dist\test\mkv2mp4_v3.67_test.exe` und die beiden
   3.67-Release-Ablagen.
+
+**Verbleibend:** Die übrigen Auditbefunde AUD3-002…011 und AUD3-013…017 bleiben unverändert offen.
+
+## 14. Nachtrag FIX-054 (2026-12-14, v3.68)
+
+**AUD3-012 vollständig geschlossen (Restrisiko bei gleichzeitiger Konvertierung und Audio-Schnellprüfung).**
+- **Ursache:** Beim Schließen während eines Laufs rief `OnClosing` über `Abbrechen()` die
+  `AudioPruefungBeenden()` auf, die den Elternprozess der Audio-Prüfung per `p.Kill()` beendete,
+  bevor die parallele Hintergrundbereinigung `ProzessBaumBeenden` (taskkill `/T`) ausführen konnte.
+  Deren `HasExited`-Prüfung übersprang danach den Baum-Kill; Kindprozesse des Audio-Prüfprozesses
+  blieben zurück. Zusätzlich konnten Dateiauswahl/Drag-and-drop über `HinzugefuegtUebernehmen`
+  `_pruefungStopp = false` setzen und die Audio-Prüfung während des Schließens neu aktivieren.
+- **Korrektur (`src/WpfMain.cs`):** `AudioPruefungBeenden()` beendet bei `_schliessenBegonnen` nur
+  noch den Prüflauf (`AudioPruefungStoppen`) und überlässt die Prozessbäume ausschließlich der
+  Hintergrundbereinigung; `Abbrechen()` überspringt beim Schließen ebenfalls die konkurrierende
+  Helfer-Prozessliste (Konvertierungsprozesse werden weiter über `kontext.Abbrechen()` beendet).
+  `AudioStichprobe` beendet bei Zeitlimit den vollständigen Baum per `ProzessBaumBeenden` statt
+  `p.Kill()`. `OnDrop`, `DateienHinzufuegen`, `DateienWaehlen`, `OrdnerWaehlen`,
+  `HinzugefuegtUebernehmen`, `AudioPruefungEinreihen` und `PruefArbeiterStarten` sind bei
+  `_schliessenBegonnen` gesperrt; `AudioPruefungEinreihen`/`PruefArbeiterStarten` zusätzlich bei
+  gesetztem `_pruefungStopp`.
+- **Reproduktion mit alter EXE 3.67** (Test-`ffmpeg` mit Kind; gleichzeitig Audio-Prüfung und
+  Konvertierung; 3/3): App 39792, Audio 18188/39292, Konv. 26188/25180 → nach Schließen
+  Audio-Kind 39292 verwaist; App 32828, Audio 12320/38604, Konv. 37708/40312 → 38604 verwaist;
+  App 25076, Audio 20884/34544, Konv. 30020/40188 → 34544 verwaist (jeweils Eltern/Konvertierung weg).
+- **5 Läufe neuer Testbuild 3.68** (Audio-Prüfung + Konvertierung gleichzeitig, Test-`ffmpeg` je mit
+  Kind; je genau 1 Audio- und 1 Konvertierungsstart; alle 4 eigenen Prozesse vor Schließen am Leben,
+  danach keiner mehr; App beendet):
+  | Lauf | App-PID | Audio (Eltern/Kind) | Konv. (Eltern/Kind) | Bereinigung |
+  |---|---|---|---|---|
+  | AC1 | 25076 | 28380 / 7396 | 31276 / 36220 | 296 ms |
+  | AC2 | 26632 | 29284 / 33504 | 38572 / 3272 | 265 ms |
+  | AC3 | 33192 | 38660 / 33092 | 2480 / 24232 | 279 ms |
+  | AC4 | 18524 | 28396 / 35796 | 40068 / 40716 | 298 ms |
+  | AC5 | 22116 | 38528 / 37588 | 20468 / 24096 | 351 ms |
+- **Schließbereinigung/UI/Dateiauswahl** (Testcopy mit 900 ms Verzögerung in der
+  Hintergrundbereinigung): App 38496, Audio 664/5884, Konv. 6428/26372; `Close()` kehrte nach 2 ms
+  zurück, UI-Titel nach 29 ms lesbar, Klick auf „Durchsuchen …“ (Dateiauswahl) nach 6 ms beantwortet,
+  kein Dialog geöffnet (0/0), keine neuen Starts (Audio 1, Konv. 1), App nach 1145 ms beendet, alle
+  4 Prozesse danach weg.
+- **Fremdprozess:** fremder Test-`ffmpeg` 38592 mit Kind 32988 blieb während/nach dem Schließen am
+  Leben; eigener Lauf App 26524 mit 35392/14464/31600/5100 danach vollständig beendet.
+- **Schließen während Einlesen weiterhin OK:** SCAN1 App 4760, Test-`ffprobe` 26868, Kind 17436 →
+  nach 228 ms alles weg; SCAN2 App 31088, Test-`ffprobe` 24716, Kind 23488 → nach 241 ms alles weg.
+- **Regulärer Betrieb:** 2 Dateien konvertiert „2 von 2“; Abbruch zweier großer Dateien (0 MP4,
+  0 `.part`, 0 ffmpeg) + Neustart „2 von 2“.
+- **Release-EXE 3.68 Stichprobe:** Audio/Konv. App 31452, Audio 5504/12160, Konv. 13952/26056 →
+  nach 285 ms alle 4 weg, je 1 Start; reguläre Konvertierung „1 von 1“.
+- **Duplikation:** jscpd 5.4.3 — `src` 0 Klone (7089 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,51 %),
+  nur `legacy/`.
+- **Version 3.68.0.0**, `1Ausgabe\mkv2mp4_v3.68.exe`: 785.408 B, SHA-256
+  `6DB03AA0398F140588ED875AEC6415F005ABA78765A89531A8012D0831544C93`; 21 vor Auftrag vorhandene
+  EXEs unverändert (SHA-256); neu zusätzlich `dist\test\mkv2mp4_v3.68_test.exe` und die beiden
+  3.68-Release-Ablagen.
 
 **Verbleibend:** Die übrigen Auditbefunde AUD3-002…011 und AUD3-013…017 bleiben unverändert offen.
