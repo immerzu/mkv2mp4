@@ -1864,8 +1864,8 @@ $BTNSTYLE$
             {
                 if (_autostart)
                 {
-                    _startNachEinlesen = true;
-                    Einlesen(false);
+                    // Freigabe wird erst an den tatsaechlich gestarteten Einlesevorgang gebunden.
+                    Einlesen(false, true);
                 }
                 else if (!string.IsNullOrEmpty(_startQuelle))
                 {
@@ -2306,13 +2306,17 @@ $BTNSTYLE$
         // ------------------------------------------------------------ Einlesen
 
         private int _einleseId;
-        private bool _startNachEinlesen;
+        // Einlese-ID, fuer die nach erfolgreichem Einlesen automatisch gestartet werden darf (0 = keine).
+        private int _autostartEinleseId;
         private bool _einleseLaeuft;
 
         // Startet das Einlesen im Hintergrund: Suche und ffprobe-Analyse laufen ausserhalb des
         // UI-Threads, die Oberflaeche bleibt bedienbar. Ein neues Einlesen entwertet das alte.
-        private void Einlesen(bool mitMeldung)
+        // startNachEinlesen gilt nur fuer genau diesen Aufruf und nur bei gueltiger Quelle.
+        private void Einlesen(bool mitMeldung, bool startNachEinlesen = false)
         {
+            // Jede neue Einlese-Anforderung verwirft eine fruehere Autostart-Freigabe.
+            _autostartEinleseId = 0;
             if (_laeuft) return;
 
             string quelle = _txtQuelle.Text.Trim();
@@ -2323,6 +2327,7 @@ $BTNSTYLE$
             }
 
             int id = ++_einleseId;
+            if (startNachEinlesen) _autostartEinleseId = id;
             _einleseLaeuft = true;
             AudioPruefungBeenden();
             _pruefungStopp = false;
@@ -2348,6 +2353,7 @@ $BTNSTYLE$
                 {
                     if (id != _einleseId) return;
                     _einleseLaeuft = false;
+                    if (_autostartEinleseId == id) _autostartEinleseId = 0;
                     SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                     Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
                 }));
@@ -2369,13 +2375,17 @@ $BTNSTYLE$
             Dispatcher.Invoke(new Action(delegate
             {
                 if (id != _einleseId) return;
-                EinlesenUebernehmen(jobs, uebersprungen, mitMeldung);
+                EinlesenUebernehmen(jobs, uebersprungen, mitMeldung, id);
             }));
         }
 
         // Uebernimmt die im Hintergrund erzeugten Jobs in die sichtbare Liste (UI-Thread).
-        private void EinlesenUebernehmen(List<Job> jobs, int uebersprungen, bool mitMeldung)
+        private void EinlesenUebernehmen(List<Job> jobs, int uebersprungen, bool mitMeldung, int id)
         {
+            // Autostart-Freigabe einmalig verbrauchen; nur der urspruenglich vorgesehene Scan
+            // (gleiche Einlese-ID) darf starten, keine spaetere oder ersetzte Anforderung.
+            bool startNachEinlesen = _autostartEinleseId == id;
+            _autostartEinleseId = 0;
             _einleseLaeuft = false;
             _jobs.Clear();
             _alleJobs.Clear();
@@ -2407,11 +2417,7 @@ $BTNSTYLE$
                 "Eingelesen: " + _anzahlGesamt + " Datei(en)"
                 + (uebersprungen > 0 ? ", " + uebersprungen + " Ordner ohne Zugriff" : ""));
             if (mitMeldung) StatusPruefen();
-            if (_startNachEinlesen)
-            {
-                _startNachEinlesen = false;
-                if (_jobs.Count > 0) Starten();
-            }
+            if (startNachEinlesen && _jobs.Count > 0) Starten();
         }
 
         // Eine eingelesene Datei mit Ziel und Spuren protokollieren.
@@ -5496,6 +5502,7 @@ $BTNSTYLE$
                 kontext = _laufKontext;
             }
             _einleseId++;
+            _autostartEinleseId = 0;
             AudioPruefungBeenden();
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
             _fertigBytes = 0;
@@ -5795,6 +5802,7 @@ $BTNSTYLE$
         {
             if (_toast != null) _toast.IsOpen = false;
             _einleseId++;
+            _autostartEinleseId = 0;
             AudioPruefungBeenden();
             if (_laeuft)
             {

@@ -117,7 +117,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Einträge verschwinden aus der Liste (Dateien unangetastet); inkonsistenter Zustand. Kein Datenverlust.
 - **Korrekturhinweis:** Eigene Einlese-ID für Add-Läufe oder Zusammenführen statt Leeren; Drop/Dateiauswahl während `_einleseLaeuft` puffern.
 
-### AUD3-016 — P4 — `-autostart` mit ungültigem Quellordner startet späteren manuellen Scan unerwartet
+### AUD3-016 — P4 — `-autostart` mit ungültigem Quellordner startet späteren manuellen Scan unerwartet — **behoben in v3.66 (FIX-052)**
 - **Fundstelle:** `Loaded` 1850–1854 setzt `_startNachEinlesen = true` vor `Einlesen(false)`; `Einlesen` 2303–2308 kehrt bei ungültigem Ordner ohne Rücksetzen zurück; `EinleseUebernehmen` 2395–2399 startet dann bei irgendeinem späteren erfolgreichen Einlesen automatisch.
 - **Nachweis:** Code.
 - **Auswirkung:** Bei Aufruf mit `-autostart` und ungültigem Pfad beginnt ein später manuell ausgelöster Scan ohne „Start“-Klick zu konvertieren. Kein Datenverlust (Überschreibschutz/Fragen bleiben).
@@ -280,3 +280,32 @@ früherer Läufe ab.
 **Verbleibend:** Die übrigen Auditbefunde AUD3-002…017 sind nicht Teil dieses Auftrags und bleiben
 unverändert offen (u. a. Statuszählung „ohne Untertitelspur(en)“ bei AUD3-003, die auch im UT-Test
 weiterhin erscheint).
+
+## 12. Nachtrag FIX-052 (2026-12-14, v3.66)
+
+**AUD3-016 ist behoben.** `_startNachEinlesen` (globales Bool) wurde durch `_autostartEinleseId` ersetzt
+(0 = keine Freigabe). `Einlesen(bool mitMeldung, bool startNachEinlesen = false)` verwirft am Anfang
+jede frühere Freigabe; nur ein gültiger Aufruf mit `startNachEinlesen == true` (aus `Loaded` bei
+`-autostart`) bindet die Freigabe an die neu vergebene Einlese-ID. `EinleseUebernehmen(..., id)`
+verbraucht die Freigabe einmalig und startet nur, wenn `_autostartEinleseId == id` (und Jobs
+vorhanden sind). Fehlerpfad in `EinleseArbeit` sowie `Abbrechen()` und `OnClosing()` löschen die
+Freigabe zusätzlich (jeweils nur passend zur ID bzw. global beim Lauf-/Fensterende).
+
+**Nachweise (Testbuild `dist\test\mkv2mp4_v3.66_test.exe`):** Je 3 Läufe, alle 15/15 OK:
+- **A:** `-autostart` mit ungültiger Quelle, danach gültigen Ordner per „Neu einlesen“ geladen:
+  jeweils 1 Zeile, 0 MP4 und 0 neue Logs vor „Start“; nach Klick „Start“ genau 1 Lauf „1 von 1“.
+  Gegenprobe mit Alter EXE 3.65: 1 MP4/Log vor „Start“ (Fehler reproduziert).
+- **B:** laufender `-autostart`-Scan (150 Dateien) durch manuelles „Neu einlesen“ eines anderen
+  Ordners ersetzt: 0 MP4/Logs vor „Start“, nach „Start“ genau 1 Lauf „1 von 1“.
+- **C:** gültige Quelle mit `-autostart`: automatisch genau 1 Lauf, 1 MP4, „1 von 1 Datei(en) fertig“.
+- **D:** reguläres manuelles Einlesen über „Neu einlesen“: 0 MP4/Logs vor „Start“, danach „1 von 1“.
+- **E:** fehlgeschlagener Autostart-Scan (Zugriff verweigert, Status „Fehler beim Einlesen: …“),
+  danach manueller Scan eines gültigen Ordners: 0 MP4/Logs vor „Start“, danach genau 1 Lauf „1 von 1“.
+- Release-EXE 3.66 Stichprobe A und C: kein Autostart vor „Start“ bzw. automatisch „1 von 1“.
+- jscpd 5.4.3: `src` 0 Klone; Gesamtrepo 5 Klone (46 Zeilen, 0,52 %), ausschließlich `legacy/`.
+- Version 3.66.0.0, `1Ausgabe\mkv2mp4_v3.66.exe`: 782.848 B, SHA-256
+  `F7FD7605154ED13042123D7F366A1879C2D18436E76C98A8622754F21B914CB2`; 15 vor Auftrag vorhandene
+  EXEs unverändert (SHA-256); neu zusätzlich `dist\test\mkv2mp4_v3.66_test.exe` und die beiden
+  3.66-Release-Ablagen.
+
+**Verbleibend:** Die übrigen Auditbefunde AUD3-002…015 und AUD3-017 bleiben unverändert offen.

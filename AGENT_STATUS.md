@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.65.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.66.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1199,6 +1199,30 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `168203FBA5D8899AE19E03C8973D2BC20ADB0F228D403FB7CA691112F7C8BBD6`); 13 vorher vorhandene EXEs
   SHA-256-identisch (inkl. `dist\test\mkv2mp4_v3.65_test.exe` unverändert); Auditbericht
   `MKV-MP4-AUDIT-003.md` um Nachtrag FIX-051 ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.66 — FIX-052: Unbeabsichtigten Autostart verhindern (AUD3-016)
+
+- **Ursache:** Globales Bool `_startNachEinlesen` blieb bei ungültiger Quelle, Fehler oder ersetztem
+  Scan stehen und löste bei irgendeinem späteren manuellen Einlesen `Starten()` aus.
+- **Korrektur (`src/WpfMain.cs`):** `_startNachEinlesen` → `_autostartEinleseId` (0 = keine Freigabe).
+  `Einlesen(bool mitMeldung, bool startNachEinlesen = false)` verwirft am Anfang jede frühere Freigabe
+  und bindet eine neue nur bei gültiger Quelle an die neue Einlese-ID; `Loaded` ruft bei `-autostart`
+  `Einlesen(false, true)`. `EinleseUebernehmen(..., id)` verbraucht die Freigabe einmalig und startet
+  nur bei `_autostartEinleseId == id` und vorhandenen Jobs. Fehlerpfad in `EinleseArbeit`,
+  `Abbrechen()` und `OnClosing()` löschen die Freigabe zusätzlich. Keine Änderung an Konvertierung,
+  Spurauswahl, Oberfläche, Quellschutz oder Buildskript.
+- **Tests (Testbuild 3.66, je 3 Läufe, 15/15 OK):** A ungültige Quelle mit `-autostart` → manuell:
+  vor „Start“ 0 MP4/0 Logs, danach genau 1 Lauf „1 von 1“; B laufender 150-Dateien-Autostart-Scan
+  durch manuellen Scan eines anderen Ordners ersetzt: vor „Start“ 0 MP4/0 Logs, danach „1 von 1“;
+  C gültige Quelle mit `-autostart`: automatisch „1 von 1“; D manuelles Einlesen: vor „Start“
+  0 MP4/0 Logs, danach „1 von 1“; E fehlgeschlagener Autostart-Scan (Zugriff verweigert) → manuell:
+  vor „Start“ 0 MP4/0 Logs, danach „1 von 1“. Gegenprobe mit Alter EXE 3.65: reproduzierte den
+  Fehler (1 MP4/Log vor „Start“). Release-EXE 3.66 Stichprobe A/C OK.
+- **Duplikation:** `src` 0 Klone; Gesamtrepo 5 Klone (46 Zeilen, 0,52 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.66.0.0, `1Ausgabe\mkv2mp4_v3.66.exe` (782.848 B, SHA-256
+  `F7FD7605154ED13042123D7F366A1879C2D18436E76C98A8622754F21B914CB2`); 15 vorher vorhandene EXEs
+  SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.66_test.exe`; Auditbericht um Nachtrag
+  FIX-052 ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 
