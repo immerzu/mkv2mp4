@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-12, v3.64.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.64.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1141,6 +1141,36 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Stand: Version 3.64.0.0, `1Ausgabe\mkv2mp4_v3.64.exe` (782.336 B, SHA-256
   `5A2D7F1D0028CA14376FBE40DBD8E0C2482594B67B6DDA5EF550483830BF469C`); Checkliste
   `MKV-MP4-FIX-050-CHECKLISTE.md`; Commit und Push auf `main`; kein Tag, kein Release.
+
+### AUDIT-003 — Vollaudit v3.64 (2026-12-14)
+
+- **Grundlagen:** `MKV-MP4-AUDIT-003.md` (Bericht), `MKV-MP4-AUDIT-003-CHECKLISTE.md` (50 Prüfpunkte:
+  22 bestanden, 12 Befund, 14 teilweise, 2 nicht prüfbar). Ausgangscommit
+  `0bc45f8f1b945ae57725546387408d953f15f901`; nur Doku geändert, kein Code/keine EXE/keine Version.
+- **Befunde (17: 5× P2, 7× P3, 5× P4, kein P0/P1):**
+  - P2: **AUD3-001** Zähl-Race bei parallelem Laufabschluss (3 fertige MP4, Log „2 von 3“);
+    **AUD3-002** Ordnerscan nimmt `.mkvx`/`.mkv2` mit (Wildcard `*.mkv` unter .NET 4.8);
+    **AUD3-010** Drop-Ordnersuche synchron im UI-Thread; **AUD3-011** synchrone Audio-/Dateiinfo-Analyse;
+    **AUD3-012** verwaiste `ffprobe`-Prozesse beim Schließen während des Einlesens (praktisch belegt).
+  - P3: **AUD3-003** „Fertig (ohne UT)“ trotz enthaltener/exportierter UT; **AUD3-004** Paralleleinstellung
+    während des Laufs wirkungslos („Aktiv: 3/1“); **AUD3-005** verworfene Tonspuren ohne Job-Hinweis;
+    **AUD3-006** erste UT im MP4 zusätzlich `default=1` (ffmpeg-Muxer); **AUD3-007** EN-Oberfläche im
+    Spurdialog/Dateiinfo teilweise deutsch; **AUD3-008** sensible Angaben in `AGENT_STATUS.md`
+    (Zeilen 80, 157, 378, 607); **AUD3-009** `HANDOVER.md` veraltet (v3.50/v3.07).
+  - P4: **AUD3-013** toter Code/unvollständige UT-Prozessabmeldung; **AUD3-014** `TempLoeschen` ohne
+    Retry; **AUD3-015** Add während Einlesen kann verworfen werden; **AUD3-016** `-autostart`-Flag bei
+    ungültiger Quelle; **AUD3-017** Portable-/Schreibfehler-Randfälle.
+- **Bestätigte Stärken:** Multi-Spur-Remux verlustfrei (Streamhashes Video/Audio identisch), Metadaten/
+  Kapitel/Zeitstempel, Forced-SRT→mov_text, UT-Export ohne Überschreiben, externe Tonspuren ohne
+  `-shortest`, Hardlink-Quellschutz, Schutz vorhandener MP4, Abbruch ohne Reste (alte MP4 byte-identisch),
+  Pause/Fortsetzen/Neustart, Overlay/Button DE/EN, Build-Kollisionswächter.
+- **Nachprüfung:** AUDIT-001 alle 8 behoben; AUDIT-002 13 behoben/dokumentiert, AUD2-009 teilweise
+  wieder offen (HANDOVER), AUD2-014 dokumentiert.
+- **Duplikation:** jscpd 5.4.3 — `src` 0 Klone; Gesamtrepo 5 Klone (46 Zeilen, 0,53 %) nur `legacy/`.
+- **Messwerte:** Start 383 ms; 114,8 MB: Remux 0,4 s, Prüfung 0,3 s; 3 parallel × 114,8 MB: 1,41 s,
+  max. 141 MB RAM; Audio-Prüfung 82–214 ms.
+- **Unverändert:** 13 EXEs byte-identisch (SHA-256), Quellcode/Version unverändert; keine Actions,
+  kein Tag/Release/Force-Push. Testreste in `%TEMP%\opencode\audit003` entfernt.
 
 ### AUDIT-001 (2026-12-02)
 

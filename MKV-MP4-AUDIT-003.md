@@ -1,0 +1,253 @@
+# mkv2mp4 — Auditbericht AUDIT-003
+
+Datum: 2026-12-14 · Version 3.64.0.0 · Ausgangscommit `0bc45f8f1b945ae57725546387408d953f15f901`
+Prüfer: Agent · Prüfart: Vollaudit (gesamter aktiver Code, isolierte Praxis tests, Online-Primärquellen)
+Checkliste: `MKV-MP4-AUDIT-003-CHECKLISTE.md` (50 Prüfpunkte)
+
+## 1. Umfang und Methode
+
+| | |
+|---|---|
+| Untersucht | `src/WpfMain.cs` (6866 Zeilen, 327.157 B; 28 Typen, 259 Methodentreffer), `src/VersionInfo.cs` (6), `src/app.manifest` (24), `build.ps1` (131), `tools/make-icon.ps1` (108), `version.txt` |
+| Dokumentation | `AGENTS.md`, `README.md` (DE/EN/RU), `HANDOVER.md`, `AGENT_STATUS.md`, `RELEASE_NOTES.md`, Checklisten/Audits 001–002 |
+| Nicht Teil des Builds | `legacy/*` (historische WinForms/PowerShell-Fassung) — erfasst, nicht auditiert |
+| Praktisch | Arbeitskopie der Release-EXE in `%TEMP%\opencode\audit003\bin`; synthetische Medien; UIA-Automation; ein Test-`ffprobe.exe` (20 s Schlaf) für den Prozesswaisen-Test |
+| Nicht verändert | Produktivcode, Version, `src/VersionInfo.cs`, `version.txt`, sämtliche EXEs, Nutzerdateien; nur Auditdokumentation und `AGENT_STATUS.md` |
+| Buildskript | nicht gebaut; Kollisionswächter praktisch geprüft (Release, `-Test`, falsche Version brechen vor jeder Änderung ab; Quellen/EXEs danach identisch) |
+
+Alle 50 Prüfpunkte haben einen Status. Jeder Befund hat ID, Priorität, Codefundstelle, Ursache, Auswirkung und Nachweis.
+Kein P0, kein P1.
+
+## 2. Ergebnis im Überblick
+
+**50 Prüfpunkte: 22 bestanden, 12 mit Befund, 14 teilweise geprüft, 2 nicht prüfbar, 0 nicht anwendbar.**
+
+**17 eigenständige Befunde: 5 × P2, 7 × P3, 5 × P4.**
+
+Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konvertierung, UT-Extraktion, Temp+atomarer Ersatz, Quellenschutz, Pause/Abbruch) sind praktisch tragfähig. Die wichtigsten neuen Befunde betreffen einen Zähl-Race beim Laufabschluss (AUD3-001), die Dateiendungsprüfung beim Ordnerscan (AUD3-002), zwei UI-Blockaden (AUD3-010/011) und eine Prozesswaise beim Schließen während des Einlesens (AUD3-012). Die übrigen Befunde betreffen Statusmeldungen, i18n und Dokumentation.
+
+## 3. Befundregister
+
+### AUD3-001 — P2 — Vorzeitiger Laufabschluss bei parallelen Dateien: Zusammenfassung zählt zu wenige Dateien
+- **Fundstelle:** `src/WpfMain.cs` — `Arbeite` setzt `j.Status = JobStatus.Fertig` im Hintergrund-Task (3404), Zeitstempel/UT-Extraktion/Hinweis folgen erst danach (3406–3415); die UI-Buchführung (`_anzahlFertig++`, Entfernen aus `_jobs`, Slot frei) läuft im Dispatcher-Callback (3465–3488). `AktiveAnzahl()` (5452–5457) zählt nur `Aktiv`/`Pruefung`; `StarteNaechsten()` plant `Abschluss()` bei `AktiveAnzahl() == 0` (3197–3203); `Abschluss()` verwendet `_anzahlFertig` (5586–5618).
+- **Ursache:** Lücke zwischen Statuswechsel auf `Fertig` (Hintergrund) und UI-Finalisierung. Ein bereits auf `Fertig` gesetztes, aber noch nicht finalisiertes Datei zählt nicht mehr als aktiv; ein anderer Callback kann den Abschluss planen, bevor alle Finalisierungen gebucht sind. Der Abschluss kann auch laufen, während ein `Fertig`-Job noch Zeitstempel/UT-Extraktion/Hinweis erledigt.
+- **Nachweis:** Lauf `tests\extension` (3 Dateien, 3 parallel): 3 MP4 erzeugt, 3 Logzeilen „Fertig: …“, Abschlusszeile „Lauf beendet nach 0 s: **2 von 3** Datei(en) fertig“ (`bin\log\mkv2mp4_2026-12-14_16-14-58.log`). Andere Läufe (5×, 3×) zeigten 5/5 bzw. 3/3 — der Fehler ist zeitabhängig und reproduzierbar aufgetreten.
+- **Auswirkung:** Falsche Zusammenfassung/Zähler im Protokoll und in der Statuszeile; im Extremfall Protokollspeicherung vor Abschluss der UT-Extraktion. Kein Datenverlust an der MP4.
+- **Korrekturhinweis:** Abschluss erst zulassen, wenn keine Task-Finalisierung/Slot mehr offen ist (z. B. offene Finalisierungen zählen oder Statuswechsel und Buchführung im selben Dispatcher-Schritt; `_jobs.Remove`/`_anzahlFertig` als Abschlusskriterium nutzen).
+
+### AUD3-002 — P2 — Ordnerscan erfasst auch `.mkvx`/`.mkv2` (Wildcard-Verhalten von `Directory.GetFiles`)
+- **Fundstelle:** `MainWindow.SucheMkv` 2457 (`Directory.GetFiles(aktuell, "*.mkv", TopDirectoryOnly)`), `EinleseArbeit` 2346 (`ErzeugeJob(f)` ohne erneute Endungsprüfung), `ErzeugeJob` 2029–2092; `DateienHinzufuegen` prüft dagegen streng auf `.mkv` (2111).
+- **Ursache:** Unter .NET Framework 4.8 liefert das Muster `*.mkv` auf einem Volume mit 8.3-Namen auch Dateien, deren Endung mit `.mkv` beginnt. Praktisch geprüft: `[IO.Directory]::GetFiles(dir, '*.mkv')` in Windows PowerShell 5.1 lieferte `a.mkv`, `b.mkvx`, `d.MKV`; `c.mkv.bak` nicht. Der Ordnerscan nutzt das Ergebnis ungefiltert.
+- **Nachweis:** `tests\extension` mit `a.mkv`, `b.mkvx`, `c.mkv2`, `d.mkv.bak` (alle MKV-Inhalt): Die App las 3 Dateien ein und erzeugte `a.mp4`, `b.mp4`, `c.mp4`; Log „Datei: b.mkvx … Ziel: b.mp4“, „Datei: c.mkv2 … Ziel: c.mp4“; `.mkv.bak` blieb unberücksichtigt.
+- **Auswirkung:** Nicht als MKV vorgesehene Dateien werden analysiert und bei passendem Inhalt konvertiert (zusätzliche MP4s). Vorhandene MP4s werden nicht still überschrieben (Überschreibschutz greift). Kein Datenverlust beobachtet.
+- **Korrekturhinweis:** Nach `GetFiles` exakt `Path.GetExtension(f)` auf `.mkv` (OrdinalIgnoreCase) filtern — zentral in `SucheMkv` und/oder `ErzeugeJob`.
+
+### AUD3-003 — P3 — „Fertig (ohne UT)“ und „ohne Untertitelspur(en)“ trotz enthaltener/exportierter Untertitel
+- **Fundstelle:** `ErzeugeJob` 2086 und `Starten` 3059–3063 zählen jede Untertitelspur der Quelle in `j.Untertitel`; `Texte.Status` 555–557 zeigt bei `untertitel > 0` „Fertig (ohne UT)“; `Arbeite`-finally 3477 und `Texte.AbschlussLinks` 514–525 („ohne Untertitelspur(en)“); `HinweisAuswahl` 5254–5273 überspringt extrahierte Untertitel (5262).
+- **Nachweis:** `multi.mkv` (2 SRT, davon 1 forced) → MP4 enthält `mov_text` mit `forced=1`; Protokoll endet dennoch mit „1 von 1 Datei(en) fertig, **1 ohne Untertitelspur(en)**“. `ui_extract`: SRT zusätzlich als `multi.deu.2.srt` exportiert, wieder Meldung „1 ohne Untertitelspur(en)“. Die Untertitelspur ist im MP4 nachweislich vorhanden (ffprobe).
+- **Auswirkung:** Irreführende Statuszelle/Tooltip/Zusammenfassung; ein Nutzer hält enthaltene Untertitel für fehlend.
+- **Korrekturhinweis:** Getrennt zählen, ob Untertitel in die MP4 übernommen oder exportiert wurden; „ohne UT“ nur bei tatsächlich nicht übernommenen/gescheiterten Untertiteln.
+
+### AUD3-004 — P3 — Paralleleinstellung während eines Laufs wirkungslos; Anzeige „Aktiv: 3/1“
+- **Fundstelle:** `CmbParallel` wird nach Initialisierung (1741–1742) nie gesperrt; `ParallelAnzahl()` 2779–2785 wird nur in `Starten` 3113 und `PauseUmschalten` 5447–5449 verwendet; `StarteNaechsten` 3145–3232 prüft die eingestellte Parallelität nicht. `StatistikAktualisieren` 2689 zeigt `z.Aktiv / ParallelAnzahl()`.
+- **Nachweis:** UIA-Lauf mit 6 × 114,8 MB: Start mit 3, danach ComboBox auf „1“ (Auswahl gelesen: `1`). Messreihe: „Fertig: 0 | **Aktiv: 3/1** | Wartend: 3“ → „Fertig: 3 | **Aktiv: 3/1** | Wartend: 0“ → „Fertig: 6 | Aktiv: 0/1“.
+- **Auswirkung:** Laufende und nachrückende Dateien halten die ursprüngliche Parallelität; Anzeige widerspricht der Einstellung; höhere CPU-/IO-Last als gewählt. Kein Datenverlust.
+- **Korrekturhinweis:** Auswahlfeld während des Laufs sperren oder Scheduler bei jedem Start `AktiveAnzahl() >= ParallelAnzahl()` berücksichtigen.
+
+### AUD3-005 — P3 — Verworfene Tonspuren erscheinen nicht im Job-Hinweis/Zusammenfassung
+- **Fundstelle:** `Texte.Verworfen` 534–544 kennt nur Untertitel, Video, Daten; `HinweisAuswahl` 5254–5273 wertet nur diese Typen aus; `ErzeugeJob`/`Log` warnen nur beim Einlesen („Spurauswahl: … nicht MP4-faehig“).
+- **Nachweis:** `pcm.mkv` (h264 + `pcm_s16le`) mit `-alle`: MP4 enthält nur `h264` (Audio verworfen). Log: „Fertig: pcm.mkv …“ ohne Hinweis, „Lauf beendet nach 0 s: **1 von 1 Datei(en) fertig**“, keine Verwurf-Meldung. Gleiches gilt bei manueller Abwahl einer Audiospur im Spurdialog.
+- **Auswirkung:** Nach Bestätigung/`-alle` fehlt die dauerhafte Rückmeldung, dass eine Tonspur nicht übernommen wurde; nur die Einlese-Warnung im Protokoll erinnert daran.
+- **Korrekturhinweis:** Verworfene/inkompatible Tonspuren in `Verworfen`/`HinweisAuswahl` und ggf. Statuszelle aufnehmen.
+
+### AUD3-006 — P3 — Erste Untertitelspur im MP4 wird zusätzlich `default=1` (Quelle `default=0`)
+- **Fundstelle:** `Dispositionen` 4768–4787 setzt für die forced-Spur `forced`; mov-Muxer setzt beim ersten Untertitelstream dennoch `default=1`.
+- **Nachweis:** `multi.mkv`: SRT-Vorlage `disposition:forced=1, default=0`; `multi.mp4`: `mov_text` mit `forced=1, **default=1**`. Minimaler Direktaufruf mit ffmpeg 9.1 (`-map 0:s:1 -c:s mov_text -disposition:s:0 forced`) und auch `-disposition:s:0 0` ergab ebenfalls `default=1` — Verhalten des FFmpeg-Muxers, nicht der App-Logik; die App überträgt die Default-Kennzeichnung aber nicht wie dokumentiert.
+- **Auswirkung:** Player können die Forced-Untertitelspur automatisch aktivieren, obwohl sie in der Quelle nicht als Standard markiert war; Abweichung von „Standardkennzeichnung übertragen“.
+- **Korrekturhinweis:** FFmpeg-Optionen/Muxer-Verhalten prüfen (z. B. `-default_mode`, Nachbearbeitung) oder Einschränkung dokumentieren und testsichern.
+
+### AUD3-007 — P3 — Englische Oberfläche im Spurdialog und in Dateiinformationen nur teilweise englisch
+- **Fundstelle:** `Spur.KompatibilitaetText` 143–151 („Kompatibel“/„Inkompatibel: “), `Helfer.SpracheName` 970–986 („Deutsch“, „Englisch“ …), `Bezeichnung` 4679–4690 („Video/Audio/Untertitel/Anhang/Daten“), `Details` 4661 („Kanäle“), `IstKompatibel` 4385–4432 (deutsche Gründe), `DateiInfoZeigen` 5719–5747 („Datei:“, „Pfad:“, „Größe:“, „Laufzeit:“ …).
+- **Nachweis:** `-sprache en`, `multi.mkv`, Spurdialog per UIA gelesen: Spalten/Bedienelemente englisch, Zeilen aber „Video 1 … | **Kompatibel**“, „**Untertitel 1** … | **Inkompatibel: Untertitel-Codec 'subrip' passt nicht in MP4**“; Sprachspalten „Deutsch“, „Englisch“.
+- **Auswirkung:** Gemischte Sprache in der englischen Oberfläche; Verstoß gegen die DE/EN-Paar-Regel in `AGENTS.md`.
+- **Korrekturhinweis:** Dynamische Texte (Spurname, Gründe, Typbezeichnungen, Dateiinfo-Labels) in `Texte` mit DE/EN-Paar überführen.
+
+### AUD3-008 — P3 — Sensible Angaben in `AGENT_STATUS.md`
+- **Fundstelle:** `AGENT_STATUS.md` Zeilen 80 und 378 (private IPv4-Adresse und UNC-/NAS-Freigabename), Zeilen 157 und 607 (lokaler Laufwerkspfad unter `E:\…`).
+- **Ursache:** Ältere Belegeinträge wurden nicht anonymisiert.
+- **Auswirkung:** Verstoß gegen die harte Regel in `AGENTS.md` („Keine sensiblen Daten ins Repo: keine IP-Adressen, Benutzernamen, lokalen Pfade, Tokens“). Kein Laufzeitfehler.
+- **Korrekturhinweis:** Belegstellen durch Platzhalter ersetzen (`<NAS-Quelle>`, `<lokaler Ordner>`); im Audit nicht behoben (Auftrag: keine Fehlerbehebung).
+
+### AUD3-009 — P3 — `HANDOVER.md` inhaltlich veraltet und in DE/EN widersprüchlich
+- **Fundstelle:** `HANDOVER.md` Zeile 1 („v3.50 / FIX-036“), 12 („v3.43 veröffentlicht (v3.44–v3.50 vorbereitet …)“), 113 (EN: „v3.07 released“), 115 („target folder optional (then flat)“), 129–133 („Video packet count identical, duration within ±0.5 s; otherwise error“, „Subtitles: not copied“, „Extra video tracks: only the first one is kept“). Letzte Änderung: Commit `ebf1405` (2026-12-04, v3.50) — 10 Versionen alt.
+- **Auswirkung:** Falsche Übergabeinformationen für neue Sitzungen (Prüfung als Fehler statt Warnung, Untertitel/Forced, Videospur-Übernahme, Zielordner, Architektur/Stand). AUD2-009 war als behoben geführt; der HANDOVER-Teil ist erneut/weiter offen.
+- **Korrekturhinweis:** HANDOVER DE/EN auf v3.64 bringen oder als historisches Dokument kennzeichnen und auf `AGENT_STATUS.md`/README verweisen.
+
+### AUD3-010 — P2 — Drag-and-drop-Einlesen führt die Ordnersuche synchron im UI-Thread aus
+- **Fundstelle:** `OnDrop` 1983–2020 (WPF-UI-Event): pro Ordner `SucheMkv` 2005 (BFS, `Directory.GetFiles/GetDirectories`, keine Tiefenbegrenzung, kein Abbruch), erst danach `DateienHinzufuegen` 2019 startet die Analyse asynchron.
+- **Ursache:** Die bei AUD-003 behobene Asynchronität wurde nur für `Einlesen(bool)` eingeführt; der Drop-Pfad nutzt weiterhin die synchrone Suche auf dem UI-Thread.
+- **Auswirkung:** Oberfläche friert beim Ziehen großer oder langsam erreichbarer Ordner (Netzwerk/verschachtelte Bäume) ein; kein Fortschritt/Abbruch. **Codebefund**, nicht mit Netzwerkordner praktisch gemessen (keine Testumgebung).
+- **Korrekturhinweis:** Ordnersuche im Drop-Pfad in `Task.Run` mit `_einleseId`/Cancellation und Übernahme über Dispatcher ausführen.
+
+### AUD3-011 — P2 — Synchrone `ffprobe`-Analysen im UI-Thread (Audiodateien hinzufügen, Dateiinformationen)
+- **Fundstelle:** `SpurDialog.AudiodateienHinzufuegen` 6058–6151: pro Datei `MainWindow.AnalysiereAudioDatei` 6111 → `Helfer.Run` mit 60-s-Timeout (4558) auf dem UI-Thread, nur Cursor „Wait“, kein Abbruch; `DateiInfoZeigen` 5695–5752: `Analysiere` 5703 und `DauerErmitteln` 5724 synchron auf dem UI-Thread (Timeout je 60 s).
+- **Auswirkung:** Bei langsamen/Netzwerk- oder hängenden Dateien friert die Oberfläche bis zu 60 s je Datei (bzw. 120 s bei Dateiinfo), auch bei Mehrfachauswahl von Audiodateien. **Codebefund** (mit lokalen Dateien jeweils < 1 s, daher nicht als Blockade gemessen).
+- **Korrekturhinweis:** Analyse in `Task.Run` auslagern, Abbruch/Effekt-Hinweis vorsehen; Ergebnisse über Dispatcher einsammeln.
+
+### AUD3-012 — P2 — Schließen während des Einlesens lässt `ffprobe`-Prozesse verwaisen
+- **Fundstelle:** `OnClosing` 5762–5790: `AudioPruefungBeenden()` wird gerufen, `Helfer.Prozesse` aber nur innerhalb `Abbrechen()` (5484–5488), das bei `_laeuft == false` nicht läuft. `Helfer.Run` registriert Prozesse ohne Laufkontext in `Helfer.Prozesse` (1028); `Analysiere`/`Probe` 4376–4378 laufen beim Einlesen mit `kontext == null` (2316, 2346); `AudioStichprobe` hat eigene Liste.
+- **Nachweis:** Separate EXE-Kopie mit Test-`ffprobe.exe` (schläft 20 s) im selben Ordner; `-quelle tests\slowscan`: vor Schließen 1 `ffprobe` (PID 37260); `CloseMainWindow` → App beendet (`True`); 500 ms später lebte PID 37260 unverändert weiter; manuell beendet. (Testwerkzeug und Prozess danach entfernt.)
+- **Auswirkung:** Verwaiste `ffprobe`-Prozesse lesen Quellen weiter bzw. können auf Netzwerkfreigaben lange hängen; der 60-s-Timeout im beendeten Elternprozess greift nicht mehr. Kein Datenverlust.
+- **Korrekturhinweis:** In `OnClosing` `Helfer.Prozesse` (und Task-Kontext) in allen Pfaden beenden und auf Exit warten; Einlese-Task abbrechbar machen.
+
+### AUD3-013 — P4 — Toter Code und unvollständige Prozessabmeldung
+- **Fundstelle/Funde:** `MainWindow._prozesse` (1630) und `_prozessLock` (1641) werden nie befüllt; in `ExtrahiereUntertitel`-finally (3667) wird `lock(_prozessLock){ _prozesse.Remove(p); }` aufgerufen statt `kontext.ProzessEntfernen(p)`. Der UT-ffmpeg bleibt dadurch in `LaufKontext._prozesse` bis Laufende registriert (bereits disposte Referenz; `Abbrechen()` fängt die Ausnahme in `catch { }`). Weitere tote/unbenutzte Elemente: `_fertigBytes` (1651; nur geschrieben 2224/3096/3476/5474, nie gelesen), CLI-Parameter `-ziel` (6838; Konstruktorparameter 1721 ungenutzt), `Protokoll.Fehler` (nie gelesen), `ProtokollZeile.AusZeile` 6405 (nie aufgerufen), `Texte.KeineDateiGewaehlt` 474 (seit FIX-050 unbenutzt), `Spur.Handler` 64/4477/4602/6016 (nur geschrieben/kopiert), `Job.Temp` 703/3303 + `TempLoeschen(Job)` 3732 (ungenutzt), Platzhalter `$BEREIT$` 1718 und `$INFOMKV$`/`$INFOHINT$`/`$EXP$`/`$EXPHINT$` ohne Vorkommen im XAML.
+- **Auswirkung:** Keine Laufzeitfehler in den Tests; erschwert Wartung, geringer Ressourcen-/Hygiene-Rest bis Laufende.
+- **Korrekturhinweis:** `kontext.ProzessEntfernen(p)` in `ExtrahiereUntertitel` nutzen; tote Felder/Methoden entfernen.
+
+### AUD3-014 — P4 — `TempLoeschen` wiederholt nicht, obwohl der Kommentar es ankündigt
+- **Fundstelle:** Kommentar 3729–3731 („Windows gibt die Handles beendeter Prozesse kurz verzögert frei -> kurz erneut versuchen“), Implementierung 3739–3752 löscht genau einmal und protokolliert nur eine Warnung.
+- **Nachweis:** Code; in allen praktischen Abbrüchen/Fehlern keine Reste beobachtet.
+- **Auswirkung:** Bei Virenscanner/Indexer oder verzögerter Handle-Freigabe kann eine `.mkv2mp4-part` liegen bleiben (Speichermüll, kein Datenverlust); Hinweis nur im Protokoll.
+- **Korrekturhinweis:** Implementierung an Kommentar angleichen (kurzer Retry) oder Kommentar korrigieren.
+
+### AUD3-015 — P4 — Während des Einlesens hinzugefügte Dateien können durch die Scan-Übernahme verworfen werden
+- **Fundstelle:** `DateienHinzufuegen` 2124 (`int id = _einleseId;`) teilt sich die ID mit `Einlesen` 2310–2316; `EinlesenUebernehmen` 2365–2366 leert `_jobs` und `_alleJobs`. Läuft `HinzugefuegtUebernehmen` (2135–2138) vor `EinlesenUebernehmen`, werden die hinzugefügten Einträge gelöscht.
+- **Nachweis:** Code; nicht praktisch reproduziert (enges Zeitfenster).
+- **Auswirkung:** Einträge verschwinden aus der Liste (Dateien unangetastet); inkonsistenter Zustand. Kein Datenverlust.
+- **Korrekturhinweis:** Eigene Einlese-ID für Add-Läufe oder Zusammenführen statt Leeren; Drop/Dateiauswahl während `_einleseLaeuft` puffern.
+
+### AUD3-016 — P4 — `-autostart` mit ungültigem Quellordner startet späteren manuellen Scan unerwartet
+- **Fundstelle:** `Loaded` 1850–1854 setzt `_startNachEinlesen = true` vor `Einlesen(false)`; `Einlesen` 2303–2308 kehrt bei ungültigem Ordner ohne Rücksetzen zurück; `EinleseUebernehmen` 2395–2399 startet dann bei irgendeinem späteren erfolgreichen Einlesen automatisch.
+- **Nachweis:** Code.
+- **Auswirkung:** Bei Aufruf mit `-autostart` und ungültigem Pfad beginnt ein später manuell ausgelöster Scan ohne „Start“-Klick zu konvertieren. Kein Datenverlust (Überschreibschutz/Fragen bleiben).
+- **Korrekturhinweis:** Flag bei fehlgeschlagenem `Einlesen` zurücksetzen.
+
+### AUD3-017 — P4 — Portable-/Schreibfehler-Randfälle ohne Hinweis
+- **Fundstelle:** `Helfer.LetzterOrdnerMerken` 922–930 verschluckt Schreibfehler leer (Regel `AGENTS.md`: fehlende Schreibrechte → verständlicher Hinweis); `Helfer.ProgrammOrdner` 902 fällt auf `Directory.GetCurrentDirectory()` zurück (Regel: keine Abhängigkeit vom Arbeitsverzeichnis; nur theoretischer Fallback, `BaseDirectory` ist regulär gesetzt); `Protokoll.SpeichereFfmpegAusgabe` 6592 gibt bei Fehler still `null` zurück.
+- **Auswirkung:** Nutzer erfährt nicht, dass `lastdir.txt`/Diagnosedatei nicht gespeichert wurden; im Fallback theoretisch cwd-Abhängigkeit. Kein Datenverlust.
+- **Korrekturhinweis:** Fehler in `lastdir`/Diagnosedatei ins Fensterprotokoll schreiben; `ProgrammOrdner`-Fallback ohne cwd (z. B. leerer Pfad mit Fehlerbehandlung).
+
+## 4. Nachprüfung AUDIT-001 und AUDIT-002
+
+### AUDIT-001 (8 Befunde)
+
+| Befund | Stand 3.64 | Beleg |
+|---|---|---|
+| AUD-001 P0 Überschreiben/Abbruch | **behoben** | Temp + `File.Replace`/Fallback; praktisch: Abbruch während Überschreiben (Part-Datei erkannt) → alte MP4 SHA-256-identisch, 0 Reste |
+| AUD-002 ffprobe ohne Timeout | **behoben** | `Helfer.Run` 60.000 ms (1007–1050), Paketwächter (`ZaehlePakete` 5138–5152); verbleibende Prozesswaise beim Schließen siehe AUD3-012 |
+| AUD-003 Einlesen blockiert UI | **behoben (Kern), neue gleichartige Funde** | `Einlesen` → `Task.Run` 2299–2317; aber `OnDrop` synchron (AUD3-010) und Audio-/Dateiinfo-Analysen synchron (AUD3-011) |
+| AUD-004 `ffmpeg_*.txt` ohne Rotation | **behoben** | `Protokoll.Aufraeumen` 6656–6678 begrenzt auf 20; nur Code geprüft, Grenze nicht praktisch erreicht |
+| AUD-005 totes Feld `AudioFehler` | **behoben** | Feld nicht mehr vorhanden (`Select-String` ohne Treffer) |
+| AUD-006 README-Fortschritt veraltet | **behoben** | README EN 97 / DE 302 „70–100 % Zielprüfung“ deckt sich mit `PruefePakete` 4980–5016 |
+| AUD-007 Status „Bereit“ statt „Nichts zu tun“ | **behoben** | `Starten` 2985–2991 setzt `NichtsZuTun`/`NichtsZuTunVorhanden` |
+| AUD-008 6 Prozesse je Datei | **behoben** | `PruefeAudio` 4013–4096 nutzt nur Dekodier-Stichproben (max. 3 je Datei); Log 3 Stichproben |
+
+### AUDIT-002 (15 Befunde + V01–V04)
+
+| Befund | Stand 3.64 | Beleg |
+|---|---|---|
+| AUD2-001 Temp-Rest nach Abbruch | **behoben** | Temp lokale Task-Variable + `finally` 3463; Abbruchtest: 0 Reste |
+| AUD2-002 Doppelte Einreihung | **behoben** | `Einreihen` 3119–3127 mit Duplikatschutz; `WarteschlangeEntfernen` 3131–3143 |
+| AUD2-003 Beschädigte Quelle „Fertig“ | **behoben** | Prüfwarnung als `PruefWarnung`/Hinweis + Abschlusszähler; Test: „Dauer weicht ab: 6,021 → 0,214 - MP4 bleibt erhalten“, „1 mit Pruefwarnung“ |
+| AUD2-004 Doppelter Forced-Dialog | **behoben** | `StarteNaechsten` 3150–3151 prüft `_forcedFrageOffen`; `ForcedPruefen` 5396–5398 |
+| AUD2-005 Direktstart beim Einlesen | **behoben** | `SpurenWaehlen` 5292–5297 prüft `_einleseLaeuft` |
+| AUD2-006 Codec-Abweichung bei Konvertierung | **behoben** | `PruefePakete` 4967–4968 erwartet `mov_text` bei `Konvertieren`; Multi-Test bestandene Prüfung |
+| AUD2-007 UT-Extraktion TOCTOU | **behoben** | Eigene GUID-Temp + `UntertitelBereitstellen` 3675–3703 (`File.Move` ohne Überschreiben, Nummerierung); Test: `multi.deu.srt` = „ALT“ unverändert, neue `multi.deu.2.srt` mit korrektem Inhalt |
+| AUD2-008 Zwei Klicks beim Schließen | **behoben** | `_schliessenNachAbbruch` + `Close()` 5560–5564; Schließen während Remux beendet Prozess |
+| AUD2-009 Doku-Widersprüche | **teilweise / wieder offen** | README/AGENTS/AGENT_STATUS weitgehend aktuell; **HANDOVER.md weiterhin v3.50/teils v3.07 (AUD3-009)**, sensible Daten in AGENT_STATUS (AUD3-008) |
+| AUD2-010 toter `Aufraeumen(Job)` | **behoben** | Methode nicht mehr vorhanden; neue tote Elemente AUD3-013 |
+| AUD2-011 unbegrenzte Wartezeit | **behoben (Code)** | Watchdogs `StarteFfmpeg` 4270–4286/4322–4345 und `ExtrahiereUntertitel` 3590–3633 (10 min Inaktivität); kein echter Hänger praktisch erzeugt |
+| AUD2-012 `Helfer.Q` | **behoben** | 932–955 verdoppelt Backslashes vor Quote/Ende |
+| AUD2-013 Protokoll-Race | **behoben** | `GespeichertBis = Math.Min(Puffer.Count, GespeichertBis + index)` 6537 mit tatsächlich geschriebener Zeilenzahl |
+| AUD2-014 Wartbarkeit | **dokumentiert, unverändert** | weiterhin eine Datei, jetzt 6866 Zeilen; P4 bleibt |
+| AUD2-015 Forced nur Bildformate | **behoben** | `ForcedPruefen`/`ErzeugeJob` 2068–2078 umfasst jede inkompatible Spur mit `Forced`/`ForcedVerdacht`; PGS-Pfad im Code vorhanden (praktisch nicht erneut getestet) |
+
+**V01–V04** sind in AUD2-007, AUD2-004, AUD2-005 und AUD2-011 aufgegangen; dort mitgeführt.
+
+## 5. Praktische Prüfungen und Messwerte
+
+Testmedien (synthetisch, `%TEMP%\opencode\audit003`): `multi.mkv` 2,76 MB (2×h264, AAC/AC3/MP3, 2 SRT, 2 Kapitel, Titel, 12 s), `single.mkv` 1,07 MB (6 s), `gross.mkv` 114,77 MB (90 s 720p), `ext.mka` (AAC+AC3, 12 s), `kaputt_single.mkv` 40 KB, `keinvideo.mkv` 50 KB, `pcm.mkv` 613 KB.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Multi-Spur-Remux | MP4: 2 Video + 3 Audio + `mov_text` (forced) + Kapitel; Streamhashes (SHA-256 je Elementarstrom, `streamhash`) für Video 1/2 und Audio 1/2/3 **identisch**; Bitrate/Auflösung/Frame Rate/Raster unverändert; 12,000 s |
+| Metadaten | Sprachtags deu/eng/fra, `handler_name` = Titel, Default der Quelle (Audio 1 deu) erhalten; MP4-Titel `Multi Test`; 2 Kapitel; Dateizeitstempel der MKV gesetzt |
+| Untertitel | Forced-SRT → `mov_text`, Inhalt „Forced line“ und Zeit 2–5 s korrekt; SRT-Export: vorhandene `multi.deu.srt` („ALT“) unverändert, `multi.deu.2.srt` (96 B) korrekt |
+| Externe Audiodateien | `ext.mka` mit 2 Spuren hinzugefügt (UI: „2 Audiospuren hinzugefügt“); MP4: Video 6,0 s + 3 Audio (6,0 s deu AAC, 12,0 s fra AAC `ExtTitel`, 12,0 s deu AC3 `ZweitTitel`); kein `-shortest` |
+| Vorhandene MP4 (`-behalten`) | Sentinel unverändert, 0 Temp-Dateien |
+| Überschreiben (`-ueberschreiben`) | Sentinel durch gültiges MP4 ersetzt; 0 Sicherungsreste |
+| Abbruch beim Überschreiben | Part-Datei nach 0,53 s erkannt, Schließen; Prozess nach 1,01 s beendet; alte 114.769.461 B MP4 byte-identisch; 0 `.part`, 0 `-alt` |
+| Hardlink self/cross | self: Ziel=Quelle → Größe/Hash unverändert; cross: `a.mp4` Hardlink auf `b.mkv` → `a.mkv` blockiert („Zieldatei ist gleichzeitig Quelldatei: a.mp4 (Quelle: b.mkv)“), `b.mkv` unverändert, `b.mp4` erzeugt; `a.mp4` weiterhin MKV (Magic `1A45DFA3`) |
+| Abgeschnittene Quelle | `kaputt_single.mkv` → MP4 0,214 s statt 6,021 s; Prüfung warnt („Dauer weicht ab: 6,021 → 0,214 - MP4 bleibt erhalten“), Zusammenfassung „1 mit Pruefwarnung“ |
+| Keine Videospur | `keinvideo.mkv` → Fehler, keine MP4, kein Lauf-Log (Job bleibt als Fehler in der Liste) |
+| PCM-Tonspur + `-alle` | MP4 nur h264; Audio verworfen; **AUD3-005** (kein Job-Hinweis) |
+| Endungstest `.mkvx`/`.mkv2` | 3 statt 1 Datei eingelesen, `b.mp4`/`c.mp4` erzeugt (**AUD3-002**) |
+| Rekursiv + Junction | Baum `a.mkv`, `unter\b.mkv`, `unter\deep\c.mkv`, Junction `unter\loop` → 3 MP4 an den richtigen Orten; Log „1 Verknuepfung(en) nicht verfolgt (Zyklusschutz)“ |
+| Parallel 3 + Pause | 5×114,8 MB: Pause bei 3 aktiv → „Fertig: 3, Aktiv: 0/3, Wartend: 2“, 3 MP4; Fortsetzen → „5 von 5“, 5 MP4, 0 Reste |
+| Abbruch + Neustart | 2×114,8 MB: Abbruch → beide „Bereit“, 0 MP4, 0 `.part`, 0 ffmpeg; erneutes Start → „2 von 2 fertig“, 2 MP4 |
+| Parallelitätsänderung im Lauf | ComboBox 3→1: Anzeige „Aktiv: 3/1“, danach weiter 3 parallel (**AUD3-004**) |
+| Overlay/Buttons | DE „Tonspuren hinzufügen/ auswählen“ / EN „Add/ select audio tracks“; Overlay DE/EN; Mausbewegung (>150 ms nach Klick) schließt; erneuter Klick zeigt; 760 logisch (1330×658 physisch) Buttonbreite 456 physisch = 260 logisch |
+| Schließen während Scan | Test-`ffprobe` (20 s) überlebte App-Ende um >500 ms (**AUD3-012**) |
+
+### Messwerte
+
+| Vorgang | Wert |
+|---|---|
+| Programmstart bis Hauptfenster (UIA, 175 %, lokale Platte) | **383 ms** |
+| Einlesen 1 Datei (1,0–2,6 MB) | ~85–90 ms (Logzeitpunkte) |
+| Single-Remux 1,0 MB | Umwandlung 0,1 s, Prüfung 0,2 s; Gesamt bis Log 1,31 s |
+| Remux 114,8 MB (720p, 90 s) | Umwandlung **0,4 s**, Prüfung **0,3 s**; Gesamt bis Log **1,54 s**; MP4 1,17 s nach Start |
+| Speicher/CPU single 114,8 MB | max. WorkingSet **132,1 MB**, CPU **594 ms** |
+| 3 parallel × 114,8 MB | Gesamt bis Log **1,41 s** (Umwandlung je 0,2–0,4 s); max. WorkingSet **141,1 MB**; CPU **781 ms**; max. 4 ffmpeg-Prozesse (3 Remux + Audio-Prüfung) |
+| Audio-Schnellprüfung | 82–214 ms, 2–3 Stichproben je Datei |
+| Paketprüfung | 0,2 s (1 MB) bis 0,3 s (114,8 MB) |
+| UI-Skalierung | 175 % (Fenster 1435×728 physisch für 820×416 logisch) |
+| Temp-Reste nach Abbruch/Fehler | 0 `.mkv2mp4-part`, 0 `.mkv2mp4-alt` in allen Tests |
+
+## 6. Duplikations-Audit, Build und Bestand
+
+- **jscpd 5.4.3**, `--min-lines 4 --min-tokens 60`:
+  - Produktivcode (`src`, csharp): 1 Datei, 6866 Zeilen, 46.391 Tokens, **0 Klone**.
+  - Gesamtrepo (csharp+powershell ohne `dist/`, `1Ausgabe/`): 7 Dateien, 8744 Zeilen, **5 Klone** (46 Zeilen = 0,53 %): 4 C#-Klone (41 Zeilen) und 1 PowerShell-Klon (5 Zeilen), alle ausschließlich in `legacy/` (C#-Klone `legacy/Mkv2Mp4.winforms.cs` ↔ `src/WpfMain.cs`/innerhalb legacy; PS-Klon innerhalb `legacy/mkv2mp4-gui.ps1`). Keine neuen Klone im aktiven Code.
+- **Buildskript:** `build.ps1` prüft Version und Kollision vor BOM-Schreiben/VersionInfo (§43–50); `-Test` schreibt nur `dist\test`. Praktisch: `build.ps1` (Release 3.64) → Exit 1, Kollision; `-Test` → Exit 1, Kollision `dist\test\mkv2mp4_v3.64_test.exe`; `-Version 3.63` → Exit 1, Abweichung `version.txt`. Danach `src\WpfMain.cs`, `src\VersionInfo.cs`, `src\app.ico`, `version.txt` SHA-256-identisch, 0 neue EXEs.
+- **Versionskonsistenz:** `version.txt` = `3.64`; `src/VersionInfo.cs` = 3.64.0.0; `1Ausgabe\mkv2mp4_v3.64.exe` 782.336 B, Dateiversion 3.64.0.0, SHA-256 `5A2D7F1D0028CA14376FBE40DBD8E0C2482594B67B6DDA5EF550483830BF469C`.
+- **EXE-Bestand:** 13 EXEs (dist: 3.59–3.64; dist\test: 3.62–3.65; 1Ausgabe: 3.54–3.64) vor und nach dem Audit byte-identisch (Startliste `%TEMP%\opencode\audit003\exe_start.csv`). Keine EXE geändert, überschrieben oder gelöscht.
+- **Git:** HEAD = origin/main = `0bc45f8f1b945ae57725546387408d953f15f901`; keine Workflows auf `origin/main` (`.github/` fehlt, API 404) → Push löst keine GitHub Actions aus. `gh api repos/immerzu/mkv2mp4/actions/permissions`: `enabled=true`, aber ohne Workflowdateien kein Lauf. Kein Tag/Release/Force-Push.
+
+## 7. Online-Primärquellen (Abruf 2026-12-14)
+
+| Quelle | Erkenntnis | Relevanz |
+|---|---|---|
+| <https://ffmpeg.org/security.html> | Fix-Historie: 9.0 listet u. a. CVE-2026-8461, -12706, -30997/98/99, -66038, -70629/31; 8.1.2/8.0.3/7.1.2/… mit Backports; keine 9.1-Sektion (Stand Abruf) | Verwendet wird `ffmpeg`/`ffprobe` **9.1-full_build (gyan.dev)** — neuer als 9.0; Sicherheitsupdates bleiben Aufgabe des Nutzers (portable Binärdateien liegen außerhalb des Repos). Keine eigene Schwachstellenanalyse; kein Nachweis einer Betroffenheit. |
+| <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew> | `ReplaceFile` ersetzt atomar, übernimmt Attribute/ACLs; Backup-, ersetzte und Ersatzdatei müssen auf demselben Volume liegen | Deckt `BereitstellenKern` ab: Temp liegt im Zielordner (gleiches Volume), `File.Replace(temp, ziel, sicherung, true)` + Fallback. |
+| Lokale Primärhilfe `ffmpeg -h full` (9.1) | `-default_mode` (infer/infer_no_subs/passthrough, Default passthrough); `-disposition` | Erklärt/relativiert AUD3-006; direkter ffmpeg-Test zeigt `default=1` beim ersten Untertitelstream. |
+
+Keine kostenpflichtige Websuche verwendet; nur direkte Seitenabrufe und lokale Werkzeughilfen.
+
+## 8. Offene Prüfgrenzen und theoretische Risiken
+
+- **Nicht prüfbar:** voller Datenträger, fehlende Schreibrechte, Netzwerkabbruch während der Konvertierung, echtes NAS/SMB/UNC-Verhalten, HDR-Material, Kodi-Wiedergabe, Symlink-Ziele ohne entsprechende Rechte/Umgebung.
+- **Teilweise:** Verlustfreiheit praktisch nur für h264 + AAC/AC3/MP3 + mov_text belegt; HEVC/AV1/VP9/FLAC/Opus/ALAC/DTS/truehd-Ablehnung nur Code/Doku. PGS/VobSub-Forceddialog nicht praktisch erneut getestet. Zeitversatz/Default-Änderung an externen Spuren nur Code. Rotationsgrenzen (20 Dateien/5 MB) nicht praktisch erreicht. Keine mehreren Programminstanzen parallel getestet (nur Codeanalyse; Temp-Namen enthalten PID+GUID, `File.Move`/`File.Replace` schützen vor stillem Ersetzen).
+- **Theoretische Risiken (Code, nicht reproduziert):** unerwartete Ausnahme in `EinleseArbeit` außerhalb des `SucheMkv`-try (2326–2350) lässt `_einleseLaeuft=true` und den Auftrag ohne UI-Rückmeldung zurück (Neu-Einlesen möglich); `DateiInfoZeigen`/`AudioHinzufuegen` blockieren UI (AUD3-011); lange Pfade >260 Zeichen nur über Manifest/Windows-Einstellung, nicht getestet.
+- **Bekannte Einschränkung:** Overlay schließt erst bei Mausbewegung >150 ms nach Klick (Selbstschutz); eine Bewegung innerhalb der Sperre wird erst mit der nächsten Bewegung ausgewertet (wie in FIX-050 dokumentiert).
+
+## 9. Priorisierte Korrekturempfehlung
+
+1. **AUD3-001 (P2)** — Laufabschluss/Fertig-Zählung race-frei machen (verhindert falsche „x von y“-Meldungen und voreilige Protokollspeicherung).
+2. **AUD3-002 (P2)** — Endungsfilter `.mkv` exakt anwenden (verhindert Verarbeitung fremder `.mkvx`/`.mkv2`-Dateien).
+3. **AUD3-012 (P2)** — `ffprobe`-Prozesse beim Schließen immer beenden (keine Prozesswaisen).
+4. **AUD3-010 (P2)** — Ordnersuche beim Drag-and-drop asynchron.
+5. **AUD3-011 (P2)** — Audio-Analyse/Dateiinfo asynchron mit Abbruch.
+6. **AUD3-003/004/005 (P3)** — Statusmeldungen (UT-Zählung, verworfene Tonspuren) und Parallelitätsanzeige/Scheduler korrigieren.
+7. **AUD3-006/007 (P3)** — Forced-Default-Verhalten prüfen/dokumentieren; englische Oberfläche vollständig lokalisieren.
+8. **AUD3-008/009 (P3)** — `AGENT_STATUS.md` anonymisieren, `HANDOVER.md` aktualisieren.
+9. **AUD3-013…017 (P4)** — toten Code bereinigen, Prozessabmeldung im UT-Pfad, Temp-Retry, Einlese-Races und Portable-Randfälle härten.
+
+## 10. Nachweise und Unveränderlichkeit
+
+- Testskripte: `%TEMP%\opencode\audit003\audit_lib.ps1`, `run_cli.ps1`, `ui_probe.ps1`, `ui_tests.ps1`, `ui_retest.ps1`, `ui_extract.ps1`, `ui_extern.ps1`, `ui_parallel_limit.ps1`, `ui_restart.ps1`, `ui_en_tracks.ps1`; Test-`ffprobe`-Quelle `fake_ffprobe.cs` (nur Testordner).
+- Testläufe/Logs: `%TEMP%\opencode\audit003\bin\log\mkv2mp4_2026-12-14_*.log` (u. a. 16-03-41 multi, 16-04-02 single, 16-04-14 ueberschreiben, 16-04-18 hardlink_cross, 16-04-26 kaputt_single, 16-04-30 pcm, 16-05-45 ui_parallel, 16-09-32 ui_extract, 16-11-33 ui_extern, 16-14-58 extension mit „2 von 3“).
+- Testdaten/EXE-Kopien ausschließlich unter `%TEMP%\opencode\audit003`; alle Testprozesse beendet, Testmedien/-ordner und Test-EXE-Kopie nach Abschluss entfernt; Skripte und Logs (`bin\log\`) als Nachweise dort belassen (die unveränderte `1Ausgabe\mkv2mp4_v3.64.exe` bleibt bestehen).
+- **Unverändert:** `src/WpfMain.cs`, `src/VersionInfo.cs`, `src/app.manifest`, `build.ps1`, `tools/make-icon.ps1`, `version.txt`, `README.md`, `AGENTS.md`, `HANDOVER.md`, sämtliche EXEs; Änderungen nur: diese Datei, `MKV-MP4-AUDIT-003-CHECKLISTE.md`, `AGENT_STATUS.md`.
+- Kein Tag, kein Release, kein Force-Push, keine GitHub Actions, keine kostenpflichtigen Dienste.
