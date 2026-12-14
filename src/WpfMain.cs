@@ -853,12 +853,21 @@ namespace Mkv2Mp4
 
     internal static class Helfer
     {
-        public static readonly Brush Blau = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-        public static readonly Brush Gruen = new SolidColorBrush(Color.FromRgb(46, 160, 67));
-        public static readonly Brush Grau = new SolidColorBrush(Color.FromRgb(156, 163, 175));
-        public static readonly Brush Rot = new SolidColorBrush(Color.FromRgb(220, 38, 38));
-        public static readonly Brush Text = new SolidColorBrush(Color.FromRgb(31, 41, 55));
-        public static readonly Brush TextGrau = new SolidColorBrush(Color.FromRgb(75, 85, 99));
+        // Eingefrorene Pinsel: duerfen auch von Hintergrundthreads (z. B. Job-Erzeugung) beruehrt
+        // werden, ohne dass WPF-Bindings an einen falschen Dispatcher-Thread gebunden werden.
+        private static Brush Pinsel(byte r, byte g, byte b)
+        {
+            SolidColorBrush pinsel = new SolidColorBrush(Color.FromRgb(r, g, b));
+            pinsel.Freeze();
+            return pinsel;
+        }
+
+        public static readonly Brush Blau = Pinsel(59, 130, 246);
+        public static readonly Brush Gruen = Pinsel(46, 160, 67);
+        public static readonly Brush Grau = Pinsel(156, 163, 175);
+        public static readonly Brush Rot = Pinsel(220, 38, 38);
+        public static readonly Brush Text = Pinsel(31, 41, 55);
+        public static readonly Brush TextGrau = Pinsel(75, 85, 99);
 
         // Uebernimmt die Eigenschaften eines geparsten Fensters auf das eigene Fenster.
         public static void UebernehmeFenster(Window ziel, Window quelle)
@@ -2051,7 +2060,7 @@ $BTNSTYLE$
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (pfade != null && pfade.Length > 0 && (Directory.Exists(pfade[0]) || File.Exists(pfade[0])))
+                if (pfade != null && pfade.Length > 0)
                     e.Effects = DragDropEffects.Copy;
             }
             e.Handled = true;
@@ -2065,36 +2074,9 @@ $BTNSTYLE$
             string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (pfade == null || pfade.Length == 0) return;
 
-            // Jede gedroppte Datei behaelt ihren eigenen Ordner; Ordner werden vollstaendig gelesen.
-            // Waehrend eines Laufs landen neue Dateien in der Warteschlange.
-            List<string> dateien = new List<string>();
-            List<string> ordner = new List<string>();
-            foreach (string p in pfade)
-            {
-                if (Directory.Exists(p)) ordner.Add(p);
-                else if (File.Exists(p)) dateien.Add(p);
-            }
-            foreach (string o in ordner)
-            {
-                List<string> hindernisse;
-                int verknuepfungen;
-                try
-                {
-                    dateien.AddRange(SucheMkv(o, out hindernisse, out verknuepfungen));
-                    ProtokollSuche(o, hindernisse, verknuepfungen);
-                }
-                catch (Exception ex)
-                {
-                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Ordner nicht lesbar: " + o + ": " + ex.Message);
-                }
-            }
-            if (ordner.Count > 0) _txtQuelle.Text = ordner[0];
-            else if (dateien.Count > 0)
-            {
-                string q = Path.GetDirectoryName(dateien[0]);
-                if (!string.IsNullOrEmpty(q)) _txtQuelle.Text = q;
-            }
-            DateienHinzufuegen(dateien.ToArray());
+            // Keine Dateisystemzugriffe im UI-Thread: Klassifikation, rekursive Ordnersuche und
+            // Analyse laufen vollstaendig im Hintergrund (DateienHinzufuegen).
+            DateienHinzufuegen(pfade, true);
         }
 
         // Baut einen Job fuer eine MKV-Datei (Ziel, Groesse, Spurenanalyse).
@@ -2104,8 +2086,16 @@ $BTNSTYLE$
             return Path.ChangeExtension(quelle, ".mp4");
         }
 
+        // Verbindliche Endungspruefung fuer alle Einlesepfade (nur exakt .mkv, Gross/Klein egal).
+        private static bool IstMkvDatei(string pfad)
+        {
+            return !string.IsNullOrEmpty(pfad)
+                && string.Equals(Path.GetExtension(pfad), ".mkv", StringComparison.OrdinalIgnoreCase);
+        }
+
         private Job ErzeugeJob(string f)
         {
+            if (!IstMkvDatei(f)) return null;
             FileInfo fi;
             try { fi = new FileInfo(f); if (!fi.Exists) return null; } catch { return null; }
 
@@ -2169,68 +2159,157 @@ $BTNSTYLE$
             return j;
         }
 
-        // Ergaenzt die Liste um ausgewaehlte Dateien (keine Duplikate, bestehende bleiben).
-        // Die Analyse (ffprobe) laeuft im Hintergrund, damit Drag & Drop und Mehrfachauswahl die
-        // Oberflaeche nicht blockieren. Waehrend eines Laufs wandern neue Dateien in die Schlange.
-        private void DateienHinzufuegen(string[] dateien)
+        // Ergaenzt die Liste um ausgewaehlte Dateien und/oder Ordner (keine Duplikate, bestehende
+        // bleiben). Klassifikation, rekursive Ordnersuche und Analyse (ffprobe) laufen vollstaendig
+        // im Hintergrund; waehrend eines Laufs wandern neue Dateien in die Schlange.
+        private void DateienHinzufuegen(string[] pfade, bool ausDrop = false)
         {
             if (_schliessenBegonnen) return;
-            if (dateien == null || dateien.Length == 0) return;
+            if (pfade == null || pfade.Length == 0) return;
 
-            // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist.
-            if (string.IsNullOrEmpty(_txtQuelle.Text.Trim()))
+            // Quelle anzeigen: Ordner der ersten hinzugefuegten Datei, solange das Feld leer ist
+            // (bei Drag & Drop wird die Anzeige nach der Hintergrund-Klassifikation gesetzt).
+            if (!ausDrop && string.IsNullOrEmpty(_txtQuelle.Text.Trim()))
             {
-                string quellOrdner = Path.GetDirectoryName(dateien[0]);
+                string quellOrdner = Path.GetDirectoryName(pfade[0]);
                 if (!string.IsNullOrEmpty(quellOrdner)) _txtQuelle.Text = quellOrdner;
             }
 
-            List<string> kandidaten = new List<string>();
-            foreach (string f in dateien)
-            {
-                if (!string.Equals(Path.GetExtension(f), ".mkv", StringComparison.OrdinalIgnoreCase)) continue;
-                bool schonDa = false;
-                foreach (Job vorhanden in _alleJobs)
-                    if (string.Equals(vorhanden.Quelle, f, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
-                if (schonDa) continue;
-                kandidaten.Add(f);
-            }
-            if (kandidaten.Count == 0)
-            {
-                SetzeStatus(Texte.NichtsHinzugefuegt, Helfer.Grau);
-                return;
-            }
-
             int id = _einleseId;
-            Task.Run(new Action(delegate
+            CancellationToken token = _scanCts.Token;
+            Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token); }));
+        }
+
+        // Hintergrundarbeit fuer DateienHinzufuegen: klassifiziert Pfade, durchsucht Ordner mit
+        // Abbruchpruefung, analysiert ausschliesslich exakte .mkv-Dateien und uebernimmt nur im
+        // noch gueltigen Einlesevorgang (gleiche ID, nicht abgebrochen, nicht geschlossen).
+        private void DateienHinzufuegenArbeit(string[] pfade, bool ausDrop, int id, CancellationToken token)
+        {
+            try
             {
-                List<Job> erzeugt = new List<Job>();
-                foreach (string f in kandidaten)
+                token.ThrowIfCancellationRequested();
+                if (id != _einleseId) return;
+
+                List<string> dateien = new List<string>();
+                List<string> ordner = new List<string>();
+                foreach (string p in pfade)
                 {
+                    if (token.IsCancellationRequested || id != _einleseId) return;
+                    if (string.IsNullOrEmpty(p)) continue;
+                    if (Directory.Exists(p)) ordner.Add(p);
+                    else if (File.Exists(p)) dateien.Add(p);
+                }
+
+                List<string> gefunden = new List<string>();
+                HashSet<string> gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string f in dateien)
+                {
+                    if (!IstMkvDatei(f)) continue;
+                    string key = Helfer.PfadSchluessel(f);
+                    if (gesehen.Add(key)) gefunden.Add(f);
+                }
+                foreach (string o in ordner)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (id != _einleseId) return;
+                    List<string> hindernisse;
+                    int verknuepfungen;
+                    try
+                    {
+                        List<string> ordnerDateien = SucheMkv(o, token, out hindernisse, out verknuepfungen);
+                        ProtokollSuche(o, hindernisse, verknuepfungen);
+                        foreach (string f in ordnerDateien)
+                        {
+                            if (!IstMkvDatei(f)) continue;
+                            string key = Helfer.PfadSchluessel(f);
+                            if (gesehen.Add(key)) gefunden.Add(f);
+                        }
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        Protokoll.Schreibe(ProtokollStufe.Warnung, "Ordner nicht lesbar: " + o + ": " + ex.Message);
+                    }
+                }
+
+                string quelleAnzeige = null;
+                if (ausDrop)
+                {
+                    if (ordner.Count > 0) quelleAnzeige = ordner[0];
+                    else if (dateien.Count > 0)
+                    {
+                        string q = Path.GetDirectoryName(dateien[0]);
+                        if (!string.IsNullOrEmpty(q)) quelleAnzeige = q;
+                    }
+                }
+                if (dateien.Count == 0 && ordner.Count == 0) return;
+
+                List<Job> erzeugt = new List<Job>();
+                foreach (string f in gefunden)
+                {
+                    token.ThrowIfCancellationRequested();
                     if (id != _einleseId) return;
                     Job j = ErzeugeJob(f);
                     if (j != null) erzeugt.Add(j);
                 }
-                if (id != _einleseId) return;
-                Dispatcher.Invoke(new Action(delegate
+                if (token.IsCancellationRequested || id != _einleseId) return;
+
+                AufUi(delegate
                 {
-                    if (id != _einleseId) return;
-                    HinzugefuegtUebernehmen(erzeugt);
-                }));
-            }));
+                    if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                    if (ausDrop && !string.IsNullOrEmpty(quelleAnzeige)) _txtQuelle.Text = quelleAnzeige;
+                    HinzugefuegtUebernehmen(erzeugt, id);
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (token.IsCancellationRequested || id != _einleseId) return;
+                AufUi(delegate
+                {
+                    if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                    SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
+                    Protokoll.Schreibe(ProtokollStufe.Fehler, "Hinzufuegen fehlgeschlagen: " + ex.Message);
+                });
+            }
+        }
+
+        // Fuehrt eine UI-Aktion aus der Hintergrundarbeit aus; nach Programmende still ignorieren.
+        private void AufUi(Action aktion)
+        {
+            try
+            {
+                if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                    Dispatcher.Invoke(aktion);
+            }
+            catch { }
         }
 
         // Uebernimmt die im Hintergrund analysierten Dateien in die Liste (UI-Thread).
-        private void HinzugefuegtUebernehmen(List<Job> erzeugt)
+        private void HinzugefuegtUebernehmen(List<Job> erzeugt, int id)
         {
             if (_schliessenBegonnen) return;
+            if (id != _einleseId) return;
             int neu = 0;
             List<Job> hinzu = new List<Job>();
+            HashSet<string> vorhandenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Job vorhanden in _alleJobs)
+                if (vorhanden != null && !string.IsNullOrEmpty(vorhanden.Quelle))
+                    vorhandenKeys.Add(Helfer.PfadSchluessel(vorhanden.Quelle));
             foreach (Job j in erzeugt)
             {
-                bool schonDa = false;
-                foreach (Job vorhanden in _alleJobs)
-                    if (string.Equals(vorhanden.Quelle, j.Quelle, StringComparison.OrdinalIgnoreCase)) { schonDa = true; break; }
-                if (schonDa) continue;
+                if (j == null || string.IsNullOrEmpty(j.Quelle)) continue;
+                if (!IstMkvDatei(j.Quelle)) continue;
+                string key = Helfer.PfadSchluessel(j.Quelle);
+                if (vorhandenKeys.Contains(key))
+                {
+                    // Waehrend eines laufenden Scans: ausdrueckliche Zugabe merken, damit der
+                    // bestehende Eintrag beim Zusammenfuehren mit dem Scanergebnis erhalten bleibt.
+                    if (_einleseLaeuft) _zusatzPfade.Add(key);
+                    continue;
+                }
+                vorhandenKeys.Add(key);
+                if (_einleseLaeuft) _zusatzPfade.Add(key);
 
                 _jobs.Add(j);
                 _alleJobs.Add(j);
@@ -2375,6 +2454,24 @@ $BTNSTYLE$
         // Einlese-ID, fuer die nach erfolgreichem Einlesen automatisch gestartet werden darf (0 = keine).
         private int _autostartEinleseId;
         private bool _einleseLaeuft;
+        // Gemeinsamer Abbruch-/Gueltigkeitsrahmen fuer den aktuellen Einlesevorgang (Vollscan und
+        // gleichzeitige Zugaben). Ein neues Einlesen, Abbruch oder Schliessen entwertet ihn.
+        private CancellationTokenSource _scanCts = new CancellationTokenSource();
+        // Pfadeschluessel der waehrend eines laufenden Vollscans hinzugefuegten Jobs; sie bleiben
+        // beim Ersetzen der Liste durch das Scanergebnis erhalten.
+        private readonly HashSet<string> _zusatzPfade = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private CancellationToken NeuenScanStarten()
+        {
+            try { _scanCts.Cancel(); } catch { }
+            _scanCts = new CancellationTokenSource();
+            return _scanCts.Token;
+        }
+
+        private void ScanAbbrechen()
+        {
+            try { _scanCts.Cancel(); } catch { }
+        }
 
         // Startet das Einlesen im Hintergrund: Suche und ffprobe-Analyse laufen ausserhalb des
         // UI-Threads, die Oberflaeche bleibt bedienbar. Ein neues Einlesen entwertet das alte.
@@ -2387,7 +2484,7 @@ $BTNSTYLE$
             if (_laeuft) return;
 
             string quelle = _txtQuelle.Text.Trim();
-            if (quelle.Length == 0 || !Directory.Exists(quelle))
+            if (quelle.Length == 0)
             {
                 SetzeStatus(Texte.QuellordnerFehlt, Helfer.Rot);
                 return;
@@ -2396,64 +2493,98 @@ $BTNSTYLE$
             int id = ++_einleseId;
             if (startNachEinlesen) _autostartEinleseId = id;
             _einleseLaeuft = true;
+            _zusatzPfade.Clear();
+            CancellationToken token = NeuenScanStarten();
             AudioPruefungBeenden();
             _pruefungStopp = false;
             SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
             Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen gestartet: " + quelle + " (rekursiv, MP4 neben der MKV)");
-            Task.Run(new Action(delegate { EinleseArbeit(quelle, id, mitMeldung); }));
+            Task.Run(new Action(delegate { EinleseArbeit(quelle, id, mitMeldung, token); }));
         }
 
-        private void EinleseArbeit(string quelle, int id, bool mitMeldung)
+        private void EinleseArbeit(string quelle, int id, bool mitMeldung, CancellationToken token)
         {
-            List<string> hindernisse;
-            int verknuepfungen;
-            List<string> dateien;
             try
             {
-                dateien = SucheMkv(quelle, out hindernisse, out verknuepfungen);
+                token.ThrowIfCancellationRequested();
+                if (id != _einleseId) return;
+                if (!Directory.Exists(quelle))
+                {
+                    AufUi(delegate
+                    {
+                        if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                        _einleseLaeuft = false;
+                        if (_autostartEinleseId == id) _autostartEinleseId = 0;
+                        _zusatzPfade.Clear();
+                        SetzeStatus(Texte.QuellordnerFehlt, Helfer.Rot);
+                    });
+                    return;
+                }
+
+                List<string> hindernisse;
+                int verknuepfungen;
+                List<string> dateien = SucheMkv(quelle, token, out hindernisse, out verknuepfungen);
+                if (token.IsCancellationRequested || id != _einleseId) return;
                 ProtokollSuche(quelle, hindernisse, verknuepfungen);
+
+                List<Job> jobs = new List<Job>();
+                foreach (string f in dateien)
+                {
+                    if (token.IsCancellationRequested || id != _einleseId) return;
+                    if (!IstMkvDatei(f)) continue;
+                    Job j = ErzeugeJob(f);
+                    if (j == null) continue;
+                    jobs.Add(j);
+                    ProtokollDatei(j);
+                }
+                if (token.IsCancellationRequested || id != _einleseId) return;
+
+                int uebersprungen = hindernisse.Count;
+                AufUi(delegate
+                {
+                    if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                    EinlesenUebernehmen(jobs, uebersprungen, mitMeldung, id);
+                });
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                if (id != _einleseId) return;
-                Dispatcher.Invoke(new Action(delegate
+                if (token.IsCancellationRequested || id != _einleseId) return;
+                AufUi(delegate
                 {
-                    if (id != _einleseId) return;
+                    if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
                     _einleseLaeuft = false;
                     if (_autostartEinleseId == id) _autostartEinleseId = 0;
+                    _zusatzPfade.Clear();
                     SetzeStatus(Texte.EinleseFehler(ex.Message), Helfer.Rot);
                     Protokoll.Schreibe(ProtokollStufe.Fehler, "Einlesen fehlgeschlagen (" + quelle + "): " + ex.Message);
-                }));
-                return;
+                });
             }
-
-            List<Job> jobs = new List<Job>();
-            foreach (string f in dateien)
-            {
-                if (id != _einleseId) return;
-                Job j = ErzeugeJob(f);
-                if (j == null) continue;
-                jobs.Add(j);
-                ProtokollDatei(j);
-            }
-            if (id != _einleseId) return;
-
-            int uebersprungen = hindernisse.Count;
-            Dispatcher.Invoke(new Action(delegate
-            {
-                if (id != _einleseId) return;
-                EinlesenUebernehmen(jobs, uebersprungen, mitMeldung, id);
-            }));
         }
 
         // Uebernimmt die im Hintergrund erzeugten Jobs in die sichtbare Liste (UI-Thread).
         private void EinlesenUebernehmen(List<Job> jobs, int uebersprungen, bool mitMeldung, int id)
         {
+            if (id != _einleseId) return;
             // Autostart-Freigabe einmalig verbrauchen; nur der urspruenglich vorgesehene Scan
             // (gleiche Einlese-ID) darf starten, keine spaetere oder ersetzte Anforderung.
             bool startNachEinlesen = _autostartEinleseId == id;
             _autostartEinleseId = 0;
             _einleseLaeuft = false;
+
+            // Waehrend dieses Scans hinzugefuegte Eintraege (gleiche Generation) sichern, bevor
+            // die bisherige Liste durch das Scanergebnis ersetzt wird.
+            List<Job> zusatz = new List<Job>();
+            if (_zusatzPfade.Count > 0)
+            {
+                foreach (Job alt in _jobs)
+                {
+                    if (alt == null || string.IsNullOrEmpty(alt.Quelle)) continue;
+                    if (_zusatzPfade.Contains(Helfer.PfadSchluessel(alt.Quelle))) zusatz.Add(alt);
+                }
+            }
+            _zusatzPfade.Clear();
+
             _jobs.Clear();
             _alleJobs.Clear();
             _anzahlGesamt = 0;
@@ -2466,8 +2597,20 @@ $BTNSTYLE$
             _lblProzent.Text = Texte.ProzentNull;
             _lblFehler.Visibility = Visibility.Collapsed;
 
+            HashSet<string> gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Job j in jobs)
             {
+                if (j == null || string.IsNullOrEmpty(j.Quelle) || !IstMkvDatei(j.Quelle)) continue;
+                string key = Helfer.PfadSchluessel(j.Quelle);
+                if (!gesehen.Add(key)) continue;
+                _jobs.Add(j);
+                _alleJobs.Add(j);
+                _bytesGesamt += j.Groesse;
+            }
+            foreach (Job j in zusatz)
+            {
+                string key = Helfer.PfadSchluessel(j.Quelle);
+                if (!gesehen.Add(key)) continue;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
@@ -2527,7 +2670,8 @@ $BTNSTYLE$
 
         // Durchsucht den Ordnerbaum vollstaendig (keine Tiefenbegrenzung). Verknuepfungen
         // (Junction/Symlink) werden nicht verfolgt, damit keine Endlosschleife entsteht.
-        private static List<string> SucheMkv(string ordner, out List<string> hindernisse, out int verknuepfungen)
+        // Nur exakte .mkv-Dateien (Gross/Klein egal); bricht bei entwertetem Vorgang ab.
+        private static List<string> SucheMkv(string ordner, CancellationToken token, out List<string> hindernisse, out int verknuepfungen)
         {
             List<string> dateien = new List<string>();
             hindernisse = new List<string>();
@@ -2538,13 +2682,19 @@ $BTNSTYLE$
             offen.Enqueue(ordner);
             while (offen.Count > 0)
             {
+                token.ThrowIfCancellationRequested();
                 string aktuell = offen.Dequeue();
                 bool istWurzel = string.Equals(Kanonisch(aktuell), Kanonisch(ordner), StringComparison.OrdinalIgnoreCase);
                 try
                 {
-                    dateien.AddRange(Directory.GetFiles(aktuell, "*.mkv", SearchOption.TopDirectoryOnly));
+                    foreach (string datei in Directory.GetFiles(aktuell, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (IstMkvDatei(datei)) dateien.Add(datei);
+                    }
                     foreach (string unter in Directory.GetDirectories(aktuell))
                     {
+                        token.ThrowIfCancellationRequested();
                         if (!besucht.Add(Kanonisch(unter))) continue;      // schon besucht (Zyklus)
                         FileAttributes attr;
                         try { attr = File.GetAttributes(unter); }
@@ -2561,6 +2711,7 @@ $BTNSTYLE$
                         offen.Enqueue(unter);
                     }
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     // Wurzelordner: Fehler weiterreichen; Unterordner: notieren und weiter.
@@ -5602,6 +5753,8 @@ $BTNSTYLE$
             }
             _einleseId++;
             _autostartEinleseId = 0;
+            _zusatzPfade.Clear();
+            NeuenScanStarten();              // laufende Einlesevorgaenge entwerten, neuen Rahmen bereitstellen
             AudioPruefungBeenden();
             TickerLeeren();                 // keine veralteten Vorgaenge weiter anzeigen
             _fertigBytes = 0;
@@ -5921,6 +6074,8 @@ $BTNSTYLE$
             _schliessenBegonnen = true;
             _einleseId++;
             _autostartEinleseId = 0;
+            _zusatzPfade.Clear();
+            ScanAbbrechen();
             AudioPruefungStoppen();
             // Analyseprozesse dieser Instanz endgueltig stoppen; keine neuen Starts mehr zulassen.
             // Die Bereinigung laeuft im Hintergrund, damit die Oberflaeche nicht blockiert.

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.68.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.69.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1285,6 +1285,43 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `6DB03AA0398F140588ED875AEC6415F005ABA78765A89531A8012D0831544C93`); 21 vorher vorhandene EXEs
   SHA-256-identisch; neu zusätzlich `dist\test\mkv2mp4_v3.68_test.exe`; Auditbericht um Nachtrag
   FIX-054 ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.69 — FIX-055: Dateierfassung und Einlesestabilität (AUD3-002, AUD3-010, AUD3-015)
+
+- **AUD3-002 (Endung):** zentrale Prüfung `IstMkvDatei` (exakt `.mkv`, Gross/Klein egal) in
+  `ErzeugeJob`, `DateienHinzufuegenArbeit`, `EinleseArbeit`, `HinzugefuegtUebernehmen` und
+  `SucheMkv` (`GetFiles("*")` + Filter statt Wildcard `*.mkv`). Testordner `a.mkv`, `b.MKV`,
+  `c.mkvx`, `d.mkv2`, `e.mkv.bak`, `f.mp4`: Ordnerscan, CLI `-dateien`-Liste und asynchroner
+  Ordnerpfad ergeben nur `a.mkv`/`b.MKV`; Autostart „2 von 2“ (`a.mp4`,`b.mp4`; `f.mp4` unverändert).
+  Release-EXE 3.69 ebenso geprüft.
+- **AUD3-010 (asynchrones Drag-and-drop):** `OnDragOver` ohne Dateisystemzugriffe; `OnDrop` leitet
+  Rohpfade an `DateienHinzufuegen(pfade, true)` weiter; Klassifikation, rekursive Suche, Analyse und
+  Quellenanzeige vollständig in `DateienHinzufuegenArbeit` (Task.Run) mit `CancellationToken`/
+  Einlese-ID; `SucheMkv` prüft Abbruch je Verzeichnis/Datei. Dabei aufgefundener WPF-Threadfehler
+  (`DependencySource` desselben Threads wie `DependencyObject`) durch eingefrorene `Helfer`-Pinsel
+  (`Pinsel(...).Freeze()`) behoben. Testcopy mit 120 ms je Verzeichnis: Scan 4035 ms, UI-Reaktion
+  48 ms; Schliessen während Scan 3/3 (UI 24/24/27 ms, Ende 53/46/53 ms, 0 Restprozesse); Schliessen
+  während asynchroner Ordnersuche (`-dateien` Ordner) 2/2 (UI 69/30 ms, Ende 72/52 ms).
+- **AUD3-015 (konkurrierende Einlesevorgänge):** `_scanCts` + `_einleseId` entwerten alte Scans/
+  Zugaben bei Neu-Einlesen, Abbruch und Schliessen; `DateienHinzufuegenArbeit` arbeitet mit
+  Generation; `HinzugefuegtUebernehmen(..., id)` dedupliziert über `PfadSchluessel` und merkt
+  Zugaben während laufendem Vollscan in `_zusatzPfade`; `EinlesenUebernehmen` führt Scanergebnis
+  und diese Zugaben zusammen. `EinleseArbeit` fängt Ausnahmen, setzt `_einleseLaeuft`/Autostart
+  zurück und meldet „Fehler beim Einlesen: …“. Tests je 3× (Slow-Testcopy): Datei während Scan
+  (extra nach 42–50 ms, Scan nach 3424–3484 ms, final 3 stabil), Ordner während Scan (extra nach
+  64–70 ms, Scan nach 3494–3532 ms, final 4 stabil), identische Datei (mehrfach in Liste 3/3 und
+  zwei parallele Add-Aufrufe per Testcopy 3/3 → je 1 Zeile), Neu-Einlesen während Scan (BtnNeu
+  29–76 ms, fast geladen 422–1126 ms, nach 4,5 s nur f1/f2, 2/2), Dateien während Konvertierung
+  (12 grosse parallel 1 + Dateidialog: `.part` beim Hinzufügen da, „13 von 13“, 12+1 MP4, 0 Reste),
+  kontrollierte ACL-Ausnahme mit `-autostart` 3/3 (Fehlermeldung, danach manuell ohne Autostart
+  „1 von 1“), ungültige Quelle 3/3 OK.
+- **Regression:** Pause/Fortsetzen „5 von 5“; Abbruch + Neustart „2 von 2“; Schliessen während
+  Konvertierung ein Klick (379 ms, 0 Reste); FIX-051–054-Verhalten erhalten.
+- **Duplikation:** `src` 0 Klone (7244 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,50 %), nur `legacy/`.
+- **EXE/Stand:** Version 3.69.0.0, `1Ausgabe\mkv2mp4_v3.69.exe` (788.480 B, SHA-256
+  `03900A26800896BB6783BAF8CCDC7150CD1F9F515A674133B8AD4967C1F70D15`); 24 vorher vorhandene EXEs
+  SHA-256-identisch; fehlerhafter Zwischen-Testbuild entfernt; Auditbericht um Nachtrag FIX-055
+  ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 

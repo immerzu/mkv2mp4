@@ -35,7 +35,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Falsche Zusammenfassung/Zähler im Protokoll und in der Statuszeile; im Extremfall Protokollspeicherung vor Abschluss der UT-Extraktion. Kein Datenverlust an der MP4.
 - **Korrekturhinweis:** Abschluss erst zulassen, wenn keine Task-Finalisierung/Slot mehr offen ist (z. B. offene Finalisierungen zählen oder Statuswechsel und Buchführung im selben Dispatcher-Schritt; `_jobs.Remove`/`_anzahlFertig` als Abschlusskriterium nutzen).
 
-### AUD3-002 — P2 — Ordnerscan erfasst auch `.mkvx`/`.mkv2` (Wildcard-Verhalten von `Directory.GetFiles`)
+### AUD3-002 — P2 — Ordnerscan erfasst auch `.mkvx`/`.mkv2` (Wildcard-Verhalten von `Directory.GetFiles`) — **behoben in v3.69 (FIX-055)**
 - **Fundstelle:** `MainWindow.SucheMkv` 2457 (`Directory.GetFiles(aktuell, "*.mkv", TopDirectoryOnly)`), `EinleseArbeit` 2346 (`ErzeugeJob(f)` ohne erneute Endungsprüfung), `ErzeugeJob` 2029–2092; `DateienHinzufuegen` prüft dagegen streng auf `.mkv` (2111).
 - **Ursache:** Unter .NET Framework 4.8 liefert das Muster `*.mkv` auf einem Volume mit 8.3-Namen auch Dateien, deren Endung mit `.mkv` beginnt. Praktisch geprüft: `[IO.Directory]::GetFiles(dir, '*.mkv')` in Windows PowerShell 5.1 lieferte `a.mkv`, `b.mkvx`, `d.MKV`; `c.mkv.bak` nicht. Der Ordnerscan nutzt das Ergebnis ungefiltert.
 - **Nachweis:** `tests\extension` mit `a.mkv`, `b.mkvx`, `c.mkv2`, `d.mkv.bak` (alle MKV-Inhalt): Die App las 3 Dateien ein und erzeugte `a.mp4`, `b.mp4`, `c.mp4`; Log „Datei: b.mkvx … Ziel: b.mp4“, „Datei: c.mkv2 … Ziel: c.mp4“; `.mkv.bak` blieb unberücksichtigt.
@@ -83,7 +83,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Falsche Übergabeinformationen für neue Sitzungen (Prüfung als Fehler statt Warnung, Untertitel/Forced, Videospur-Übernahme, Zielordner, Architektur/Stand). AUD2-009 war als behoben geführt; der HANDOVER-Teil ist erneut/weiter offen.
 - **Korrekturhinweis:** HANDOVER DE/EN auf v3.64 bringen oder als historisches Dokument kennzeichnen und auf `AGENT_STATUS.md`/README verweisen.
 
-### AUD3-010 — P2 — Drag-and-drop-Einlesen führt die Ordnersuche synchron im UI-Thread aus
+### AUD3-010 — P2 — Drag-and-drop-Einlesen führt die Ordnersuche synchron im UI-Thread aus — **behoben in v3.69 (FIX-055)**
 - **Fundstelle:** `OnDrop` 1983–2020 (WPF-UI-Event): pro Ordner `SucheMkv` 2005 (BFS, `Directory.GetFiles/GetDirectories`, keine Tiefenbegrenzung, kein Abbruch), erst danach `DateienHinzufuegen` 2019 startet die Analyse asynchron.
 - **Ursache:** Die bei AUD-003 behobene Asynchronität wurde nur für `Einlesen(bool)` eingeführt; der Drop-Pfad nutzt weiterhin die synchrone Suche auf dem UI-Thread.
 - **Auswirkung:** Oberfläche friert beim Ziehen großer oder langsam erreichbarer Ordner (Netzwerk/verschachtelte Bäume) ein; kein Fortschritt/Abbruch. **Codebefund**, nicht mit Netzwerkordner praktisch gemessen (keine Testumgebung).
@@ -111,7 +111,7 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Bei Virenscanner/Indexer oder verzögerter Handle-Freigabe kann eine `.mkv2mp4-part` liegen bleiben (Speichermüll, kein Datenverlust); Hinweis nur im Protokoll.
 - **Korrekturhinweis:** Implementierung an Kommentar angleichen (kurzer Retry) oder Kommentar korrigieren.
 
-### AUD3-015 — P4 — Während des Einlesens hinzugefügte Dateien können durch die Scan-Übernahme verworfen werden
+### AUD3-015 — P4 — Während des Einlesens hinzugefügte Dateien können durch die Scan-Übernahme verworfen werden — **behoben in v3.69 (FIX-055)**
 - **Fundstelle:** `DateienHinzufuegen` 2124 (`int id = _einleseId;`) teilt sich die ID mit `Einlesen` 2310–2316; `EinlesenUebernehmen` 2365–2366 leert `_jobs` und `_alleJobs`. Läuft `HinzugefuegtUebernehmen` (2135–2138) vor `EinlesenUebernehmen`, werden die hinzugefügten Einträge gelöscht.
 - **Nachweis:** Code; nicht praktisch reproduziert (enges Zeitfenster).
 - **Auswirkung:** Einträge verschwinden aus der Liste (Dateien unangetastet); inkonsistenter Zustand. Kein Datenverlust.
@@ -358,8 +358,6 @@ werden beendet; keine Änderung an Konvertierungslogik, Oberfläche, Spurauswahl
   EXEs unverändert (SHA-256); neu zusätzlich `dist\test\mkv2mp4_v3.67_test.exe` und die beiden
   3.67-Release-Ablagen.
 
-**Verbleibend:** Die übrigen Auditbefunde AUD3-002…011 und AUD3-013…017 bleiben unverändert offen.
-
 ## 14. Nachtrag FIX-054 (2026-12-14, v3.68)
 
 **AUD3-012 vollständig geschlossen (Restrisiko bei gleichzeitiger Konvertierung und Audio-Schnellprüfung).**
@@ -413,3 +411,54 @@ werden beendet; keine Änderung an Konvertierungslogik, Oberfläche, Spurauswahl
   3.68-Release-Ablagen.
 
 **Verbleibend:** Die übrigen Auditbefunde AUD3-002…011 und AUD3-013…017 bleiben unverändert offen.
+
+## 15. Nachtrag FIX-055 (2026-12-14, v3.69)
+
+**AUD3-002, AUD3-010 und AUD3-015 sind behoben.**
+- **AUD3-002 (Endung):** Zentrale Prüfung `IstMkvDatei` (exakt `.mkv`, `OrdinalIgnoreCase`) in `ErzeugeJob`,
+  `DateienHinzufuegenArbeit`, `EinleseArbeit`, `HinzugefuegtUebernehmen` und `SucheMkv`
+  (`Directory.GetFiles(..., "*")` + Filter statt Wildcard `*.mkv`). Testordner mit `a.mkv`, `b.MKV`,
+  `c.mkvx`, `d.mkv2`, `e.mkv.bak`, `f.mp4`: Ordnerscan, CLI `-dateien`-Liste und asynchroner
+  Ordnerpfad ergaben jeweils nur `a.mkv` und `b.MKV`; Autostart erzeugte `a.mp4`/`b.mp4`
+  („2 von 2“), `f.mp4` blieb unverändert. Auf Release-EXE 3.69 ebenso geprüft.
+- **AUD3-010 (asynchrones Drag-and-drop):** `OnDragOver` ohne Dateisystemzugriffe; `OnDrop` reicht die
+  Pfade nur noch an `DateienHinzufuegen(pfade, true)` weiter. Klassifikation (Datei/Ordner), rekursive
+  Suche, Analyse und Quellenanzeige laufen vollständig in `DateienHinzufuegenArbeit` (Task.Run) mit
+  `CancellationToken`/Einlese-ID; `SucheMkv` prüft Abbruch je Verzeichnis/Datei. Gefundener
+  WPF-Threadfehler (`DependencySource` muss im selben Thread wie `DependencyObject` erstellt werden)
+  durch eingefrorene `Helfer`-Pinsel (`Pinsel(...).Freeze()`) behoben. Kontrollierter langsamer Scan
+  (Testcopy mit 120 ms je Verzeichnis): ScanDauer **4035 ms**, UI-Reaktion **48 ms**, Ergebnis
+  `s01.mkv,s02.mkv`; Schließen während des Scans 3/3 (UI-Klick 24/24/27 ms, Beendigung 53/46/53 ms,
+  keine Restprozesse); Schließen während asynchroner Ordnersuche im Zusatzpfad (wie Drop) 2/2
+  (UI 69/30 ms, Beendigung 72/52 ms).
+- **AUD3-015 (konkurrierende Einlesevorgänge):** `_scanCts`/`_einleseId` entwerten alte Scans und
+  Zugaben bei Neu-Einlesen/Abbruch/Schließen; `DateienHinzufuegenArbeit` arbeitet mit einer
+  Generation; `HinzugefuegtUebernehmen(..., id)` dedupliziert über `PfadSchluessel` und merkt
+  Zugaben während eines laufenden Vollscans in `_zusatzPfade`; `EinlesenUebernehmen` merged diese
+  Einträge mit dem Scanergebnis. `EinleseArbeit` fängt alle Ausnahmen, setzt `_einleseLaeuft`/
+  Autostart zuverlässig zurück und meldet „Fehler beim Einlesen: …“. Tests (jeweils 3×, Testcopy
+  mit langsamem Scan):
+  - Datei während Ordnerscan: `extra*.mkv` nach 42–50 ms sichtbar, Scan-Zeilen nach 3424–3484 ms,
+    Endliste stabil 3 Einträge;
+  - Ordner während Ordnerscan: `x*_1/x*_2.mkv` nach 64–70 ms, Scan nach 3494–3532 ms, stabil 4 Einträge;
+  - identische Datei: mehrfach in einer Anforderung 3/3 → 1 Zeile; zwei parallele Add-Aufrufe
+    (Testcopy mit Doppelaufruf + 500 ms Analyseverzögerung) 3/3 → 1 Zeile;
+  - Neu-Einlesen während laufendem Scan: BtnNeu-Reaktion 29–76 ms, neuer Ordner nach 422–1126 ms,
+    nach 4,5 s weiterhin nur `f1.mkv,f2.mkv` (2 von 2 konvertiert);
+  - Dateien während Konvertierung: 12 große Dateien (parallel 1) + per Dateidialog hinzugefügte
+    Datei; `.part` beim Hinzufügen vorhanden, Abschluss „13 von 13“, 12 + 1 MP4, 0 Reste;
+  - kontrollierte Ausnahme (ACL-Zugriff verweigert) mit `-autostart`: „Fehler beim Einlesen: …“,
+    danach manueller Scan ohne Autostart, „1 von 1“; ungültige Quelle ebenso 3/3 OK.
+- **Regression:** Pause/Fortsetzen „5 von 5“ (Pause: 3 fertig, 2 wartend); Abbruch zweier großer
+  Dateien (0 MP4/0 `.part`/0 ffmpeg) + Neustart „2 von 2“; Schließen während Konvertierung mit einem
+  Klick nach 379 ms, 0 Reste. Autostart-Schließsperren/Schließen während Einlesen aus FIX-051–054
+  unverändert (Slow-Close-Tests oben).
+- **Duplikation:** jscpd 5.4.3 — `src` 0 Klone (7244 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,50 %),
+  nur `legacy/`.
+- **Version 3.69.0.0**, `1Ausgabe\mkv2mp4_v3.69.exe`: 788.480 B, SHA-256
+  `03900A26800896BB6783BAF8CCDC7150CD1F9F515A674133B8AD4967C1F70D15`; 24 vor Auftrag vorhandene
+  EXEs unverändert (SHA-256); die beiden 3.69-Release-Ablagen neu; der fehlerhafte Zwischen-Testbuild
+  wurde entfernt, geprüfte Testbuilds (Dev/Slow/Dup) lagen in `%TEMP%`.
+
+**Verbleibend:** Die übrigen Auditbefunde AUD3-003…009, AUD3-011…014, AUD3-016, AUD3-017 bleiben
+unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
