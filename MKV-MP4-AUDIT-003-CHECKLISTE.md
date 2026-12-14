@@ -102,3 +102,32 @@ Die Tabelle oben dokumentiert den Audit-Snapshot v3.64. Für die inzwischen beho
 - **Stand:** Version 3.71.0.0, `1Ausgabe\mkv2mp4_v3.71.exe` 803.328 B, SHA-256
   `9A12127BA4A78F59905D724FE608CB1F9A43D7D193565C64B98C6942DBB31ED9`; Details im Bericht,
   Nachtrag 17.
+
+## Nachtrag FIX-058 (v3.72)
+
+- **A02.6 / A02.10 / A06.6 / AUD3-003:** Statuszelle, Tooltip, Abschluss und Protokoll
+  unterscheiden übernommene (`mov_text`, `forced=1`), separat exportierte (`plain.ger.srt`),
+  tatsächlich ausgelassene Untertitel und fehlgeschlagene Exporte; „Fertig (ohne UT)“ bzw.
+  „ohne Untertitelspur(en)“ nur noch bei tatsächlich fehlenden Untertiteln. Forced-Warnungen
+  unverändert.
+- **A04.9 / A05.2 / AUD3-004:** Paralleleinstellung ist während Lauf/Pause gesperrt und danach
+  frei; Scheduler-Guard `AktiveAnzahl() >= ParallelAnzahl()`. Praktisch: Parallelität 1 →
+  „Aktiv: 1/1“, MaxAktiv 1, 5/5 MP4; Parallelität 3 → „Aktiv: 3/3“, MaxAktiv 3, 6/6 MP4;
+  0 Nennerabweichungen.
+- **A02.9 / A06.6 / AUD3-005:** Verworfene Tonspuren werden getrennt gemeldet: inkompatibel
+  („nicht MP4-fähig und nicht übernommen“) vs. bewusst abgewählt („bewusst abgewählt und nicht
+  übernommen“), in Statuszelle („Fertig (Audio verworfen)“/„Fertig (Audio abgewählt)“), Tooltip,
+  Protokoll und Abschluss („mit verworfener Tonspur“); vollständig übernommene Tonspuren ohne
+  Warnung.
+- **A03.5 / Quellenschutz:** gemeinsames `LaufKontext.SchutzLock` macht Prüfung und Registrierung
+  von Reservierungen und Zielen atomar; `BereitstellenGeschuetzt` prüft zusätzlich den
+  Dialog-Kontext. Praktisch: Reservierung blockiert Zielstart bis zum Analyseende, danach
+  erfolgreicher Zielstart; aktives Ziel als Quelle abgewiesen, danach frei.
+- **A07.2:** jscpd 5.4.3: `src` 0 Klone (8263 Zeilen); Gesamtrepo 5 Klone (46 Zeilen, 0,45 %),
+  nur `legacy/`.
+- **Offen:** AUD3-006…009, AUD3-013, AUD3-014, AUD3-017 (AUD3-016 bleibt abgeschlossen).
+  Prüfgrenzen: Statuszelle per Reflection/Protokoll; Export-Fehlerfall nur Code; künstlicher
+  WM_CLOSE-Randfall nicht erneut untersucht.
+- **Stand:** Version 3.72.0.0, `1Ausgabe\mkv2mp4_v3.72.exe` 807.424 B, SHA-256
+  `C48A1FBCEF1CB8FE40C63BEF89DEE30FEC28477AFB6EDF78D1B23D51D4F8F9BE`; Details im Bericht,
+  Nachtrag 18.

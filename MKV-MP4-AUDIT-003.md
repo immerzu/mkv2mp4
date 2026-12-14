@@ -42,19 +42,19 @@ Kernfunktionen (verlustfreier Remux, Spurauswahl, externe Tonspuren, Forced-Konv
 - **Auswirkung:** Nicht als MKV vorgesehene Dateien werden analysiert und bei passendem Inhalt konvertiert (zusätzliche MP4s). Vorhandene MP4s werden nicht still überschrieben (Überschreibschutz greift). Kein Datenverlust beobachtet.
 - **Korrekturhinweis:** Nach `GetFiles` exakt `Path.GetExtension(f)` auf `.mkv` (OrdinalIgnoreCase) filtern — zentral in `SucheMkv` und/oder `ErzeugeJob`.
 
-### AUD3-003 — P3 — „Fertig (ohne UT)“ und „ohne Untertitelspur(en)“ trotz enthaltener/exportierter Untertitel
+### AUD3-003 — P3 — „Fertig (ohne UT)“ und „ohne Untertitelspur(en)“ trotz enthaltener/exportierter Untertitel — **behoben in v3.72 (FIX-058)**
 - **Fundstelle:** `ErzeugeJob` 2086 und `Starten` 3059–3063 zählen jede Untertitelspur der Quelle in `j.Untertitel`; `Texte.Status` 555–557 zeigt bei `untertitel > 0` „Fertig (ohne UT)“; `Arbeite`-finally 3477 und `Texte.AbschlussLinks` 514–525 („ohne Untertitelspur(en)“); `HinweisAuswahl` 5254–5273 überspringt extrahierte Untertitel (5262).
 - **Nachweis:** `multi.mkv` (2 SRT, davon 1 forced) → MP4 enthält `mov_text` mit `forced=1`; Protokoll endet dennoch mit „1 von 1 Datei(en) fertig, **1 ohne Untertitelspur(en)**“. `ui_extract`: SRT zusätzlich als `multi.deu.2.srt` exportiert, wieder Meldung „1 ohne Untertitelspur(en)“. Die Untertitelspur ist im MP4 nachweislich vorhanden (ffprobe).
 - **Auswirkung:** Irreführende Statuszelle/Tooltip/Zusammenfassung; ein Nutzer hält enthaltene Untertitel für fehlend.
 - **Korrekturhinweis:** Getrennt zählen, ob Untertitel in die MP4 übernommen oder exportiert wurden; „ohne UT“ nur bei tatsächlich nicht übernommenen/gescheiterten Untertiteln.
 
-### AUD3-004 — P3 — Paralleleinstellung während eines Laufs wirkungslos; Anzeige „Aktiv: 3/1“
+### AUD3-004 — P3 — Paralleleinstellung während eines Laufs wirkungslos; Anzeige „Aktiv: 3/1“ — **behoben in v3.72 (FIX-058)**
 - **Fundstelle:** `CmbParallel` wird nach Initialisierung (1741–1742) nie gesperrt; `ParallelAnzahl()` 2779–2785 wird nur in `Starten` 3113 und `PauseUmschalten` 5447–5449 verwendet; `StarteNaechsten` 3145–3232 prüft die eingestellte Parallelität nicht. `StatistikAktualisieren` 2689 zeigt `z.Aktiv / ParallelAnzahl()`.
 - **Nachweis:** UIA-Lauf mit 6 × 114,8 MB: Start mit 3, danach ComboBox auf „1“ (Auswahl gelesen: `1`). Messreihe: „Fertig: 0 | **Aktiv: 3/1** | Wartend: 3“ → „Fertig: 3 | **Aktiv: 3/1** | Wartend: 0“ → „Fertig: 6 | Aktiv: 0/1“.
 - **Auswirkung:** Laufende und nachrückende Dateien halten die ursprüngliche Parallelität; Anzeige widerspricht der Einstellung; höhere CPU-/IO-Last als gewählt. Kein Datenverlust.
 - **Korrekturhinweis:** Auswahlfeld während des Laufs sperren oder Scheduler bei jedem Start `AktiveAnzahl() >= ParallelAnzahl()` berücksichtigen.
 
-### AUD3-005 — P3 — Verworfene Tonspuren erscheinen nicht im Job-Hinweis/Zusammenfassung
+### AUD3-005 — P3 — Verworfene Tonspuren erscheinen nicht im Job-Hinweis/Zusammenfassung — **behoben in v3.72 (FIX-058)**
 - **Fundstelle:** `Texte.Verworfen` 534–544 kennt nur Untertitel, Video, Daten; `HinweisAuswahl` 5254–5273 wertet nur diese Typen aus; `ErzeugeJob`/`Log` warnen nur beim Einlesen („Spurauswahl: … nicht MP4-faehig“).
 - **Nachweis:** `pcm.mkv` (h264 + `pcm_s16le`) mit `-alle`: MP4 enthält nur `h264` (Audio verworfen). Log: „Fertig: pcm.mkv …“ ohne Hinweis, „Lauf beendet nach 0 s: **1 von 1 Datei(en) fertig**“, keine Verwurf-Meldung. Gleiches gilt bei manueller Abwahl einer Audiospur im Spurdialog.
 - **Auswirkung:** Nach Bestätigung/`-alle` fehlt die dauerhafte Rückmeldung, dass eine Tonspur nicht übernommen wurde; nur die Einlese-Warnung im Protokoll erinnert daran.
@@ -621,3 +621,87 @@ AUD3-017 bleiben unverändert offen (AUD3-012 ist seit v3.67/v3.68 behoben).
   EXEs SHA-256-identisch; `dist\mkv2mp4_v3.71.exe` identisch; Release-Smoke mit externer
   Audiospur (2 Audiospuren im MP4) OK. Die übrigen Befunde AUD3-003…009, AUD3-013, AUD3-014,
   AUD3-016, AUD3-017 bleiben offen (nicht Gegenstand von FIX-057).
+
+## 18. Nachtrag FIX-058 (2026-12-14, v3.72)
+
+**AUD3-003, AUD3-004, AUD3-005 sind behoben; Quellenschutz gegenseitig exklusiv abgesichert.**
+- **A01 – Quellenschutz (Ursache bestätigt):** Reservierungen lagen in `_dialogQuellen`, aktive
+  Ziele in `_laufKontext`; `QuellschutzSitzung.Reserviere` prüfte `IstAktivesZiel` und
+  reservierte in getrennten kritischen Abschnitten, `StarteNaechsten` prüfte Reservierungen und
+  meldete das Ziel erst später (`ZielAnmelden`) an, `BereitstellenGeschuetzt` prüfte nur den
+  eigenen Kontext. Zwischen Prüfung und Registrierung war damit eine doppelte Belegung möglich.
+  Änderung: gemeinsames statisches `LaufKontext.SchutzLock` (1472) für alle Quellschutz-Daten
+  (`Schuetze`, `Reserviere`, `ReservierungFreigeben`, `ReservierungUebernehmen`,
+  `ZielAnmelden`, `ZielAbmelden`, `IstAktivesZiel`, `IstReserviert`, `IstQuelle`,
+  `BereitstellenGeschuetzt`); `QuellschutzSitzung.Reserviere` (1436) prüft aktives Ziel und
+  reserviert unter demselben Lock; `StarteNaechsten` (3934) prüft Reservierungen (laufender und
+  Dialog-Kontext) bzw. aktives Ziel und meldet das Ziel atomar in einem `SchutzLock`-Block an
+  (vor Slot-Belegung, bei fehlendem Slot Abmeldung); `BereitstellenGeschuetzt` (1631) prüft
+  zusätzlich den übergebenen Dialog-Kontext (`Bereitstellen` 4539). Stabile Tokens,
+  Dateiidentität und verzögerte Freigabe aus FIX-057 unverändert. Tests: Reservierung aus dem
+  Spurdialog blockiert den Zielstart 3× (Dialog zu 89–200 ms, Start-Klick 130–239 ms, Task-/Prozessende
+  343–608 ms; 0 `.part`, Ziel-MP4 unverändert, Protokoll „Ziel ist reservierte Quelle“), danach
+  Zielstart erfolgreich (MP4 neu, 0 Reste); aktives Ziel als Audioquelle abgewiesen, nach Jobende
+  verwendbar (1 Analyse-Start).
+- **A02 – AUD3-003 Untertitel (Ursache bestätigt):** `Job.Untertitel` zählte alle UT-Spuren der
+  Quelle; `Texte.Status` zeigte deshalb „Fertig (ohne UT)“, `_anzahlMitUt`/`AbschlussLinks`/
+  Protokoll meldeten „ohne Untertitelspur(en)“, der Tooltip kannte nur verworfene UT. Änderung:
+  Job-Eigenschaften `UtUebernommen`, `UtAbgewaehlt`, `UtExportOk`, `UtExportFehler`, `HatUtSpuren`
+  (816 ff.); `Texte.Status` (615) unterscheidet „Fertig“ (UT übernommen), „Fertig (UT separat)“,
+  „Fertig (ohne UT)“ nur bei tatsächlich fehlenden, „Fertig (Audio verworfen/abgewählt)“,
+  „Fertig (1. Video)“; `Texte.Verworfen` (592) meldet positiv „N Untertitelspur(en) in MP4
+  übernommen.“ und getrennt nicht übernommene; `HinweisAuswahl` (6076) speist Tooltip/Statuszeile/
+  Protokoll; `UntertitelExtrahieren` (4303) setzt `UtExportOk`/`UtExportFehler`, `UtHinweis` und
+  `StatusAuffrischen`; Finalisierung (4247) zählt `_anzahlOhneUt`, `_anzahlMitUt`,
+  `_anzahlUtExport`; `AbschlussLinks` (565) und Protokoll melden „mit übernommenen Untertiteln“,
+  „mit separat gespeicherten Untertiteln“, „ohne Untertitelspur(en)“. Forced-Warnungen und
+  Entscheidungen unverändert. Tests: `forced.mkv` → MP4 `mov_text` mit `forced=1`; Protokoll
+  „1 Untertitelspur(en) in MP4 übernommen.“, Abschluss „1 mit übernommenen Untertiteln“, kein
+  „ohne Untertitelspur(en)“; `plain.mkv` mit „UT separat“ → `plain.ger.srt` mit Inhalt, MP4 ohne
+  UT, Protokoll „Untertitel gespeichert: plain.ger.srt“, „1 Untertiteldatei(en) gespeichert“,
+  Abschluss „1 mit separat gespeicherten Untertiteln“, kein „ohne“; `plain.mkv` ohne Export →
+  „1 Untertitelspur(en) nicht übernommen.“, Abschluss „1 ohne Untertitelspur(en)“; Statuszelle
+  per Reflection `Texte.Status`: „Fertig“, „Fertig (UT separat)“, „Fertig (ohne UT)“,
+  „Fertig (Audio verworfen)“, „Fertig (Audio abgewählt)“, Kombination UT+Audio → „Fertig (Audio
+  verworfen)“.
+- **A03 – AUD3-004 Parallelität (Ursache bestätigt):** `CmbParallel` war nie gesperrt,
+  `StarteNaechsten` prüfte `ParallelAnzahl()` nicht. Änderung: `Knoepfe` (3511) sperrt
+  `_cmbParallel` in `Laeuft`/`Pausiert` und gibt nur in `Bereit` frei; `StarteNaechsten` (3897)
+  bricht bei `AktiveAnzahl() >= ParallelAnzahl()` ab (harter Scheduler-Guard, max. 3). Tests:
+  Parallelität 1 mit 5 Dateien: gesperrt, AnzeigeStart „Aktiv: 1/1“, MaxAktiv 1, 0
+  Nennerabweichungen, Ende „Aktiv: 0/1“, danach frei, 5/5 MP4; Parallelität 3 mit 6 Dateien:
+  „Aktiv: 3/3“, MaxAktiv 3, 0 Abweichungen, Ende „Aktiv: 0/3“, danach frei, 6/6 MP4.
+- **A04 – AUD3-005 Tonspuren (Ursache bestätigt):** `HinweisAuswahl`/`Texte.Verworfen` zählten
+  Audio nicht; Status, Abschluss und Protokoll hatten keinen Audio-Hinweis. Änderung:
+  Job-Eigenschaften `AudioInkompatibel`, `AudioAbgewaehlt`, `HatVerworfeneTonspuren` (824 ff.);
+  `Texte.Status` (615) „Fertig (Audio verworfen)“ für inkompatible, „Fertig (Audio abgewählt)“
+  für bewusst abgewählte; `Texte.Verworfen` (592) „X Tonspur(en) nicht MP4-fähig und nicht
+  übernommen.“ bzw. „Y Tonspur(en) bewusst abgewählt und nicht übernommen.“; `HinweisAuswahl`
+  (6076) für Tooltip/Statuszeile/Protokoll; Finalisierung zählt `_anzahlMitAudioVerworfen`;
+  `AbschlussLinks` „X Datei(en) mit verworfener Tonspur.“, Protokoll „X mit verworfener
+  Tonspur“; keine neuen Dialoge. Tests: `pcm.mkv` mit `-alle` → MP4 ohne Audio, Protokoll
+  „1 Tonspur(en) nicht MP4-fähig und nicht übernommen.“, Abschluss „1 mit verworfener Tonspur“,
+  nicht als Abwahl; `v1.mkv` mit bewusst abgewählter Audiospur → MP4 ohne Audio, Protokoll
+  „1 Tonspur(en) bewusst abgewählt und nicht übernommen.“, Abschluss „mit verworfener Tonspur“,
+  nicht als inkompatibel; `v1.mkv` normal → 1 Audiospur im MP4, keine Tonspur-Warnung, keine
+  „ohne Untertitelspur(en)“-Meldung, Fertig-Zeile ohne Tonspur-Hinweis.
+- **Regression:** Verlustfreier Remux/externe Spuren 3× (4 Audiospuren im MP4: ger/eng/spa,
+  Default 1/0/0, Versatz +250 ms → Start 0,22678 s, −120 ms → Dauer 1,88 s, A3 2,0 s;
+  h264/AAC/MP3/FLAC, 3 Stream-Analysen); Analyse-Cache (Doppelt 0 ffprobe/1 Zeile, parallel
+  1 Stream- + 1 Kapitel-Start, geändert 1 neuer Start/2 Audiospuren/UI 55 ms); Überschreibschutz
+  (Frage „Sollen sie überschrieben werden?“, Nein → vorhandene MP4 bytegleich erhalten, 0 Zeilen,
+  0 `.part`); aktives Ziel abgewiesen; Reservierung blockiert Zielstart (s. A01).
+- **Duplikation:** jscpd 5.4.3 (C#, PowerShell, min-lines 4, min-tokens 60): `src` **0 Klone**
+  (8263 Zeilen); Gesamtrepo **5 Klone** (46 Zeilen, 0,45 %), ausschließlich `legacy/`.
+- **Prüfgrenzen:** Kleine lokale Testmedien, kontrollierte Wrapper-Delays; Statuszelle per
+  Reflection `Texte.Status` und Protokoll geprüft (fertige Jobs verlassen die Liste sofort, daher
+  keine visuelle Statuszellenmessung); Fehlgeschlagener Untertitel-Export nicht praktisch
+  provoziert (`mov_text` nicht in MKV speicherbar; Codepfad: `UntertitelFormat` null →
+  `fehler++`, `UtHinweis` „… fehlgeschlagen“, `UtExportFehler` → „ohne UT“, falls nichts
+  übernommen/exportiert); der künstliche WM_CLOSE-Randfall aus FIX-057 wurde auftragsgemäß nicht
+  erneut untersucht.
+- **Version 3.72.0.0**, `1Ausgabe\mkv2mp4_v3.72.exe`: 807.424 B, SHA-256
+  `C48A1FBCEF1CB8FE40C63BEF89DEE30FEC28477AFB6EDF78D1B23D51D4F8F9BE`; 37 vor Auftrag vorhandene
+  EXEs SHA-256-identisch; `dist\mkv2mp4_v3.72.exe` identisch; Release-Smoke mit externer
+  Audiospur (2 Audiospuren im MP4) OK. Übrige Befunde AUD3-006…009, AUD3-013, AUD3-014,
+  AUD3-016, AUD3-017 bleiben offen (AUD3-016 bleibt abgeschlossen).

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.71.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-14, v3.72.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -1428,6 +1428,49 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   `9A12127BA4A78F59905D724FE608CB1F9A43D7D193565C64B98C6942DBB31ED9`); 35 vorher vorhandene EXEs
   SHA-256-identisch; `dist\mkv2mp4_v3.71.exe` identisch; Release-Smoke OK; Auditbericht
   (Nachtrag 17) und Checkliste ergänzt. Kein Tag/Release/Force-Push.
+
+### v3.72 - FIX-058: Statusmeldungen, Ablaufsteuerung, Quellenschutz (AUD3-003, AUD3-004, AUD3-005)
+
+- **A01 Quellenschutz:** gemeinsames `LaufKontext.SchutzLock` (1472) für alle Quellschutz-Daten;
+  `QuellschutzSitzung.Reserviere` (1436) prüft aktives Ziel und reserviert unter demselben Lock;
+  `StarteNaechsten` (3934) prüft Reservierungen/aktives Ziel und meldet das Ziel atomar an;
+  `BereitstellenGeschuetzt` (1631) prüft zusätzlich `_dialogQuellen` (`Bereitstellen` 4539).
+  Tests: Reservierung blockiert Zielstart 3× (Dialog zu 89–200 ms, Start 130–239 ms, Taskende
+  343–608 ms; 0 Parts, Ziel-MP4 unverändert, Protokoll „reservierte Quelle“), danach Zielstart
+  erfolgreich (MP4 neu, 0 Reste); aktives Ziel abgewiesen, danach 1 Analyse erfolgreich.
+- **A02 AUD3-003:** Job-Eigenschaften `UtUebernommen`/`UtAbgewaehlt`/`UtExportOk`/`UtExportFehler`
+  (816 ff.), `Texte.Status` (615), `Texte.Verworfen` (592), `HinweisAuswahl` (6076),
+  `UntertitelExtrahieren` (4303), Finalisierung (4247), `AbschlussLinks` (565), Protokoll.
+  Tests: `forced.mkv` → `mov_text` forced=1, „1 Untertitelspur(en) in MP4 übernommen.“, „1 mit
+  übernommenen Untertiteln“, kein „ohne“; `plain.mkv` mit UT separat → `plain.ger.srt`, MP4 ohne
+  UT, „1 Untertiteldatei(en) gespeichert“, „1 mit separat gespeicherten Untertiteln“, kein
+  „ohne“; ohne Export → „1 Untertitelspur(en) nicht übernommen.“, „1 ohne Untertitelspur(en)“;
+  Statuszelle per Reflection: „Fertig“, „Fertig (UT separat)“, „Fertig (ohne UT)“, „Fertig
+  (Audio verworfen)“, „Fertig (Audio abgewählt)“, Kombi UT+Audio → „Fertig (Audio verworfen)“.
+- **A03 AUD3-004:** `Knoepfe` (3511): `_cmbParallel` nur in `Bereit` aktiv; `StarteNaechsten`
+  (3897): Guard `AktiveAnzahl() >= ParallelAnzahl()`. Tests: Parallelität 1/5 Dateien →
+  gesperrt, „Aktiv: 1/1“, MaxAktiv 1, 0 Nennerabweichungen, Ende „0/1“, frei, 5/5 MP4;
+  Parallelität 3/6 → „Aktiv: 3/3“, MaxAktiv 3, 0 Abweichungen, Ende „0/3“, frei, 6/6 MP4.
+- **A04 AUD3-005:** Job-Eigenschaften `AudioInkompatibel`/`AudioAbgewaehlt` (824 ff.),
+  `Texte.Status` „Fertig (Audio verworfen)“/„Fertig (Audio abgewählt)“, `Texte.Verworfen`
+  getrennte Meldungen, `HinweisAuswahl`/Protokoll/Abschluss „mit verworfener Tonspur“. Tests:
+  `pcm.mkv` mit `-alle` → 0 Audio, „nicht MP4-fähig und nicht übernommen“, „1 mit verworfener
+  Tonspur“; bewusst abgewählt → 0 Audio, „bewusst abgewählt und nicht übernommen“, nicht als
+  inkompatibel; `v1.mkv` normal → 1 Audio, keine Tonspur-Warnung.
+- **Regression:** Externe Spuren 3× OK (4 Audiospuren, ger/eng/spa, Default 1/0/0, +250 ms →
+  Start 0,22678 s, −120 ms → 1,88 s); Analyse-Cache (Doppelt 0 ffprobe/1 Zeile, parallel 1
+  Stream+1 Kapitel, geändert 1 neuer Start/2 Audiospuren/UI 55 ms); Überschreibschutz (Frage,
+  Nein → Sentinel bytegleich, 0 Zeilen, 0 Parts); aktives Ziel OK.
+- **Duplikation:** jscpd 5.4.3: `src` 0 Klone (8263 Zeilen); Gesamtrepo 5 Klone (46 Zeilen,
+  0,45 %), nur `legacy/`.
+- **Prüfgrenzen/offen:** Kleine Testmedien, Wrapper-Delays; Statuszelle per Reflection und
+  Protokoll; Export-Fehlerfall nur Code (`mov_text` nicht in MKV speicherbar); künstlicher
+  WM_CLOSE-Randfall nicht erneut untersucht. Offen: AUD3-006…009, AUD3-013, AUD3-014, AUD3-017;
+  AUD3-016 bleibt abgeschlossen.
+- **EXE/Stand:** Version 3.72.0.0, `1Ausgabe\mkv2mp4_v3.72.exe` (807.424 B, SHA-256
+  `C48A1FBCEF1CB8FE40C63BEF89DEE30FEC28477AFB6EDF78D1B23D51D4F8F9BE`); 37 vorher vorhandene EXEs
+  SHA-256-identisch; `dist\mkv2mp4_v3.72.exe` identisch; Release-Smoke OK; Auditbericht
+  (Nachtrag 18) und Checkliste ergänzt. Kein Tag/Release/Force-Push.
 
 ### AUDIT-001 (2026-12-02)
 

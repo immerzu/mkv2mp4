@@ -562,14 +562,21 @@ namespace Mkv2Mp4
                 : W("Konvertierung abgeschlossen", "Conversion finished");
         }
 
-        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt, int ohneVideo, int warnungen)
+        public static string AbschlussLinks(int fertig, int gesamt, int ohneUt, int mitUt, int utExport, int ohneVideo,
+            int mitAudioVerworfen, int warnungen)
         {
             string s = De ? "Fertig: " + fertig + " von " + gesamt + " Datei(en)."
                           : "Done: " + fertig + " of " + gesamt + " file(s).";
             if (ohneUt > 0) s += De ? " " + ohneUt + " Datei(en) ohne Untertitelspur(en)."
                                    : " " + ohneUt + " file(s) without subtitle tracks.";
+            if (mitUt > 0) s += De ? " " + mitUt + " Datei(en) mit übernommenen Untertiteln."
+                                  : " " + mitUt + " file(s) with included subtitles.";
+            if (utExport > 0) s += De ? " " + utExport + " Datei(en) mit separat gespeicherten Untertiteln."
+                                     : " " + utExport + " file(s) with separately saved subtitles.";
             if (ohneVideo > 0) s += De ? " " + ohneVideo + " Datei(en) mit verworfener Videospur."
                                       : " " + ohneVideo + " file(s) with dropped video track.";
+            if (mitAudioVerworfen > 0) s += De ? " " + mitAudioVerworfen + " Datei(en) mit verworfener Tonspur."
+                                              : " " + mitAudioVerworfen + " file(s) with dropped audio track.";
             if (warnungen > 0) s += De ? " " + warnungen + " Datei(en) mit Pruefwarnung."
                                        : " " + warnungen + " file(s) with verification warning.";
             return s;
@@ -581,14 +588,21 @@ namespace Mkv2Mp4
                       : " Error in '" + name + "': " + grund;
         }
 
-        // Hinweis für den Tooltip, wenn Spuren verworfen wurden (leer, wenn nichts verworfen wurde).
-        public static string Verworfen(int untertitel, int video, int daten)
+        // Hinweis für den Tooltip: uebernommene und verworfene Spuren wahrheitsgemaess getrennt.
+        public static string Verworfen(int untertitel, int video, int daten, int utUebernommen,
+            int audioInkompatibel, int audioAbgewaehlt)
         {
             string s = "";
-            if (untertitel > 0) s += De ? untertitel + " Untertitelspur(en) nicht übernommen."
-                                       : untertitel + " subtitle track(s) not copied.";
+            if (utUebernommen > 0) s += De ? utUebernommen + " Untertitelspur(en) in MP4 übernommen."
+                                          : utUebernommen + " subtitle track(s) included in the MP4.";
+            if (untertitel > 0) s += (s.Length > 0 ? " " : "") + (De ? untertitel + " Untertitelspur(en) nicht übernommen."
+                                                                    : untertitel + " subtitle track(s) not copied.");
             if (video > 0) s += (s.Length > 0 ? " " : "") + (De ? video + " weitere Videospur(en) nicht übernommen."
                                                                 : video + " extra video track(s) not copied.");
+            if (audioInkompatibel > 0) s += (s.Length > 0 ? " " : "") + (De ? audioInkompatibel + " Tonspur(en) nicht MP4-fähig und nicht übernommen."
+                                                                        : audioInkompatibel + " audio track(s) not MP4-compatible and not copied.");
+            if (audioAbgewaehlt > 0) s += (s.Length > 0 ? " " : "") + (De ? audioAbgewaehlt + " Tonspur(en) bewusst abgewählt und nicht übernommen."
+                                                                      : audioAbgewaehlt + " audio track(s) deliberately deselected and not copied.");
             if (daten > 0) s += (s.Length > 0 ? " " : "") + (De ? daten + " Datenstrom/Datenströme nicht übernommen (z. B. timed_id3)."
                                                                 : daten + " data stream(s) not copied (e.g. timed_id3).");
             return s;
@@ -596,15 +610,21 @@ namespace Mkv2Mp4
 
         public static string Verbunden(string pfad) { return W("Zielordner verbunden: ", "Target folder connected: ") + pfad; }
 
-        // Status einer Datei
-        public static string Status(JobStatus s, int slot, int untertitel, int video)
+        // Status einer Datei. UT-Status nur, wenn tatsaechlich keine Untertitel uebernommen
+        // oder exportiert wurden; Audio-Verwurf (inkompatibel/abgewaehlt) wird ausgewiesen.
+        public static string Status(JobStatus s, int slot, int utUebernommen, int utExportiert, int utFehlend,
+            int audioInkompatibel, int audioAbgewaehlt, int video)
         {
             switch (s)
             {
                 case JobStatus.Aktiv: return W("Aktiv ", "Active ") + slot;
                 case JobStatus.Pruefung: return W("Prüfung", "Verifying");
                 case JobStatus.Fertig:
-                    if (untertitel > 0) return W("Fertig (ohne UT)", "Done (no subs)");
+                    if (audioInkompatibel > 0) return W("Fertig (Audio verworfen)", "Done (audio dropped)");
+                    if (audioAbgewaehlt > 0) return W("Fertig (Audio abgewählt)", "Done (audio deselected)");
+                    if (utUebernommen > 0) return W("Fertig", "Done");
+                    if (utExportiert > 0) return W("Fertig (UT separat)", "Done (subs separate)");
+                    if (utFehlend > 0) return W("Fertig (ohne UT)", "Done (no subs)");
                     if (video > 0) return W("Fertig (1. Video)", "Done (1st video)");
                     return W("Fertig", "Done");
                 case JobStatus.Fehler: return W("Fehler", "Error");
@@ -787,6 +807,29 @@ namespace Mkv2Mp4
         public bool AuswahlBestaetigt { get; set; }
         public int Kapitel { get; set; }
         public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
+        public int UtExportOk { get; set; }     // erfolgreich separat exportierte Untertitel
+        public int UtExportFehler { get; set; } // fehlgeschlagene Untertitel-Exporte
+        public bool HatUtSpuren
+        {
+            get { if (Spuren == null) return false; foreach (Spur s in Spuren) if (s.Typ == "subtitle") return true; return false; }
+        }
+        public int UtUebernommen
+        {
+            get { int n = 0; if (Spuren != null) foreach (Spur s in Spuren) if (s.Typ == "subtitle" && s.Ausgewaehlt) n++; return n; }
+        }
+        public int UtAbgewaehlt
+        {
+            get { int n = 0; if (Spuren != null) foreach (Spur s in Spuren) if (s.Typ == "subtitle" && !s.Ausgewaehlt) n++; return n; }
+        }
+        public int AudioInkompatibel
+        {
+            get { int n = 0; if (Spuren != null) foreach (Spur s in Spuren) if (s.Typ == "audio" && !s.Kompatibel && !s.Ausgewaehlt) n++; return n; }
+        }
+        public int AudioAbgewaehlt
+        {
+            get { int n = 0; if (Spuren != null) foreach (Spur s in Spuren) if (s.Typ == "audio" && s.Kompatibel && !s.Ausgewaehlt) n++; return n; }
+        }
+        public bool HatVerworfeneTonspuren { get { return AudioInkompatibel > 0 || AudioAbgewaehlt > 0; } }
 
         public string GroesseText
         {
@@ -856,7 +899,11 @@ namespace Mkv2Mp4
 
         public string StatusText
         {
-            get { return Texte.Status(_status, Slot, Untertitel, WeitereVideo); }
+            get
+            {
+                return Texte.Status(_status, Slot, UtUebernommen, UtExportOk, UtAbgewaehlt + UtExportFehler,
+                    AudioInkompatibel, AudioAbgewaehlt, WeitereVideo);
+            }
         }
 
         // Status-Text/Anzeige neu melden, wenn sich nur der Slot ändert.
@@ -1389,13 +1436,18 @@ namespace Mkv2Mp4
         public QuellReservierung Reserviere(string pfad, out string grund)
         {
             grund = null;
-            if (_laufZiele != null && _laufZiele != _kontext && _laufZiele.IstAktivesZiel(pfad))
+            // Pruefung auf aktives Ziel und Reservierung unter demselben Lock wie ZielAnmelden:
+            // eine Datei kann nicht gleichzeitig reserviert und als Ziel registriert werden.
+            lock (LaufKontext.SchutzLock)
             {
-                grund = Texte.QuelleIstAktivesZiel(pfad);
-                return null;
+                if (_laufZiele != null && _laufZiele != _kontext && _laufZiele.IstAktivesZiel(pfad))
+                {
+                    grund = Texte.QuelleIstAktivesZiel(pfad);
+                    return null;
+                }
+                if (_kontext == null) return null;
+                return _kontext.Reserviere(pfad, out grund);
             }
-            if (_kontext == null) return null;
-            return _kontext.Reserviere(pfad, out grund);
         }
 
         public void Freigeben(QuellReservierung r)
@@ -1414,6 +1466,10 @@ namespace Mkv2Mp4
     internal sealed class LaufKontext
     {
         private readonly object _lock = new object();
+        // Gemeinsames Lock fuer Quellen-/Reservierungs-/Zielregistrierungen ALLER LaufKontexte:
+        // Pruefung und Registrierung sind damit atomar, auch wenn Reservierungen im langlebigen
+        // Dialog-Kontext und aktive Ziele im aktuellen Laufkontext liegen.
+        internal static readonly object SchutzLock = new object();
         private readonly List<Process> _prozesse = new List<Process>();
         private readonly ManualResetEventSlim _leer = new ManualResetEventSlim(true);
         private readonly HashSet<string> _quellen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1462,7 +1518,7 @@ namespace Mkv2Mp4
         // Quelldateien dieses Laufs gegen versehentliches Ueberschreiben schuetzen.
         public void Schuetze(string pfad)
         {
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuelleHinzufuegen(Eintrag(pfad));
             }
@@ -1474,7 +1530,7 @@ namespace Mkv2Mp4
         public QuellReservierung Reserviere(string pfad, out string grund)
         {
             grund = null;
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag jetzt = Eintrag(pfad);
                 foreach (QuellEintrag ziel in _ziele.Values)
@@ -1496,13 +1552,13 @@ namespace Mkv2Mp4
         public void ReservierungFreigeben(QuellReservierung r)
         {
             if (r == null) return;
-            lock (_lock) { _reservierungen.Remove(r.Id); }
+            lock (SchutzLock) { _reservierungen.Remove(r.Id); }
         }
 
         public void ReservierungUebernehmen(QuellReservierung r)
         {
             if (r == null) return;
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag e;
                 if (!_reservierungen.TryGetValue(r.Id, out e)) return;
@@ -1513,7 +1569,7 @@ namespace Mkv2Mp4
 
         public Zielregistrierung ZielAnmelden(string pfad)
         {
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag e = Eintrag(pfad);
                 e.Id = ++_naechsteRegistrierung;
@@ -1525,12 +1581,12 @@ namespace Mkv2Mp4
         public void ZielAbmelden(Zielregistrierung r)
         {
             if (r == null) return;
-            lock (_lock) { _ziele.Remove(r.Id); }
+            lock (SchutzLock) { _ziele.Remove(r.Id); }
         }
 
         public bool IstAktivesZiel(string pfad)
         {
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag jetzt = Eintrag(pfad);
                 foreach (QuellEintrag ziel in _ziele.Values)
@@ -1541,7 +1597,7 @@ namespace Mkv2Mp4
 
         public bool IstReserviert(string pfad)
         {
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag jetzt = Eintrag(pfad);
                 foreach (QuellEintrag r in _reservierungen.Values)
@@ -1552,27 +1608,33 @@ namespace Mkv2Mp4
 
         public bool IstQuelle(string pfad)
         {
-            lock (_lock)
+            lock (SchutzLock)
             {
                 QuellEintrag jetzt = Eintrag(pfad);
                 return _quellen.Contains(jetzt.DateiId) || _quellen.Contains(jetzt.PfadKey);
             }
         }
 
-        // Prueft den Quellenschutz und fuehrt die Bereitstellung im selben kritischen Abschnitt
-        // aus. Registrierung einer neuen Quelle und Ersetzen der Zieldatei koennen sich damit
-        // nicht mehr ueberholen; die Aktion ist ein kurzer Datei-Rename, keine Kopie.
-        public string BereitstellenGeschuetzt(string ziel, Func<string> aktion)
+        private bool GeschuetztLocked(QuellEintrag jetzt)
         {
-            lock (_lock)
+            if (_quellen.Contains(jetzt.DateiId) || _quellen.Contains(jetzt.PfadKey)) return true;
+            foreach (QuellEintrag r in _reservierungen.Values)
+                if (Treffer(r, jetzt)) return true;
+            return false;
+        }
+
+        // Prueft den Quellenschutz (eigene Quellen/Reservierungen und optional weitere
+        // Reservierungskontexte, z. B. den langlebigen Dialog-Kontext) und fuehrt die
+        // Bereitstellung im selben kritischen Abschnitt unter SchutzLock aus. Registrierung
+        // einer neuen Quelle/Reservierung und Ersetzen der Zieldatei koennen sich damit nicht
+        // ueberholen; die Aktion ist ein kurzer Datei-Rename, keine Kopie.
+        public string BereitstellenGeschuetzt(string ziel, Func<string> aktion, LaufKontext weitereQuellen = null)
+        {
+            lock (SchutzLock)
             {
                 QuellEintrag jetzt = Eintrag(ziel);
-                bool geschuetzt = _quellen.Contains(jetzt.DateiId) || _quellen.Contains(jetzt.PfadKey);
-                if (!geschuetzt)
-                {
-                    foreach (QuellEintrag r in _reservierungen.Values)
-                        if (Treffer(r, jetzt)) { geschuetzt = true; break; }
-                }
+                bool geschuetzt = GeschuetztLocked(jetzt)
+                    || (weitereQuellen != null && weitereQuellen != this && weitereQuellen.GeschuetztLocked(jetzt));
                 if (geschuetzt)
                     return Texte.ZielIstQuelleLauf(ziel) + " Die erzeugte Ausgabe wird verworfen.";
                 return aktion();
@@ -1941,7 +2003,7 @@ $BTNSTYLE$
         private bool _alleSpuren;
 
         // Gesamtzahlen bleiben erhalten, auch wenn fertige Dateien aus der Liste verschwinden.
-        private int _anzahlGesamt, _anzahlFertig, _anzahlMitUt, _anzahlMitVideo, _anzahlMitWarnung;
+        private int _anzahlGesamt, _anzahlFertig, _anzahlOhneUt, _anzahlMitUt, _anzahlUtExport, _anzahlMitAudioVerworfen, _anzahlMitVideo, _anzahlMitWarnung;
         private long _bytesGesamt;
 
 
@@ -3004,7 +3066,10 @@ $BTNSTYLE$
             _alleJobs.Clear();
             _anzahlGesamt = 0;
             _anzahlFertig = 0;
+            _anzahlOhneUt = 0;
             _anzahlMitUt = 0;
+            _anzahlUtExport = 0;
+            _anzahlMitAudioVerworfen = 0;
             _anzahlMitVideo = 0;
             _anzahlMitWarnung = 0;
             _bytesGesamt = 0;
@@ -3449,6 +3514,9 @@ $BTNSTYLE$
             _btnPause.IsEnabled = zustand != LaufZustand.Bereit;
             _btnAbbruch.IsEnabled = zustand != LaufZustand.Bereit;
             _btnPause.Content = zustand == LaufZustand.Pausiert ? Texte.Fortsetzen : Texte.Pause;
+            // Paralleleinstellung waehrend eines laufenden oder pausierten Laufs sperren; nach
+            // Abschluss oder Abbruch wieder freigeben (Anzeige und Scheduler bleiben konsistent).
+            if (_cmbParallel != null) _cmbParallel.IsEnabled = zustand == LaufZustand.Bereit;
         }
 
         // Alle Quelldateien eines Jobs: Videodatei und alle hinzugefuegten Audiodateien.
@@ -3725,6 +3793,9 @@ $BTNSTYLE$
                 j.PruefWarnung = null;
                 j.Untertitel = 0;
                 j.WeitereVideo = 0;
+                j.UtExportOk = 0;
+                j.UtExportFehler = 0;
+                j.UtHinweis = null;
                 foreach (Spur s in j.Spuren)
                 {
                     if (s.Typ == "subtitle") j.Untertitel++;
@@ -3764,7 +3835,10 @@ $BTNSTYLE$
             TickerLeeren();   // keine Meldungen des vorherigen Laufs weiterlaufen lassen
             _fertigBytes = 0;
             _anzahlFertig = 0;
+            _anzahlOhneUt = 0;
             _anzahlMitUt = 0;
+            _anzahlUtExport = 0;
+            _anzahlMitAudioVerworfen = 0;
             _anzahlMitVideo = 0;
             _anzahlMitWarnung = 0;
             _rateBytesProSek = 0;
@@ -3818,8 +3892,12 @@ $BTNSTYLE$
             if (kontext == null || !kontext.IstAktiv) return;
             // Waehrend einer offenen Forced-Abfrage keine zweite modale Abfrage oeffnen.
             if (_forcedFrageOffen) return;
+            // Gewaehlte Parallelitaet strikt einhalten (auch wenn das Feld anderweitig
+            // geaendert wuerde): nie mehr aktive Konvertierungen als eingestellt.
+            if (AktiveAnzahl() >= ParallelAnzahl()) return;
 
             Job job = null;
+            Zielregistrierung zielReg = null;
             while (_warteschlange.Count > 0)
             {
                 job = _warteschlange.Dequeue();
@@ -3842,13 +3920,26 @@ $BTNSTYLE$
                     _warteschlange.Enqueue(job);
                     return;
                 }
-                // Dynamischer Quellenschutz: Ziel darf keine gerade reservierte Quelle und
-                // nicht bereits Ziel eines anderen laufenden Jobs sein.
+                if (!ForcedPruefen(job))
+                {
+                    job = null;
+                    if (_abbrechen) return;
+                    continue;
+                }
+                if (_abbrechen) return;
+                // Atomar unter SchutzLock: Pruefung gegen Reservierungen (laufender und
+                // Dialog-Kontext) bzw. aktive Ziele und Zielregistrierung. Eine parallele
+                // Reservierung kann sich nicht mehr dazwischenschieben.
                 string zielGrund = null;
-                if (kontext.IstReserviert(job.Ziel) || _dialogQuellen.IstReserviert(job.Ziel))
-                    zielGrund = Texte.ZielIstReservierteQuelle(job.Ziel);
-                else if (kontext.IstAktivesZiel(job.Ziel))
-                    zielGrund = Texte.ZielWirdBereitsErzeugt(job.Ziel);
+                lock (LaufKontext.SchutzLock)
+                {
+                    if (kontext.IstReserviert(job.Ziel) || _dialogQuellen.IstReserviert(job.Ziel))
+                        zielGrund = Texte.ZielIstReservierteQuelle(job.Ziel);
+                    else if (kontext.IstAktivesZiel(job.Ziel))
+                        zielGrund = Texte.ZielWirdBereitsErzeugt(job.Ziel);
+                    else
+                        zielReg = kontext.ZielAnmelden(job.Ziel);
+                }
                 if (zielGrund != null)
                 {
                     job.Sperre = zielGrund;
@@ -3859,9 +3950,7 @@ $BTNSTYLE$
                     job = null;
                     continue;
                 }
-                if (ForcedPruefen(job)) break;
-                if (_abbrechen) return;
-                job = null;
+                break;
             }
             if (job == null)
             {
@@ -3875,7 +3964,12 @@ $BTNSTYLE$
 
             int slot = -1;
             for (int s = 0; s < MaxSlots; s++) if (!_slots[s]) { slot = s; break; }
-            if (slot < 0) { _warteschlange.Enqueue(job); return; }   // bereits aus der Queue entfernt
+            if (slot < 0)
+            {
+                kontext.ZielAbmelden(zielReg);
+                _warteschlange.Enqueue(job);   // bereits aus der Queue entfernt
+                return;
+            }
 
             _slots[slot] = true;
             job.Slot = slot + 1;
@@ -3885,7 +3979,7 @@ $BTNSTYLE$
             StatistikAktualisieren();
 
             Job aktuell = job;
-            Zielregistrierung zielReg = kontext.ZielAnmelden(job.Ziel);
+            // Die Zielregistrierung ist oben bereits atomar mit der Reservierungspruefung erfolgt.
             // Vor Task.Run registrieren: auch ein noch nicht gestarteter Task wird beim Abbruch
             // abgewartet. Bei einem Fehler der Uebergabe wird sofort wieder abgemeldet.
             kontext.TaskAnmelden();
@@ -4062,7 +4156,7 @@ $BTNSTYLE$
                         TempLoeschen(temp);
                         return;
                     }
-                    ersatzFehler = Bereitstellen(j, temp, lauf, kontext);
+                    ersatzFehler = Bereitstellen(j, temp, lauf, kontext, _dialogQuellen);
                 }
                 if (ersatzFehler != null)
                     throw new InvalidOperationException(ersatzFehler);
@@ -4150,7 +4244,10 @@ $BTNSTYLE$
                                 SetzeStatus(j.Name + ": " + j.Hinweis, Helfer.TextGrau);
                             _anzahlFertig++;
                             _fertigBytes += j.Groesse;
-                            if (j.Untertitel > 0) _anzahlMitUt++;
+                            if (j.HatUtSpuren && j.UtUebernommen == 0 && j.UtExportOk == 0) _anzahlOhneUt++;
+                            if (j.UtUebernommen > 0) _anzahlMitUt++;
+                            if (j.UtExportOk > 0) _anzahlUtExport++;
+                            if (j.HatVerworfeneTonspuren) _anzahlMitAudioVerworfen++;
                             bool videoVerworfen = false;
                             if (j.Spuren != null)
                                 foreach (Spur s in j.Spuren)
@@ -4241,7 +4338,10 @@ $BTNSTYLE$
                         + (string.IsNullOrEmpty(utGrund) ? "" : ": " + utGrund));
                 }
             }
+            j.UtExportOk = ok;
+            j.UtExportFehler = fehler;
             if (ok > 0 || fehler > 0) j.UtHinweis = Texte.UtErgebnis(ok, fehler);
+            j.StatusAuffrischen();
         }
 
         private bool ExtrahiereUntertitel(Job j, Spur s, string format, string basis, string sprache,
@@ -4436,11 +4536,11 @@ $BTNSTYLE$
         // wird nur mit Freigabe fuer genau diese Datei und nur ersetzt, wenn sie sich seit dem
         // Start nicht geaendert hat. Bei jedem Fehler bleibt sie erhalten (Sicherung + Meldung).
         // Quellen dieses Laufs werden nie ersetzt - unabhaengig von einer Ueberschreibfreigabe.
-        private static string Bereitstellen(Job j, string temp, int lauf, LaufKontext kontext)
+        private static string Bereitstellen(Job j, string temp, int lauf, LaufKontext kontext, LaufKontext dialogQuellen)
         {
             if (kontext == null) return BereitstellenKern(j, temp, lauf);
             return kontext.BereitstellenGeschuetzt(j.Ziel,
-                delegate { return BereitstellenKern(j, temp, lauf); });
+                delegate { return BereitstellenKern(j, temp, lauf); }, dialogQuellen);
         }
 
         private static string BereitstellenKern(Job j, string temp, int lauf)
@@ -5987,7 +6087,7 @@ $BTNSTYLE$
                 else if (s.Typ == "video") video++;
                 else if (s.Ignorierbar) daten++;
             }
-            string text = Texte.Verworfen(ut, video, daten);
+            string text = Texte.Verworfen(ut, video, daten, j.UtUebernommen, j.AudioInkompatibel, j.AudioAbgewaehlt);
             if (!string.IsNullOrEmpty(j.UtHinweis)) text = (text.Length > 0 ? text + " " : "") + j.UtHinweis;
             // Pruef- und Forced-Warnungen bleiben bis zum Abschluss der Datei erhalten.
             if (!string.IsNullOrEmpty(j.PruefWarnung)) text = (text.Length > 0 ? text + " " : "") + j.PruefWarnung;
@@ -6269,7 +6369,10 @@ $BTNSTYLE$
             }
             _anzahlGesamt = _alleJobs.Count;
             _anzahlFertig = 0;
+            _anzahlOhneUt = 0;
             _anzahlMitUt = 0;
+            _anzahlUtExport = 0;
+            _anzahlMitAudioVerworfen = 0;
             _anzahlMitVideo = 0;
             _anzahlMitWarnung = 0;
 
@@ -6320,7 +6423,8 @@ $BTNSTYLE$
                     + " vorhandene MP4 aus der Liste entfernt (bereits vorhanden, nicht umgewandelt).");
 
             Zaehlung z = Zaehlen();
-            int fehler = z.Fehler, fertig = _anzahlFertig, ut = _anzahlMitUt, vid = _anzahlMitVideo;
+            int fehler = z.Fehler, fertig = _anzahlFertig, ohneUt = _anzahlOhneUt, mitUt = _anzahlMitUt;
+            int utExport = _anzahlUtExport, vid = _anzahlMitVideo, audioVerworfen = _anzahlMitAudioVerworfen;
             int warnungen = _anzahlMitWarnung;
             string fehlerName = z.ErsterFehlerName, fehlerGrund = z.ErsterFehlerGrund;
 
@@ -6333,7 +6437,7 @@ $BTNSTYLE$
                 ? Texte.AbschlussUebersprungen(forcedUebersprungen)
                 : Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ut, vid, warnungen);
+            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ohneUt, mitUt, utExport, vid, audioVerworfen, warnungen);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
@@ -6345,7 +6449,10 @@ $BTNSTYLE$
                 + (fehler > 0 ? ", " + fehler + " Fehler" : "")
                 + (forcedUebersprungen > 0 ? ", " + forcedUebersprungen + " uebersprungen (Forced-Untertitel)" : "")
                 + (warnungen > 0 ? ", " + warnungen + " mit Pruefwarnung" : "")
-                + (ut > 0 ? ", " + ut + " ohne Untertitelspur(en)" : "")
+                + (mitUt > 0 ? ", " + mitUt + " mit übernommenen Untertiteln" : "")
+                + (utExport > 0 ? ", " + utExport + " mit separat gespeicherten Untertiteln" : "")
+                + (audioVerworfen > 0 ? ", " + audioVerworfen + " mit verworfener Tonspur" : "")
+                + (ohneUt > 0 ? ", " + ohneUt + " ohne Untertitelspur(en)" : "")
                 + (vid > 0 ? ", " + vid + " mit nur einer Videospur" : ""));
             if (fehler > 0 && fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Erster Fehler: " + fehlerName + ": " + fehlerGrund);
