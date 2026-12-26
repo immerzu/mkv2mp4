@@ -46,7 +46,9 @@ Neukodieren). MP4-Quellen werden nur bei Befund zur Reparatur aufgenommen: Ziel
   MP4-Quelle direkt, MKV-Quelle erst ffmpeg-Remux in temporäre `…part.roh.mp4`, dann mp4fpsmod.
   `-d` = (Audio-Start − Video-Start) ms erhält den A/V-Versatz (Video wird auf 0 gesetzt).
   `mp4fpsmod.exe` v0.29 x64 liegt in `tools\` und wird von `build.ps1` neben die EXE kopiert;
-  gesucht über `Helfer.FindTool` (EXE-Ordner, PATH).
+  gesucht über `Helfer.FindTool` (EXE-Ordner, PATH). Fortschritt (v3.76): mp4fpsmod schreibt
+  „Writing chunk i/N“ auf **stderr** (stdout leer) → zeilenweise lesen, `MeldeFortschritt`;
+  MP4 0–50 %, MKV: ffmpeg 0–25 %, mp4fpsmod 25–50 %, sonst ffmpeg 0–50 %, Prüfung 50–100 %.
 - **Einlesen:** `-quelle` liest beim Start ein; `-dateien` ergänzt Dateien, `-autostart` startet
   automatisch. Drag und Drop eines Ordners oder einer Datei setzt die Quelle und liest asynchron ein.
   Die Analyse läuft im Hintergrund; erfolgreiche unveränderte Analysen werden wiederverwendet

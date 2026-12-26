@@ -34,6 +34,12 @@ unauffällige MP4 ergibt keinen Job (kein sinnloses MP4→MP4-Umpacken).
   - **A/V-Versatz (`-d`):** `mp4fpsmod` setzt das Video auf 0. `-d` = (Audio-Start − Video-Start) in ms
     der Eingabe (z. B. Spaceballs: 0 − 0,1 s = −100 ms; 5-Min-Abschnitt 0,106667 s → −107 ms).
     Der Versatz wird per ffprobe (`stream=start_time`) ermittelt; |Delay| ≤ 1 ms → kein `-d`.
+  - **Fortschritt (seit v3.76):** `LaufeMp4FpsMod` liest **stderr** zeilenweise (mp4fpsmod schreibt
+    „Writing chunk i/N“ auf stderr; stdout ist leer – gemessen); „Writing chunk i/N“
+    wird auf den Bereich der Bearbeitung abgebildet und über `MeldeFortschritt` gemeldet. MP4-Quelle:
+    mp4fpsmod 0–50 %; MKV mit Korrektur: ffmpeg 0–25 %, mp4fpsmod 25–50 %; MKV ohne Korrektur:
+    ffmpeg 0–50 %; danach die Paketprüfung 50–100 %. `MeldeFortschritt` setzt den Job-Prozentwert,
+    `StatistikAktualisieren()` aktualisiert Zeilenbalken und Gesamtfortschritt.
 - **`mp4fpsmod.exe` (v0.29 x64, GitHub nu774/mp4fpsmod, Public Domain außer mp4v2/getopt laut
   `tools/mp4fpsmod_COPYING.txt`)** liegt in `tools\`; `build.ps1` kopiert sie neben die EXE
   (`dist\`, `1Ausgabe\`, `dist\test\`). Das Programm sucht sie wie ffmpeg/ffprobe im

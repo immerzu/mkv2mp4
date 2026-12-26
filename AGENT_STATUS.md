@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-26, v3.74.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-26, v3.76.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -89,6 +89,25 @@ Mehr als eine Hauptvideospur oder mehrere Audio-/Untertitelspuren mit mp4fpsmod 
 (nur Spaceballs-Struktur: 1 Video + 1 Audio). Erkennung nur Stichprobe (600 Pakete). mp4fpsmod
 v0.29 ist 64-Bit (Windows x64); mkv2mp4 selbst bleibt AnyCPU/32-Bit-fähig, benötigt für die
 Korrektur aber ein 64-Bit-Windows. Kein GitHub-Release ohne Freigabe.
+
+### v3.76 — Fortschrittsanzeige bei der Zeitstempel-Korrektur (Nutzervorgabe 2026-12-26)
+
+- `LaufeMp4FpsMod` liest **stderr** von mp4fpsmod zeilenweise und wertet „Writing chunk i/N“ aus
+  (Lesephase 2 %, Schreibphase 98 % des mp4fpsmod-Anteils); Abbruchprüfung pro Zeile; Fortschritt
+  über `MeldeFortschritt` (setzt `j.Prozent`, `StatistikAktualisieren`). Erste Fassung v3.75 las
+  stdout – dort kommt nichts an (gemessen: stdout 0 Zeilen, stderr 579 Zeilen bei 12-s-Datei;
+  UIA-Test v3.75 zeigte nur 0 % → 50 %). v3.75 war nur Testbuild, Release ist 3.76.
+- Aufteilung: MP4-Quelle 0–50 % mp4fpsmod; MKV mit Korrektur ffmpeg 0–25 % (`StarteFfmpeg`-
+  Parameter `fortschrittMax`), mp4fpsmod 25–50 %; MKV ohne Korrektur ffmpeg 0–50 %; danach
+  Paketprüfung 50–100 % wie bisher. Bei Exitcode 0 wird der Bereichsendwert gemeldet.
+- Fehlerdiagnose: Statuszeilen von mp4fpsmod („Reading…“, „Done reading“, „Operation completed…“)
+  werden nicht als Fehler übernommen; nur echte Fehlerzeilen landen in `stderr`.
+- Beleg: UIA-Test v3.76 (LblProzent, Testbuild, 5-Min-Abschnitt it1p) zeigte 0 → 12 → 23 → 32 →
+  40 → 47 → 50 → 70 % → Reset (Log `dist\test\log\mkv2mp4_2026-12-26_17-51-53.log`). Release 3.76:
+  `dist\mkv2mp4_v3.76.exe` = `1Ausgabe\mkv2mp4_v3.76.exe`, SHA-256
+  `00B2E3DE52BBDA4C0BA9E6AC4324FBF98219479380E2D5715F5F4A93A5383DB2`, `mp4fpsmod.exe` daneben;
+  Release-Test it1r2: r=avg=24000/1001, TB 1/24000, Dauer 303,303 (Log
+  `dist\log\mkv2mp4_2026-12-26_17-52-27.log`).
 
 ### v3.03 — behobene Befunde
 

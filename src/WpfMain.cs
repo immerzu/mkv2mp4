@@ -4292,7 +4292,7 @@ $BTNSTYLE$
                     // MP4-Quelle mit Rasterfehler: nur die Zeitstempel neu schreiben (mp4fpsmod,
                     // Stream Copy, Quelle unangetastet); kein ffmpeg-Zwischenschritt noetig.
                     Protokoll.Schreibe(ProtokollStufe.Info, Texte.ZeitstempelKorrigiert(j.Name, Path.GetFileName(j.Ziel), j.Befund.P, j.Befund.Q));
-                    code = LaufeMp4FpsMod(j, j.Quelle, temp, kontext, out stderr);
+                    code = LaufeMp4FpsMod(j, j.Quelle, temp, kontext, out stderr, 0, 50);
                     if (code != 0 || !File.Exists(temp))
                         throw new InvalidOperationException(string.IsNullOrEmpty(stderr)
                             ? Texte.Mp4FpsModFehler("Exitcode " + code) : Texte.Mp4FpsModFehler(ErsteZeile(stderr)));
@@ -4300,7 +4300,9 @@ $BTNSTYLE$
                 else
                 {
                     if (korrigieren) tempRoh = temp + ".roh.mp4";
-                    code = StarteFfmpeg(j, korrigieren ? tempRoh : temp, kontext, out stderr, korrigieren);
+                    // Ohne Korrektur laeuft ffmpeg bis 50 %; mit Korrektur 0-25 % ffmpeg und
+                    // 25-50 % mp4fpsmod, danach die Pruefung 50-100 %.
+                    code = StarteFfmpeg(j, korrigieren ? tempRoh : temp, kontext, out stderr, korrigieren, korrigieren ? 25 : 50);
                     if (code != 0 || !File.Exists(korrigieren ? tempRoh : temp))
                         throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
                     if (korrigieren)
@@ -4308,7 +4310,7 @@ $BTNSTYLE$
                         // MKV-Quelle mit Rasterfehler: erst ffmpeg-Remux (Stream Copy), dann
                         // Zeitstempel der MP4 per mp4fpsmod auf das exakte Raster schreiben.
                         Protokoll.Schreibe(ProtokollStufe.Info, Texte.ZeitstempelKorrigiert(j.Name, Path.GetFileName(j.Ziel), j.Befund.P, j.Befund.Q));
-                        code = LaufeMp4FpsMod(j, tempRoh, temp, kontext, out stderr);
+                        code = LaufeMp4FpsMod(j, tempRoh, temp, kontext, out stderr, 25, 50);
                         TempLoeschen(tempRoh);
                         tempRoh = null;
                         if (code != 0 || !File.Exists(temp))
@@ -5309,7 +5311,10 @@ $BTNSTYLE$
         // neu (Stream Copy; Videodaten, Audio und weitere Spuren bleiben unveraendert).
         // Das Video startet danach bei 0; der urspruengliche A/V-Versatz wird ueber -d erhalten.
         // Kein -c: die DTS-Kompression verfaelscht avg_frame_rate (mit -d auch r_frame_rate).
-        private int LaufeMp4FpsMod(Job j, string eingabe, string ausgabe, LaufKontext kontext, out string stderr)
+        // Fortschritt: stdout "Writing chunk i/N" wird auf den Bereich von..bis Prozent der
+        // Gesamtbearbeitung abgebildet und ueber MeldeFortschritt an die Oberflaeche gemeldet.
+        private int LaufeMp4FpsMod(Job j, string eingabe, string ausgabe, LaufKontext kontext, out string stderr,
+            double von = 0, double bis = 50)
         {
             stderr = "";
             if (_mp4fpsmod == null) { stderr = Texte.Mp4FpsModFehlt; return -3; }
@@ -5328,22 +5333,55 @@ $BTNSTYLE$
             if (p == null) { stderr = "Abgebrochen - kein Prozess gestartet."; return -2; }
             try
             {
+                // mp4fpsmod schreibt den Fortschritt ("Writing chunk i/N") auf STDERR, nicht auf
+                // STDOUT (gemessen: stdout leer, stderr 579 Zeilen bei 12-s-Datei). Daher stderr
+                // synchron zeilenweise lesen; stdout nebenher abraeumen (Deadlock-Schutz).
                 Task<string> ausgabeTask = p.StandardOutput.ReadToEndAsync();
-                Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
-                while (!p.WaitForExit(150))
+                int bisInt = (int)Math.Round(bis);
+                List<string> fehlerzeilen = new List<string>();
+                string line;
+                while ((line = p.StandardError.ReadLine()) != null)
                 {
                     if (kontext.IstAbgebrochen) { ProzessBaumBeenden(p); break; }
+                    string z = line.Trim();
+                    if (z.Length == 0) continue;
+                    // "Writing chunk 123/14545..." -> Anteil 123/14545 (Lesephase ist der kleine
+                    // Vorlauf bis 2 % des Bereichs).
+                    if (z.StartsWith("Writing chunk ", StringComparison.Ordinal))
+                    {
+                        string rest = z.Substring(14).Trim().TrimEnd('.').Trim();
+                        int slash = rest.IndexOf('/');
+                        int i, n;
+                        if (slash > 0
+                            && int.TryParse(rest.Substring(0, slash), NumberStyles.Integer, CultureInfo.InvariantCulture, out i)
+                            && int.TryParse(rest.Substring(slash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                            && n > 0)
+                        {
+                            double anteil = 0.02 + 0.98 * Math.Min(1.0, Math.Max(0.0, (double)i / n));
+                            int pz = (int)Math.Round(von + anteil * (bis - von));
+                            MeldeFortschritt(j, kontext, Helfer.Klemme(pz, bisInt));
+                        }
+                        continue;
+                    }
+                    // Bekannte Statuszeilen sind keine Fehler; alles andere bleibt als Diagnose.
+                    if (z == "Reading MP4 stream..." || z == "Done reading" || z == "Saving MP4 stream..."
+                        || z == "Operation completed with no problem") continue;
+                    fehlerzeilen.Add(z);
                 }
-                if (p.HasExited)
+                if (!p.HasExited && !p.WaitForExit(5000))
                 {
-                    string err = "";
-                    try { if (fehlerTask.Wait(2000)) err = fehlerTask.Result; } catch { }
-                    try { ausgabeTask.Wait(1000); } catch { }
-                    stderr = err;
-                    return p.ExitCode;
+                    ProzessBaumBeenden(p);
+                    p.WaitForExit(2000);
                 }
-                stderr = "Abgebrochen";
-                return -1;
+                try { ausgabeTask.Wait(1000); } catch { }
+                if (p.HasExited && p.ExitCode == 0)
+                {
+                    MeldeFortschritt(j, kontext, bisInt);
+                    stderr = "";
+                    return 0;
+                }
+                stderr = string.Join("\n", fehlerzeilen.ToArray());
+                return p.HasExited ? p.ExitCode : -1;
             }
             finally
             {
@@ -5352,7 +5390,8 @@ $BTNSTYLE$
             }
         }
 
-        private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr, bool zwischenDatei = false)
+        private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr, bool zwischenDatei = false,
+            int fortschrittMax = 50)
         {
             string movflags = (IstNetzwerkpfad(j.Ziel) || zwischenDatei) ? "" : " -movflags +faststart";
             // Laengere Analyse vor dem Demuxen: TS-Quellen mit .mkv-Endung liefern die
@@ -5439,7 +5478,7 @@ $BTNSTYLE$
                     else continue;
 
                     double anteil = Math.Min(1.0, Math.Max(anteilZeit, anteilGroesse));
-                    MeldeFortschritt(j, kontext, Helfer.Klemme((int)Math.Round(anteil * 50.0), 50));
+                    MeldeFortschritt(j, kontext, Helfer.Klemme((int)Math.Round(anteil * fortschrittMax), fortschrittMax));
                 }
                 // Prozessende und stderr-Auswertung auch bei blockierten Kanaelen begrenzen.
                 if (!p.WaitForExit(5000))
