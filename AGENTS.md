@@ -7,6 +7,42 @@
 MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`). **Kein Neukodieren** — Bitrate,
 Auflösung und Bildrate müssen unverändert bleiben. Grund: Ruckler beim Spulen in Kodi.
 
+**Quellen sind `.mkv` und `.mp4`** (Groß/Klein egal; Dateiauswahl, Drag & Drop, Ordner). Bei
+MP4-Quellen wird nur repariert, was den Zeitstempel-Rasterfehler hat; das Ziel ist
+`<Name>_korrigiert.mp4` neben der Quelle, die Quelle selbst wird nie überschrieben. Eine
+unauffällige MP4 ergibt keinen Job (kein sinnloses MP4→MP4-Umpacken).
+
+**23,9-Hz-Bug (Zeitstempel-Rasterfehler), seit v3.74:** Inhalt mit einer üblichen Bildrate
+(`avg_frame_rate`, z. B. 23,976 fps), dessen Paket-Zeitstempel in einem gröberen Raster liegen
+(z. B. 30 fps: Abstände 33,3/66,7 ms → Kodi liest 30,000 fps und fällt auf 60 Hz zurück).
+- **Erkennung beim Einlesen:** Header-Abfrage (`avg_frame_rate`, `time_base`) + PTS-Stichprobe der
+  ersten 600 Pakete; Feinraster = kleinster häufiger PTS-Abstand; `avg` muss nahe einer üblichen
+  Rate liegen (nächstgelegene von 23,976/24/25/29,97/30/50/59,94/60 innerhalb 1 %); Abstände
+  ganzzahlige Vielfache des Feinrasters (Toleranz 0,15 für MKV-Millisekunden). Nur Dateien mit genau
+  einer Hauptvideospur. Stichprobe 600 Pakete (Grenze, dokumentiert).
+- **Hinweis nach dem Einlesen:** Statuszeile nennt Anzahl + bis zu drei Dateinamen, Kopf-/Titel-
+  zähler „… mit 23,9-Hz-Bug“, Tooltip am Job, Protokollzeile je Datei. Nicht betroffene Dateien
+  bekommen keinen Hinweis und werden nicht verändert.
+- **Korrektur der Zeitstempel automatisch beim Umpacken mit `mp4fpsmod`** (Stream Copy, `-c copy`,
+  Videodaten bitgleich, keine Frames verworfen/dupliziert, kein Neukodieren):
+  - MP4-Quelle: `mp4fpsmod -r 0:<p>/<q> [-d <delayMs>] -o <ziel> <quelle>` direkt auf die Quelle.
+  - MKV-Quelle: erst ffmpeg-Remux (`-c copy`) in eine temporäre MP4, dann `mp4fpsmod` auf diese
+    Zwischendatei; Zwischendatei wird gelöscht.
+  - **`-c` (DTS-Kompression) NICHT verwenden:** verfälscht `avg_frame_rate` (gemessen 23,9826 statt
+    24000/1001) und mit `-d` sogar `r_frame_rate`. Ohne `-c`: `r_frame_rate=avg_frame_rate=p/q`,
+    PTS/DTS exakt q-Schritte in Zeitbasis 1/p, DTS monoton und ≤ PTS.
+  - **A/V-Versatz (`-d`):** `mp4fpsmod` setzt das Video auf 0. `-d` = (Audio-Start − Video-Start) in ms
+    der Eingabe (z. B. Spaceballs: 0 − 0,1 s = −100 ms; 5-Min-Abschnitt 0,106667 s → −107 ms).
+    Der Versatz wird per ffprobe (`stream=start_time`) ermittelt; |Delay| ≤ 1 ms → kein `-d`.
+- **`mp4fpsmod.exe` (v0.29 x64, GitHub nu774/mp4fpsmod, Public Domain außer mp4v2/getopt laut
+  `tools/mp4fpsmod_COPYING.txt`)** liegt in `tools\`; `build.ps1` kopiert sie neben die EXE
+  (`dist\`, `1Ausgabe\`, `dist\test\`). Das Programm sucht sie wie ffmpeg/ffprobe im
+  EXE-Verzeichnis und PATH (`Helfer.FindTool`). Fehlt sie bei einer betroffenen Datei → Fehler mit
+  Grund, temporäre Datei wird gelöscht. `tools\mp4fpsmod_README.txt` = Dokumentation.
+- **Gegenprobe:** `r_frame_rate`/`avg_frame_rate` allein reichen nicht (MKV mit ms-Rundung zeigt
+  scheinbar 23,976; umgekehrt kann eine gerasterte Datei `r_frame_rate=24000/1001` melden). Das
+  PTS-Muster entscheidet. Mehr als eine Hauptvideospur → kein Befund/keine Korrektur.
+
 Zusätzlich lassen sich im Spurdialog externe Audiodateien (MKV, MKA, MP4, M4A, MP3, AAC, AC3,
 E-AC3, DTS, FLAC, OPUS, OGG, WAV u. a.) hinzufügen und ihre Tonspuren einzeln übernehmen. Auch
 dort gilt ausschließlich Stream Copy; kein `-shortest`, keine Laufzeitkorrektur. Sprache, Titel,
@@ -55,6 +91,8 @@ pwsh -NoProfile -File .\build.ps1
 - Testbuilds: `pwsh -NoProfile -File .\build.ps1 -Test` schreibt ausschließlich nach
   `dist\test\mkv2mp4_v<version>_test.exe` und nie nach `1Ausgabe\`. Testbuilds dürfen nicht in die
   Release-Ablage gelangen.
+- `build.ps1` legt `tools\mp4fpsmod.exe` neben die EXE (`dist\`, bei `-Test` `dist\test\`, ohne
+  `-Test` auch `1Ausgabe\`); fehlt `tools\mp4fpsmod.exe`, bricht der Build mit Grund ab.
 
 **Nach jeder Version:** committen und pushen. Ein Release (Tag + EXE-Upload) wird **nur auf
 ausdrückliche Freigabe** des Nutzers angelegt; ohne Freigabe keine Veröffentlichung. Mit Freigabe:
@@ -114,6 +152,13 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 
 - **Nie neu kodieren.** Video- und Tonspur-Codecs, die MP4 nicht aufnimmt (z. B. TrueHD), sind ein
   Fehler — nicht umwandeln. DTS ist erlaubt (Stream Copy).
+- **Zeitstempel-Korrektur nur per Stream Copy:** `mp4fpsmod` (ohne `-c`), keine Frames
+  verwerfen/duplizieren, keine Neukodierung, kein `-shortest`. Video- und Audio-Hash müssen gleich
+  bleiben; PTS/DTS des Ziels müssen das exakte Zielraster zeigen (`p/q`, z. B. 24000/1001), DTS
+  monoton und ≤ PTS. Die Quelle bleibt unverändert.
+- **MP4-Quelle nie in-place:** Ziel ist `<Name>_korrigiert.mp4` neben der Quelle; Quellenschutz
+  gilt unverändert. Unauffällige MP4 ergibt keinen Job. Vorhandenes `_korrigiert.mp4` wird ohne
+  Freigabe nie überschrieben (Status „Vorhanden“ + Rückfrage).
 - **Untertitel sind ein Hinweis, kein Abbruch.** Nicht MP4-fähige Untertitel werden nicht in die
   MP4 übernommen; auf Wunsch im Spurdialog einzeln als SRT/ASS/SUP neben der MKV speichern.
   Die Oberfläche zeigt je Datei „Fertig (ohne UT)".
@@ -146,6 +191,14 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 
 - Windows 10/11 (.NET Framework 4.8 ist vorhanden).
 - `ffmpeg` und `ffprobe` im PATH oder neben der EXE.
+
+## Bei Unsicherheit: gezielt online recherchieren (Dauerregel, Nutzeranweisung 2026-12-26)
+
+Wenn die technische Wirkung oder das Verhalten unsicher ist (z. B. ffmpeg-Filter, Container- und
+Zeitstempel-Formate, Kodi-Verhalten), vor Behauptung oder Umsetzung online recherchieren
+(offizielle Doku, Issues, Foren) und die Quelle/Erkenntnis im Status/Protokoll festhalten.
+Sparsam: eine gebündelte Suche pro Frage. Lokale Tests ergänzen die Recherche, ersetzen sie aber
+nicht, solange die Wirkung offen ist.
 
 ## Dokumentation
 

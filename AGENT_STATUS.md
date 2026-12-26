@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-14, v3.73.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-26, v3.74.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,74 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.74 — 23,9-Hz-Bug: Erkennung, Hinweis, Korrektur per mp4fpsmod; MP4 als Quelle (Auftrag 2026-12-26)
+
+**Anlass:** Spaceballs (1987).mp4 (Kodi/Fire-TV-Cube; Testdatei = lokale Kopie, identisch mit der
+NAS-Datei): 23,976 fps Inhalt, aber PTS im 30-fps-Raster (33,3/66,7 ms);
+`r_frame_rate=30/1`, `avg_frame_rate=1384060/57727`. Kodi liest 30,000 fps, kein Whitelist-Modus
+(23,976/24,00) → Rückfall auf 60 Hz → Ruckeln. Vorgabe: Reparatur **ohne Neukodierung**; bei Erfolg
+in mkv2mp4 integrieren.
+
+**Reparaturweg (getestet am 5-Minuten-Abschnitt, nicht am ganzen Film):**
+- `mp4fpsmod` v0.29 x64 (GitHub nu774/mp4fpsmod, Release-Asset `mp4fpsmod_0.29.zip`), in
+  `tools\mp4fpsmod.exe` abgelegt (+ `mp4fpsmod_COPYING.txt`, `mp4fpsmod_README.txt`).
+- Aufruf: `mp4fpsmod -r 0:<p>/<q> [-d <delayMs>] -o <ziel> <quelle>` – **ohne `-c`**.
+- **`-c` (DTS-Kompression) verworfen:** Ergebnis `r=24000/1001`, aber `avg=17452800/727727`
+  (23,9826), Dauer 303,2196 s; mit `-d` sogar `r_frame_rate=48000/1001`. Ohne `-c`: r = avg =
+  24000/1001, PTS- **und** DTS-Schritte exakt 1001, Dauer 7272×1001/24000 = 303,303 s.
+- **A/V-Versatz:** mp4fpsmod setzt Video auf 0 und ignoriert Edit-Listen. Original-Relation
+  (Video beginnt 0,1 s nach Audio) wird über `-d` = (Audio-Start − Video-Start) erhalten:
+  Original −100 ms, 5-Min-Abschnitt −107 ms (Audio-PTS danach −5136 in 1/48000 = −0,107 s).
+  `-d` positiv wäre die falsche Richtung (Audio nach Video).
+- **Testdatei 5-Min-Abschnitt** (`%TEMP%\mkv2mp4_fix\abschnitt\Spaceballs_5min.mp4`,
+  Stream Copy ab Minute 10, 7272 Frames, 54,3 MB):
+  - vorher: r=30/1, avg=8080/337, TB 1/90000, PTS-Schritte 3000/6000, Video-Start 0,106667 s,
+    VHash `f84865ae948b61b…`, AHash `4184e6e6c1970a4…`.
+  - nachher (`-r 0:24000/1001 -d -107`, ohne -c): r=avg=24000/1001, TB 1/24000, 7272 eindeutige
+    PTS, PTS/DTS-Schritte 1001 (7271×), DTS monoton, DTS ≤ PTS, Dauer 303,303 s; VHash/AHash
+    identisch; Anzeigereihenfolge (framemd5 nach PTS) 0 Abweichungen.
+  - Laufzeit 1,7 s für 54 MB (ohne -c; Ausgabe 54.375.020 Bytes).
+
+**Umsetzung in `src/WpfMain.cs` + `build.ps1`:**
+- Quellen `.mkv` **und** `.mp4` (Filter, Auswahl, Drag & Drop, Ordnerrekursion). MP4-Quellen nur
+  bei erkanntem Rasterfehler; Ziel `<Name>_korrigiert.mp4` (nie in-place); unauffällige MP4 → kein
+  Job. MKV-Ziel unverändert `<Name>.mp4`.
+- `ErmittleZeitBefund` (Header + 600-PTS-Stichprobe; Feinraster ≥ 10 % Häufigkeit; avg nahe
+  üblicher Rate, nächstgelegene innerhalb 1 %; Raster/avg ≥ 1,05; ≥ 98 % Vielfache des Feinrasters;
+  genau eine Hauptvideospur). Befund im Analyse-Cache/`AnalyseLauf`.
+- Hinweis nach Einlesen: Statuszeile mit Namen (bis 3), Zähler „· n mit 23,9-Hz-Bug“, Tooltip,
+  Protokoll je Datei.
+- Korrektur: `LaufeMp4FpsMod` (Prozess, Abbruch, stdout/stderr asynchron) + `AudioVersatzMs`
+  (ffprobe `stream=start_time`). MP4-Quelle direkt; MKV-Quelle: ffmpeg-Remux in temporäre
+  `…part.roh.mp4` (ohne faststart), dann mp4fpsmod, Zwischendatei löschen. „Zeitstempel korrigiert“
+  im Protokoll. `mp4fpsmod.exe` wird über `Helfer.FindTool` gesucht (EXE-Ordner, PATH).
+- `build.ps1` kopiert `tools\mp4fpsmod.exe` nach `dist\` (bzw. `dist\test\`), ohne `-Test` auch
+  nach `1Ausgabe\`. Version 3.74.
+
+**Integrationstests (Testbuild 3.74, `it1`–`it3` unter `%TEMP%\mkv2mp4_fix`):**
+- **it1** MP4-Quelle (5-Min-Abschnitt) → `Spaceballs_5min_korrigiert.mp4`: erkannt (Log
+  `mkv2mp4_2026-12-26_17-43-35.log`), Ziel r=avg=24000/1001, TB 1/24000, 7272 PTS, Schritte 1001,
+  DTS monoton/≤ PTS, VHash/AHash identisch, Anzeigereihenfolge identisch; Start Video 0, Audio
+  −5136/48000 (Offset erhalten).
+- **it2** MKV-Quelle (5-Min-Abschnitt als MKV, r=avg=8080/337, TB 1/1000) → `Spaceballs_5min.mp4`:
+  erkannt, ffmpeg-Remux + mp4fpsmod (Log `…_17-43-40.log`), Ziel r=avg=24000/1001, 7272 PTS,
+  Schritte 1001, DTS monoton/≤ PTS, Hashes identisch, Anzeigereihenfolge identisch.
+- **it3** kleine Tests: `b_raster2.mp4` (12 s, B-Frames, PTS 3000/6000) → `b_raster2_korrigiert.mp4`
+  r=avg=24000/1001, 1001-Schritte, Hashes/Reihenfolge identisch; `normal.mkv` → `normal.mp4` ohne
+  Befund/Korrektur (TB 1/16000, Raster wie Quelle); `gut.mp4` (unauffällig) ignoriert (Log
+  `…_17-43-44.log`: 2 Dateien eingelesen).
+- **Release-Build:** `dist\mkv2mp4_v3.74.exe` und `1Ausgabe\mkv2mp4_v3.74.exe`, SHA-256
+  `8D01A8A5B585D77FD2D59A7A18060D83107E041FA4D9B12CE66D4624C521D81F`; `mp4fpsmod.exe` liegt jeweils
+  daneben. Der ganze 1,1-GB-Film wurde nicht durch die App gejagt (Vorgabe: nur 5-Minuten-Abschnitt).
+
+**Grenzen / offen:** Test nur am 5-Minuten-Abschnitt, nicht am ganzen Film und nicht in Kodi
+(Display-Modus 23,976 Hz) geprüft. `mp4fpsmod` verändert bei kleinen Clips die Audio-Dauer leicht
+(12,000 → 12,032 s; Audio-Hash/Pakete gleich); beim 5-Min-Abschnitt blieb die Audio-Dauer gleich.
+Mehr als eine Hauptvideospur oder mehrere Audio-/Untertitelspuren mit mp4fpsmod nicht getestet
+(nur Spaceballs-Struktur: 1 Video + 1 Audio). Erkennung nur Stichprobe (600 Pakete). mp4fpsmod
+v0.29 ist 64-Bit (Windows x64); mkv2mp4 selbst bleibt AnyCPU/32-Bit-fähig, benötigt für die
+Korrektur aber ein 64-Bit-Windows. Kein GitHub-Release ohne Freigabe.
 
 ### v3.03 — behobene Befunde
 

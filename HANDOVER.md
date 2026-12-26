@@ -1,7 +1,7 @@
-# mkv2mp4 – Übergabe / Handover (v3.73 / FIX-059, 2026-12-14)
+# mkv2mp4 – Übergabe / Handover (v3.74 / 23,9-Hz-Bug, 2026-12-26)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.73**; ältere Versionsabschnitte in
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
 ## Deutsch
@@ -12,7 +12,14 @@ MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`), damit Kodi beim Spul
 Kein Neukodieren: Codecs, Bitrate, Auflösung und Bildrate bleiben unverändert. Zusätzlich lassen sich
 externe Audiodateien hinzufügen und ihre Tonspuren per Stream Copy übernehmen.
 
-### Stand (v3.73)
+Seit v3.74 sind auch `.mp4`-Quellen zulässig. Der **23,9-Hz-Bug** (Zeitstempel-Rasterfehler: Inhalt
+z. B. mit 23,976 fps, Paket-Zeitstempel aber im 30-fps-Raster) wird beim Einlesen erkannt, nach dem
+Einlesen angezeigt (Statuszeile mit Namen, Zähler, Tooltip, Protokoll) und beim Umpacken automatisch
+mit `mp4fpsmod` korrigiert (Stream Copy, Videodaten bitgleich, Zielrate z. B. 24000/1001; kein
+Neukodieren). MP4-Quellen werden nur bei Befund zur Reparatur aufgenommen: Ziel
+`<Name>_korrigiert.mp4` neben der Quelle, Quelle unangetastet; unauffällige MP4 ergibt keinen Job.
+
+### Stand (v3.74)
 
 - **Repo:** `https://github.com/immerzu/mkv2mp4`, Branch `main`. Jede Version wird committet und
   gepusht; ein Tag/Release (EXE-Upload) entsteht nur auf ausdrückliche Freigabe.
@@ -27,7 +34,19 @@ externe Audiodateien hinzufügen und ihre Tonspuren per Stream Copy übernehmen.
   das Arbeitsverzeichnis. Schreibfehler erscheinen als verständlicher Hinweis im Fensterprotokoll.
 - **Quelle/Ziel:** Jede MP4 liegt neben ihrer MKV (gleicher Name, Endung `.mp4`). Einen separaten
   Zielordner gibt es nicht. Ordner werden rekursiv ohne Tiefenbegrenzung gelesen; Verknüpfungen
-  (Junction/Symlink) werden nicht verfolgt.
+  (Junction/Symlink) werden nicht verfolgt. Quellen dürfen `.mkv` oder `.mp4` sein; MP4-Quellen mit
+  erkanntem Rasterfehler erhalten `<Name>_korrigiert.mp4` (nie in-place).
+- **23,9-Hz-Bug (v3.74):** `ErmittleZeitBefund` prüft beim Einlesen (genau eine Hauptvideospur)
+  `avg_frame_rate`/`time_base` und eine PTS-Stichprobe der ersten 600 Pakete: Feinraster = kleinster
+  Abstand mit ≥ 10 % Häufigkeit; `avg` nahe einer üblichen Rate (nächstgelegene von 24000/1001, 24,
+  25, 30000/1001, 30, 50, 60000/1001, 60 innerhalb 1 %); Raster/avg ≥ 1,05; ≥ 98 % der Abstände
+  Vielfache des Feinrasters (Toleranz 0,15). Befund wird im Analyse-Cache mitgeführt. Hinweis:
+  Statuszeile „– n Datei(en) mit 23,9-Hz-Bug: …“ (bis 3 Namen), Zähler „· n mit 23,9-Hz-Bug“,
+  Tooltip, Protokoll. Korrektur mit `mp4fpsmod -r 0:p/q [-d delayMs] -o ziel quelle` (**ohne -c**):
+  MP4-Quelle direkt, MKV-Quelle erst ffmpeg-Remux in temporäre `…part.roh.mp4`, dann mp4fpsmod.
+  `-d` = (Audio-Start − Video-Start) ms erhält den A/V-Versatz (Video wird auf 0 gesetzt).
+  `mp4fpsmod.exe` v0.29 x64 liegt in `tools\` und wird von `build.ps1` neben die EXE kopiert;
+  gesucht über `Helfer.FindTool` (EXE-Ordner, PATH).
 - **Einlesen:** `-quelle` liest beim Start ein; `-dateien` ergänzt Dateien, `-autostart` startet
   automatisch. Drag und Drop eines Ordners oder einer Datei setzt die Quelle und liest asynchron ein.
   Die Analyse läuft im Hintergrund; erfolgreiche unveränderte Analysen werden wiederverwendet
@@ -93,7 +112,9 @@ Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
   Laufkontext (stabile Tokens, verzögerte Freigabe bis zum tatsächlichen Analyseende).
 - `MainWindow` – XAML als Zeichenkette mit `$PLATZHALTER$`, ersetzt in `XamlBauen()`, dann
   `XamlReader.Parse`; Scheduler (`_warteschlange`, `_slots[3]`, `StarteNaechsten`), Analyse samt
-  Cache, `StarteFfmpeg`/`Arbeite`, Untertitel-Extraktion, Prüfung, Abschluss, Dateiinformationen.
+  Cache, `StarteFfmpeg`/`Arbeite`, Untertitel-Extraktion, Prüfung, Abschluss, Dateiinformationen;
+  seit v3.74 zusätzlich `ErmittleZeitBefund` (Rastererkennung), `LaufeMp4FpsMod` + `AudioVersatzMs`
+  (Zeitstempelkorrektur), `ZeitBefund` (Job, Analyse-Cache, `AnalyseLauf`).
 - `SpurDialog` – Spurauswahl und externe Audiodateien; analysiert im Hintergrund, reserviert
   Quellen und übernimmt nur ausgewählte Spuren in den Job.
 - `Protokoll` – Ringpuffer fürs Fenster und Logdatei unter `log\` (Rotation 20 Dateien / 5 MB);
@@ -127,6 +148,14 @@ Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
 11. **Alle Spuren übernehmen, Verlust nur mit Zustimmung.** Dynamisches Mapping je ausgewählter
     Spur, Dispositionen und Metadaten werden übertragen. Audio/Untertitel gelten für die ganze
     Datei. Nicht übernommene oder abgewählte Spuren werden dauerhaft und getrennt gemeldet.
+12. **Zeitstempel-Korrektur per `mp4fpsmod`, nicht per Neukodierung und nicht per `-r`/`setts` (v3.74).**
+    `-r`/`-fps_mode` ändern bei `-c copy` nichts; ffmpeg-`setts` mit einfacher PTS-Rundung ist bei
+    Spaceballs nicht eindeutig (B-Frames, 18 Kollisionen in 600 PTS). `mp4fpsmod` schreibt CTS/DTS
+    korrekt (Anzeigereihenfolge/Hashes getestet identisch). **Ohne `-c`** (DTS-Kompression
+    verfälscht avg_frame_rate, mit `-d` auch r_frame_rate). `-d` = (Audio-Start − Video-Start) ms.
+    MP4-Quellen nur bei Befund, nie in-place; unauffällige Dateien bleiben unverändert.
+13. **Bei Unsicherheit online recherchieren (Nutzerregel 2026-12-26).** Vor Behauptung/Umsetzung
+    offizielle Doku, Issues, Foren prüfen und die Quelle festhalten; lokale Tests ergänzen das.
 
 ### Fallstricke (teuer gelernt)
 
@@ -147,6 +176,18 @@ Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
 - PowerShell-Variablen sind case-insensitiv; in Testskripten nicht `$a`/`$A` mischen.
 - `-default_mode` beim MOV/MP4-Muxer ändert nichts daran, dass die erste `mov_text`-Spur
   `default=1` erhält (mit FFmpeg 9.1 praktisch belegt).
+- `-r 24000/1001` (auch `-r:v:0`, `-fps_mode cfr`) mit `-c copy` ändert die PTS nicht.
+  ffmpeg-`setts` mit `round((PTS−Start)/Framedauer)` kollidiert bei Spaceballs (18 Duplikate in
+  600 PTS, weil die 30-fps-Rasterung die Frame-Indizes nicht eindeutig abbildet) → `mp4fpsmod`.
+- `mp4fpsmod -c` (DTS-Kompression) verfälscht `avg_frame_rate` (23,9826 statt 24000/1001) und mit
+  `-d` auch `r_frame_rate` (48000/1001) → immer ohne `-c`. `-d` positiv verzögert Audio nach hinten
+  (falsche Richtung für Spaceballs); benötigt wird `-d` = Audio-Start − Video-Start (negativ).
+- `mp4fpsmod` setzt Video auf 0 (Edit-Listen werden neu geschrieben); ohne `-d` geht der
+  ursprüngliche A/V-Versatz (Spaceballs 0,1 s) verloren. Bei kleinen Clips ändert sich die
+  Audio-Dauer leicht (12,000 → 12,032 s); Audio-Pakete/Hash bleiben gleich.
+- `r_frame_rate`/`avg_frame_rate` allein erkennen den 23,9-Hz-Bug nicht (MKV mit ms-Rundung kann
+  23,983/23,917 zeigen; eine gerasterte Datei kann 24000/1001 melden). Das PTS-Muster entscheidet.
+  Toleranz der Standardrate 1 %, Wahl über die Nähe.
 
 ### Offene Punkte / Prüfgrenzen
 
@@ -173,7 +214,7 @@ Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
 
 The authoritative running status is `AGENT_STATUS.md` (German); project rules are in `AGENTS.md`;
 usage and build instructions are in `README.md` (German/English/Russian). This document describes the
-architecture and decisions as of **v3.73**.
+architecture and decisions as of **v3.74**.
 
 ### Goal
 
@@ -181,7 +222,15 @@ Remux MKV files into MP4 losslessly (`-c copy`) so Kodi can seek without stutter
 codecs, bitrate, resolution and frame rate stay unchanged. External audio files can be added and
 their tracks are copied as streams.
 
-### State (v3.73)
+Since v3.74, `.mp4` sources are accepted as well. The **23.9 Hz bug** (timestamp grid defect:
+e.g. 23.976 fps content with packet timestamps in a 30 fps grid) is detected on load, reported
+after loading (status line with names, counter, tooltip, log) and corrected automatically while
+remuxing via `mp4fpsmod` (stream copy, video data bit-identical, target rate e.g. 24000/1001, no
+re-encoding). MP4 sources are only queued for repair when affected: output is
+`<Name>_korrigiert.mp4` next to the source, the source is never touched; unaffected MP4 yields no
+job.
+
+### State (v3.74)
 
 - **Repo:** `https://github.com/immerzu/mkv2mp4`, branch `main`. Every version is committed and
   pushed; a tag/release (EXE upload) is created only on explicit approval.
@@ -196,7 +245,15 @@ their tracks are copied as streams.
   working directory. Write errors are reported as a clear message in the window's log.
 - **Source/target:** Every MP4 is placed next to its MKV (same name, `.mp4`). There is no separate
   target folder. Folders are scanned recursively without a depth limit; junctions/symlinks are not
-  followed.
+  followed. Sources may be `.mkv` or `.mp4`; affected MP4 sources produce `<Name>_korrigiert.mp4`
+  (never in-place).
+- **23.9 Hz bug (v3.74):** `ErmittleZeitBefund` checks `avg_frame_rate`/`time_base` and a PTS
+  sample of the first 600 packets; see the German section for the criteria. The result is cached
+  with the analysis and shown in status line, counter, tooltip and log. `LaufeMp4FpsMod` runs
+  `mp4fpsmod -r 0:p/q [-d delayMs] -o target source` (**without `-c`**): directly on MP4 sources,
+  after an ffmpeg remux to a temporary `…part.roh.mp4` for MKV sources. `-d` = (audio start − video
+  start) ms preserves the A/V offset. `mp4fpsmod.exe` v0.29 x64 lives in `tools\` and is copied
+  next to the EXE by `build.ps1`; found via `Helfer.FindTool` (EXE folder, PATH).
 - **Loading:** `-quelle` loads at start; `-dateien` adds files, `-autostart` starts automatically.
   Drag and drop of a folder or file sets the source and loads asynchronously. Analysis runs in the
   background; successful unchanged analyses are cached and reused, file changes trigger a new
@@ -260,7 +317,9 @@ Everything is in `src/WpfMain.cs` (one file, about 8,300 lines):
   running context (stable tokens, delayed release until the analysis has really finished).
 - `MainWindow` – XAML as a string with `$PLACEHOLDERS$` replaced by `XamlBauen()`, then parsed with
   `XamlReader.Parse`; scheduler (`_warteschlange`, `_slots[3]`, `StarteNaechsten`), analysis and
-  cache, `StarteFfmpeg`/`Arbeite`, subtitle extraction, verification, summary, file information.
+  cache, `StarteFfmpeg`/`Arbeite`, subtitle extraction, verification, summary, file information;
+  since v3.74 also `ErmittleZeitBefund` (grid detection), `LaufeMp4FpsMod` + `AudioVersatzMs`
+  (timestamp correction), `ZeitBefund` (job, analysis cache and `AnalyseLauf`).
 - `SpurDialog` – track selection and external audio files; analyses in the background, reserves
   sources and hands only selected tracks over to the job.
 - `Protokoll` – ring buffer for the window and log file under `log\` (rotation 20 files / 5 MB);
@@ -294,6 +353,14 @@ Everything is in `src/WpfMain.cs` (one file, about 8,300 lines):
 11. **Keep all tracks, lose only with consent.** Dynamic mapping per selected track, dispositions
     and metadata are carried over. Audio/subtitles apply to the whole file. Tracks not copied or
     deselected are reported permanently and separately.
+12. **Timestamp correction via `mp4fpsmod`, not re-encoding, not `-r`/`setts` (v3.74).** `-r`/
+    `-fps_mode` do nothing with `-c copy`; ffmpeg `setts` with simple PTS rounding is not unique
+    for Spaceballs (B-frames, 18 collisions in 600 PTS). `mp4fpsmod` writes CTS/DTS correctly
+    (display order/hashes tested identical). **Without `-c`** (DTS compression distorts
+    avg_frame_rate and, with `-d`, r_frame_rate). `-d` = (audio start − video start) ms. MP4
+    sources only when affected, never in-place; unaffected files stay unchanged.
+13. **Research online when unsure (user rule 2026-12-26).** Check official docs, issues and forums
+    before claiming or implementing, and record the source; local tests complement this.
 
 ### Pitfalls (learned the hard way)
 
@@ -313,6 +380,18 @@ Everything is in `src/WpfMain.cs` (one file, about 8,300 lines):
 - PowerShell variables are case-insensitive; do not mix `$a`/`$A` in test scripts.
 - The MOV/MP4 muxer's `-default_mode` does not prevent the first `mov_text` track from getting
   `default=1` (verified with FFmpeg 9.1).
+- `-r 24000/1001` (also `-r:v:0`, `-fps_mode cfr`) with `-c copy` does not change PTS. ffmpeg
+  `setts` with `round((PTS−start)/frame)` collides on Spaceballs (18 duplicates in 600 PTS; the
+  30 fps grid does not map uniquely to frame indices) → use `mp4fpsmod`.
+- `mp4fpsmod -c` (DTS compression) distorts `avg_frame_rate` (23.9826 instead of 24000/1001) and,
+  with `-d`, `r_frame_rate` (48000/1001) → always without `-c`. Positive `-d` delays audio
+  (wrong direction for Spaceballs); required is `-d` = audio start − video start (negative).
+- `mp4fpsmod` sets video to 0 (edit lists rewritten); without `-d` the original A/V offset
+  (Spaceballs 0.1 s) is lost. For small clips the audio duration changes slightly (12.000 →
+  12.032 s); audio packets/hash stay identical.
+- `r_frame_rate`/`avg_frame_rate` alone do not detect the 23.9 Hz bug (MKV ms rounding may show
+  23.983/23.917; a gridded file may report 24000/1001); the PTS pattern decides. Standard rate
+  tolerance 1 %, nearest candidate.
 
 ### Open points / limits of verification
 

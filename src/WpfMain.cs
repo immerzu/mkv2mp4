@@ -220,7 +220,7 @@ namespace Mkv2Mp4
         public static string Unterordner { get { return W("Unterordner", "Subfolders"); } }
         public static string Parallel { get { return W("Parallele Prozesse:", "Parallel jobs:"); } }
         public static string NeuEinlesen { get { return W("Neu einlesen", "Rescan"); } }
-        public static string MkvKopf { get { return Header("MKV – Quelldateien", "MKV – source files"); } }
+        public static string MkvKopf { get { return Header("Quelldateien (MKV/MP4)", "Source files (MKV/MP4)"); } }
         public static string Mp4Kopf { get { return Header("MP4 – Zieldateien", "MP4 – output files"); } }
         public static string SpalteName { get { return W("Dateiname", "File name"); } }
         public static string SpalteGroesse { get { return W("Größe", "Size"); } }
@@ -238,8 +238,8 @@ namespace Mkv2Mp4
         public static string MitAnzahl(string kopf, int n) { return kopf + " (" + n + ")"; }
 
         public static string OrdnerWaehlen { get { return W("Ordner wählen", "Choose folder"); } }
-        public static string DateienWaehlen { get { return W("MKV-Dateien auswählen", "Select MKV files"); } }
-        public static string MkvFilter { get { return W("MKV-Dateien (*.mkv)|*.mkv|Alle Dateien (*.*)|*.*", "MKV files (*.mkv)|*.mkv|All files (*.*)|*.*"); } }
+        public static string DateienWaehlen { get { return W("Videodateien auswählen", "Select video files"); } }
+        public static string MkvFilter { get { return W("Videodateien (*.mkv;*.mp4)|*.mkv;*.mp4|Alle Dateien (*.*)|*.*", "Video files (*.mkv;*.mp4)|*.mkv;*.mp4|All files (*.*)|*.*"); } }
         public static string Hinzugefuegt(int n) { return De ? n + " Datei(en) hinzugefügt." : n + " file(s) added."; }
         public static string NichtsHinzugefuegt { get { return W("Keine neuen Dateien hinzugefügt.", "No new files added."); } }
 
@@ -252,20 +252,70 @@ namespace Mkv2Mp4
 
         public static string QuellordnerFehlt { get { return W("Quellordner nicht erreichbar.", "Source folder not reachable."); } }
         public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
-        public static string KeineMkv { get { return W("Keine MKV-Dateien gefunden.", "No MKV files found."); } }
-        public static string Eingelesen(int n) { return De ? n + " MKV-Datei(en) eingelesen." : n + " MKV file(s) loaded."; }
+        public static string KeineMkv { get { return W("Keine MKV-/MP4-Dateien gefunden.", "No MKV/MP4 files found."); } }
+        public static string Eingelesen(int n) { return De ? n + " Datei(en) eingelesen." : n + " file(s) loaded."; }
         public static string EinlesenLaeuft { get { return W("Einlesen laeuft - bitte warten ...", "Scanning - please wait ..."); } }
 
-        // Kopf-/Titelleisten-Zaehler, z. B. "5 MKV-Dateien eingelesen - 3 MP4-Dateien umgewandelt".
-        public static string Zaehler(int mkv, int mp4)
+        // Kopf-/Titelleisten-Zaehler, z. B. "5 Dateien eingelesen - 3 MP4-Dateien umgewandelt".
+        // bug = Anzahl der Dateien mit erkanntem 23,9-Hz-Bug (Zeitstempel-Rasterfehler).
+        public static string Zaehler(int dateien, int mp4, int bug)
         {
+            string text;
             if (De)
-                return (mkv == 1 ? "1 MKV-Datei eingelesen" : mkv + " MKV-Dateien eingelesen")
+                text = (dateien == 1 ? "1 Datei eingelesen" : dateien + " Dateien eingelesen")
                      + " - "
                      + (mp4 == 1 ? "1 MP4-Datei umgewandelt" : mp4 + " MP4-Dateien umgewandelt");
-            return (mkv == 1 ? "1 MKV file loaded" : mkv + " MKV files loaded")
-                 + " - "
-                 + (mp4 == 1 ? "1 MP4 file converted" : mp4 + " MP4 files converted");
+            else
+                text = (dateien == 1 ? "1 file loaded" : dateien + " files loaded")
+                     + " - "
+                     + (mp4 == 1 ? "1 MP4 file converted" : mp4 + " MP4 files converted");
+            if (bug > 0) text += De ? " · " + bug + " mit 23,9-Hz-Bug" : " · " + bug + " with 23.9 Hz bug";
+            return text;
+        }
+
+        // 23,9-Hz-Bug (Zeitstempel-Rasterfehler): Inhalt mit einer Standardrate (z. B. 23,976 fps),
+        // dessen Paket-Zeitstempel in einem groeberen Raster (z. B. 30 fps) liegen.
+        private static string FpsText(double fps)
+        {
+            return fps.ToString("0.###", CultureInfo.CurrentCulture);
+        }
+        public static string BugHinweis(int p, int q, double rasterFps)
+        {
+            string ziel = FpsText((double)p / q);
+            string raster = Math.Round(rasterFps).ToString("0", CultureInfo.CurrentCulture);
+            return W("23,9-Hz-Bug: " + ziel + " fps Inhalt im " + raster + "-fps-Zeitstempelraster – Zeitstempel werden beim Umpacken auf " + ziel + " fps korrigiert.",
+                     "23.9 Hz bug: " + ziel + " fps content in a " + raster + " fps timestamp grid – timestamps are corrected to " + ziel + " fps while remuxing.");
+        }
+        public static string BugHinweisNachEinlesen(int n, string namen)
+        {
+            string text = n == 1
+                ? W(" – 1 Datei mit 23,9-Hz-Bug", " – 1 file with 23.9 Hz bug")
+                : W(" – " + n + " Dateien mit 23,9-Hz-Bug", " – " + n + " files with 23.9 Hz bug");
+            return text + (string.IsNullOrEmpty(namen) ? "" : ": " + namen);
+        }
+        public static string BugProtokoll(string name, int p, int q, double avgFps, double rasterFps)
+        {
+            string ziel = FpsText((double)p / q);
+            string avg = FpsText(avgFps);
+            string raster = Math.Round(rasterFps).ToString("0", CultureInfo.CurrentCulture);
+            return W("23,9-Hz-Bug erkannt: " + name + ": " + ziel + " fps Inhalt (gemessen " + avg + " fps), Zeitstempel im " + raster + "-fps-Raster. "
+                     + "Beim Umpacken werden die Zeitstempel auf " + ziel + " fps (" + p + "/" + q + ") korrigiert (Stream Copy, Videodaten unveraendert).",
+                     "23.9 Hz bug detected: " + name + ": " + ziel + " fps content (measured " + avg + " fps), timestamps in a " + raster + " fps grid. "
+                     + "Timestamps are corrected to " + ziel + " fps (" + p + "/" + q + ") while remuxing (stream copy, video data unchanged).");
+        }
+        public static string ZeitstempelKorrigiert(string name, string zielName, int p, int q)
+        {
+            return W("Zeitstempel korrigiert: " + name + " -> " + zielName + " auf " + p + "/" + q + " fps (Stream Copy, Videodaten unveraendert).",
+                     "Timestamps corrected: " + name + " -> " + zielName + " to " + p + "/" + q + " fps (stream copy, video data unchanged).");
+        }
+        public static string Mp4FpsModFehlt
+        {
+            get { return W("mp4fpsmod nicht gefunden (PATH und Programmordner geprüft) – Zeitstempel können nicht korrigiert werden.",
+                           "mp4fpsmod not found (PATH and program folder checked) – timestamps cannot be corrected."); }
+        }
+        public static string Mp4FpsModFehler(string grund)
+        {
+            return W("mp4fpsmod fehlgeschlagen: " + grund, "mp4fpsmod failed: " + grund);
         }
         public static string OrdnerUebersprungen(int n)
         {
@@ -431,10 +481,10 @@ namespace Mkv2Mp4
         public static string Speichern { get { return W("Speichern …", "Save …"); } }
         public static string Schliessen { get { return W("Schließen", "Close"); } }
         public static string SpeicherDialog { get { return W("Protokoll speichern", "Save log"); } }
-        public static string ZielNebenMkv { get { return W("MP4 wird neben der MKV gespeichert", "MP4 is saved next to the MKV"); } }
-        public static string InfoMkv { get { return W("Dateiinformationen (MKV)", "File information (MKV)"); } }
-        public static string InfoMp4 { get { return W("Dateiinformationen (MP4)", "File information (MP4)"); } }
-        public static string ExpMkv { get { return W("Im Explorer anzeigen (MKV)", "Show in Explorer (MKV)"); } }
+        public static string ZielNebenMkv { get { return W("MP4 wird neben der Quelle gespeichert (MP4-Reparatur: Name_korrigiert.mp4)", "MP4 is saved next to the source (MP4 repair: Name_korrigiert.mp4)"); } }
+        public static string InfoMkv { get { return W("Dateiinformationen (Quelle)", "File information (source)"); } }
+        public static string InfoMp4 { get { return W("Dateiinformationen (Ziel)", "File information (target)"); } }
+        public static string ExpMkv { get { return W("Im Explorer anzeigen (Quelle)", "Show in Explorer (source)"); } }
         public static string ExpMp4 { get { return W("Im Explorer anzeigen (MP4)", "Show in Explorer (MP4)"); } }
         public static string DateiFehlt(string pfad)
         {
@@ -504,7 +554,7 @@ namespace Mkv2Mp4
         public static string SpalteDetails { get { return W("Details", "Details"); } }
         public static string SpalteKompatibel { get { return W("Kompatibilität", "Compatibility"); } }
         public static string SpalteUt { get { return W("UT separat", "Sub separate"); } }
-        public static string UtTip { get { return W("Untertitel als eigene Datei neben der MKV speichern", "Save subtitle as separate file next to the MKV"); } }
+        public static string UtTip { get { return W("Untertitel als eigene Datei neben der Quelldatei speichern", "Save subtitle as separate file next to the source file"); } }
         public static string UtErgebnis(int ok, int fehler)
         {
             string s = De ? ok + " Untertiteldatei(en) gespeichert" : ok + " subtitle file(s) saved";
@@ -835,6 +885,18 @@ namespace Mkv2Mp4
         Background='#FAFBFD' UseLayoutRounding='True' SnapsToDevicePixels='True'>";
     }
 
+    // Befund der Zeitstempel-Rasterpruefung ("23,9-Hz-Bug"): Inhalt mit einer Standardrate
+    // (z. B. 23,976 fps), dessen Paket-Zeitstempel in einem groeberen Raster (z. B. 30 fps)
+    // liegen. P/Q ist die Zielrate (z. B. 24000/1001), auf die die Zeitstempel neu geschrieben werden.
+    internal sealed class ZeitBefund
+    {
+        public bool Betroffen { get; set; }
+        public int P { get; set; }
+        public int Q { get; set; }
+        public double AvgFps { get; set; }
+        public double RasterFps { get; set; }
+    }
+
     internal sealed class Job : INotifyPropertyChanged
     {
         private int _prozent;
@@ -882,6 +944,8 @@ namespace Mkv2Mp4
         public int Untertitel { get; set; }
         public int WeitereVideo { get; set; }
         public List<Spur> Spuren { get; set; }
+        // Befund der Zeitstempel-Rasterpruefung (null = nicht geprueft/kein Befund).
+        public ZeitBefund Befund { get; set; }
         public bool AuswahlBestaetigt { get; set; }
         public int Kapitel { get; set; }
         public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
@@ -1979,6 +2043,7 @@ $BTNSTYLE$
 
         private readonly string _ffmpeg;
         private readonly string _ffprobe;
+        private readonly string _mp4fpsmod;
 
         private readonly ObservableCollection<Job> _jobs = new ObservableCollection<Job>();
         private readonly Queue<Job> _warteschlange = new Queue<Job>();
@@ -2015,6 +2080,7 @@ $BTNSTYLE$
             public List<Spur> Spuren;
             public int Kapitel;
             public double Dauer;
+            public ZeitBefund Befund;
         }
 
         // Ein laufender Analyseversuch; Ergebnis wird unter _analyseCacheLock veroeffentlicht.
@@ -2027,6 +2093,7 @@ $BTNSTYLE$
             public List<Spur> Spuren;
             public int Kapitel;
             public double Dauer;
+            public ZeitBefund Befund;
             public string Fehler;
         }
 
@@ -2138,6 +2205,7 @@ $BTNSTYLE$
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
+            _mp4fpsmod = Helfer.FindTool("mp4fpsmod");
 
             Window w = (Window)XamlReader.Parse(XamlBauen());
 
@@ -2404,18 +2472,28 @@ $BTNSTYLE$
             DateienHinzufuegen(pfade, true);
         }
 
-        // Baut einen Job fuer eine MKV-Datei (Ziel, Groesse, Spurenanalyse).
-        // Das Ziel liegt immer neben der Quelle: gleicher Name, nur Endung .mp4.
+        // Baut einen Job fuer eine Quell-Datei (Ziel, Groesse, Spurenanalyse).
+        // MKV: Das Ziel liegt neben der Quelle (gleicher Name, nur Endung .mp4).
+        // MP4: Reparatur der Zeitstempel; Ziel ist <Name>_korrigiert.mp4 neben der Quelle,
+        // die Quelle selbst wird nie ueberschrieben.
         private static string ZielPfad(string quelle)
         {
+            if (string.Equals(Path.GetExtension(quelle), ".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                string ordner = Path.GetDirectoryName(quelle);
+                string name = Path.GetFileNameWithoutExtension(quelle) + "_korrigiert.mp4";
+                return string.IsNullOrEmpty(ordner) ? name : Path.Combine(ordner, name);
+            }
             return Path.ChangeExtension(quelle, ".mp4");
         }
 
-        // Verbindliche Endungspruefung fuer alle Einlesepfade (nur exakt .mkv, Gross/Klein egal).
-        private static bool IstMkvDatei(string pfad)
+        // Verbindliche Endungspruefung fuer alle Einlesepfade (exakt .mkv oder .mp4, Gross/Klein egal).
+        private static bool IstQuelldatei(string pfad)
         {
-            return !string.IsNullOrEmpty(pfad)
-                && string.Equals(Path.GetExtension(pfad), ".mkv", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(pfad)) return false;
+            string endung = Path.GetExtension(pfad);
+            return string.Equals(endung, ".mkv", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(endung, ".mp4", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static List<Spur> KopieListe(List<Spur> quellen)
@@ -2428,7 +2506,7 @@ $BTNSTYLE$
 
         private Job ErzeugeJob(string f)
         {
-            if (!IstMkvDatei(f)) return null;
+            if (!IstQuelldatei(f)) return null;
             long groesse; DateTime mtime;
             if (!Helfer.DateiZustand(f, out groesse, out mtime)) return null;
             string cacheKey = Helfer.PfadSchluessel(f);
@@ -2437,6 +2515,7 @@ $BTNSTYLE$
             string analyseFehler = null;
             List<Spur> spuren = null;
             bool erfolg = false;
+            ZeitBefund befund = null;
 
             while (true)
             {
@@ -2451,6 +2530,7 @@ $BTNSTYLE$
                         kapitel = vorhanden.Kapitel;
                         containerDauer = vorhanden.Dauer;
                         spuren = KopieListe(vorhanden.Spuren);
+                        befund = vorhanden.Befund;
                         erfolg = true;
                     }
                     else if (_analyseInFlight.TryGetValue(cacheKey, out wartelauf))
@@ -2485,6 +2565,7 @@ $BTNSTYLE$
                                 spuren = KopieListe(wartelauf.Spuren);
                                 kapitel = wartelauf.Kapitel;
                                 containerDauer = wartelauf.Dauer;
+                                befund = wartelauf.Befund;
                                 analyseFehler = null;
                                 erfolg = true;
                             }
@@ -2517,8 +2598,10 @@ $BTNSTYLE$
                         double frischeDauer = 0;
                         string fehler = null;
                         List<Spur> frisch = null;
+                        ZeitBefund frischerBefund = null;
                         try { frisch = Analysiere(f, out fehler, out frischesKapitel, out frischeDauer); }
                         catch (Exception ex) { frisch = null; fehler = ex.Message; }
+                        if (frisch != null) frischerBefund = ErmittleZeitBefund(f, frisch);
 
                         // Dateizustand nach der Analyse ausserhalb der Cache-Sperre pruefen.
                         long nachGroesse; DateTime nachMtime;
@@ -2559,6 +2642,7 @@ $BTNSTYLE$
                                 neu.Kapitel = frischesKapitel;
                                 neu.Dauer = frischeDauer;
                                 neu.Spuren = KopieListe(frisch);
+                                neu.Befund = frischerBefund;
                                 _analyseCache[cacheKey] = neu;
                             }
                             else
@@ -2573,6 +2657,7 @@ $BTNSTYLE$
                             lauf.Kapitel = frischesKapitel;
                             lauf.Dauer = frischeDauer;
                             lauf.Fehler = versuchErfolg ? null : (fehler ?? "");
+                            lauf.Befund = frischerBefund;
                             lauf.Fertig = true;
                             _analyseInFlight.Remove(cacheKey);
                             Monitor.PulseAll(_analyseCacheLock);
@@ -2580,6 +2665,7 @@ $BTNSTYLE$
                         spuren = ergebnisSpuren;
                         kapitel = frischesKapitel;
                         containerDauer = frischeDauer;
+                        befund = frischerBefund;
                         analyseFehler = versuchErfolg ? null : (fehler ?? "");
                         erfolg = versuchErfolg;
                         groesse = versuchGroesse;
@@ -2600,6 +2686,11 @@ $BTNSTYLE$
                 break;
             }
 
+            // MP4-Quellen werden nur zur Reparatur eines erkannten Rasterfehlers aufgenommen.
+            // Eine unauffaellige MP4 ergibt keinen neuen Job (die Quelle bleibt unangetastet).
+            bool istMp4 = string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase);
+            if (istMp4 && (befund == null || !befund.Betroffen)) return null;
+
             Job j = new Job();
             j.Quelle = f;
             j.Name = Path.GetFileName(f);
@@ -2608,6 +2699,7 @@ $BTNSTYLE$
             j.Groesse = groesse;
             j.QuelleMtimeUtc = mtime;
             j.Dauer = containerDauer;
+            j.Befund = befund;
             if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
 
             if (spuren == null)
@@ -2656,6 +2748,8 @@ $BTNSTYLE$
                 }
                 j.AuswahlBestaetigt = alleKompatibel;
             }
+            if (befund != null && befund.Betroffen)
+                j.Hinweis = Texte.BugHinweis(befund.P, befund.Q, befund.RasterFps);
             return j;
         }
 
@@ -2704,7 +2798,7 @@ $BTNSTYLE$
                 HashSet<string> gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string f in dateien)
                 {
-                    if (!IstMkvDatei(f)) continue;
+                    if (!IstQuelldatei(f)) continue;
                     string key = Helfer.PfadSchluessel(f);
                     if (gesehen.Add(key)) gefunden.Add(f);
                 }
@@ -2716,11 +2810,11 @@ $BTNSTYLE$
                     int verknuepfungen;
                     try
                     {
-                        List<string> ordnerDateien = SucheMkv(o, token, out hindernisse, out verknuepfungen);
+                        List<string> ordnerDateien = SucheQuellen(o, token, out hindernisse, out verknuepfungen);
                         ProtokollSuche(o, hindernisse, verknuepfungen);
                         foreach (string f in ordnerDateien)
                         {
-                            if (!IstMkvDatei(f)) continue;
+                            if (!IstQuelldatei(f)) continue;
                             string key = Helfer.PfadSchluessel(f);
                             if (gesehen.Add(key)) gefunden.Add(f);
                         }
@@ -2803,7 +2897,7 @@ $BTNSTYLE$
             foreach (Job j in erzeugt)
             {
                 if (j == null || string.IsNullOrEmpty(j.Quelle)) continue;
-                if (!IstMkvDatei(j.Quelle)) continue;
+                if (!IstQuelldatei(j.Quelle)) continue;
                 string key = Helfer.PfadSchluessel(j.Quelle);
                 Job alt = null;
                 foreach (Job a in _alleJobs)
@@ -2885,7 +2979,8 @@ $BTNSTYLE$
                     j.Status = JobStatus.Wartet;
                     j.Prozent = 0;
                     j.Fehler = null;
-                    j.Hinweis = null;
+                    j.Hinweis = j.Befund != null && j.Befund.Betroffen
+                        ? Texte.BugHinweis(j.Befund.P, j.Befund.Q, j.Befund.RasterFps) : null;
                     Einreihen(j);
                 }
             }
@@ -2897,6 +2992,7 @@ $BTNSTYLE$
             string statusText = neu > 0 ? Texte.Hinzugefuegt(neu)
                 : aktualisiert > 0 ? Texte.W("Datei geändert und neu analysiert.", "File changed and re-analyzed.")
                 : Texte.NichtsHinzugefuegt;
+            statusText += BugStatusText(hinzu);
             SetzeStatus(statusText, neu > 0 ? Helfer.TextGrau : Helfer.Grau);
             if (neu > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
@@ -3051,7 +3147,7 @@ $BTNSTYLE$
             AudioPruefungBeenden();
             _pruefungStopp = false;
             SetzeStatus(Texte.EinlesenLaeuft, Helfer.TextGrau);
-            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen gestartet: " + quelle + " (rekursiv, MP4 neben der MKV)");
+            Protokoll.Schreibe(ProtokollStufe.Info, "Einlesen gestartet: " + quelle + " (rekursiv, MP4 neben der Quelle)");
             Task.Run(new Action(delegate { EinleseArbeit(quelle, id, mitMeldung, token); }));
         }
 
@@ -3076,7 +3172,7 @@ $BTNSTYLE$
 
                 List<string> hindernisse;
                 int verknuepfungen;
-                List<string> dateien = SucheMkv(quelle, token, out hindernisse, out verknuepfungen);
+                List<string> dateien = SucheQuellen(quelle, token, out hindernisse, out verknuepfungen);
                 if (token.IsCancellationRequested || id != _einleseId) return;
                 ProtokollSuche(quelle, hindernisse, verknuepfungen);
 
@@ -3084,7 +3180,7 @@ $BTNSTYLE$
                 foreach (string f in dateien)
                 {
                     if (token.IsCancellationRequested || id != _einleseId) return;
-                    if (!IstMkvDatei(f)) continue;
+                    if (!IstQuelldatei(f)) continue;
                     Job j = ErzeugeJob(f);
                     if (j == null) continue;
                     jobs.Add(j);
@@ -3162,7 +3258,7 @@ $BTNSTYLE$
             HashSet<string> gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Job j in jobs)
             {
-                if (j == null || string.IsNullOrEmpty(j.Quelle) || !IstMkvDatei(j.Quelle)) continue;
+                if (j == null || string.IsNullOrEmpty(j.Quelle) || !IstQuelldatei(j.Quelle)) continue;
                 string key = Helfer.PfadSchluessel(j.Quelle);
                 if (!gesehen.Add(key)) continue;
                 _jobs.Add(j);
@@ -3184,6 +3280,7 @@ $BTNSTYLE$
             AudioPruefungEinreihen(_jobs);
             string status = _anzahlGesamt == 0 ? Texte.KeineMkv : Texte.Eingelesen(_anzahlGesamt);
             if (uebersprungen > 0) status += Texte.OrdnerUebersprungen(uebersprungen);
+            status += BugStatusText(_jobs);
             SetzeStatus(status, _anzahlGesamt == 0 ? Helfer.Grau : Helfer.TextGrau);
             Protokoll.Schreibe(_anzahlGesamt == 0 ? ProtokollStufe.Warnung : ProtokollStufe.Info,
                 "Eingelesen: " + _anzahlGesamt + " Datei(en)"
@@ -3193,10 +3290,31 @@ $BTNSTYLE$
         }
 
         // Eine eingelesene Datei mit Ziel und Spuren protokollieren.
+        // Nennt die Dateien mit erkanntem 23,9-Hz-Bug in der Statuszeile (hoechstens drei Namen,
+        // der Rest als Anzahl); ohne betroffene Dateien leer.
+        private static string BugStatusText(IEnumerable<Job> jobs)
+        {
+            List<string> namen = new List<string>();
+            int anzahl = 0;
+            foreach (Job j in jobs)
+            {
+                if (j == null || j.Befund == null || !j.Befund.Betroffen) continue;
+                anzahl++;
+                if (namen.Count < 3) namen.Add(j.Name);
+            }
+            if (anzahl == 0) return "";
+            string liste = string.Join(", ", namen.ToArray());
+            if (anzahl > namen.Count)
+                liste += Texte.W(" (+" + (anzahl - namen.Count) + " weitere)", " (+" + (anzahl - namen.Count) + " more)");
+            return Texte.BugHinweisNachEinlesen(anzahl, liste);
+        }
+
         private static void ProtokollDatei(Job j)
         {
             Protokoll.Schreibe(ProtokollStufe.Info, "Datei: " + j.Name + " (" + Helfer.Groesse(j.Groesse) + ")"
                 + "  Quelle: " + j.Quelle + "  Ziel: " + j.Ziel);
+            if (j.Befund != null && j.Befund.Betroffen)
+                Protokoll.Schreibe(ProtokollStufe.Warnung, Texte.BugProtokoll(j.Name, j.Befund.P, j.Befund.Q, j.Befund.AvgFps, j.Befund.RasterFps));
             if (j.Spuren == null || j.Spuren.Count == 0)
             {
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Analyse fehlgeschlagen: " + j.Name + ": " + (j.Fehler ?? "-"));
@@ -3232,8 +3350,8 @@ $BTNSTYLE$
 
         // Durchsucht den Ordnerbaum vollstaendig (keine Tiefenbegrenzung). Verknuepfungen
         // (Junction/Symlink) werden nicht verfolgt, damit keine Endlosschleife entsteht.
-        // Nur exakte .mkv-Dateien (Gross/Klein egal); bricht bei entwertetem Vorgang ab.
-        private static List<string> SucheMkv(string ordner, CancellationToken token, out List<string> hindernisse, out int verknuepfungen)
+        // Nur exakte .mkv- und .mp4-Dateien (Gross/Klein egal); bricht bei entwertetem Vorgang ab.
+        private static List<string> SucheQuellen(string ordner, CancellationToken token, out List<string> hindernisse, out int verknuepfungen)
         {
             List<string> dateien = new List<string>();
             hindernisse = new List<string>();
@@ -3252,7 +3370,7 @@ $BTNSTYLE$
                     foreach (string datei in Directory.GetFiles(aktuell, "*", SearchOption.TopDirectoryOnly))
                     {
                         token.ThrowIfCancellationRequested();
-                        if (IstMkvDatei(datei)) dateien.Add(datei);
+                        if (IstQuelldatei(datei)) dateien.Add(datei);
                     }
                     foreach (string unter in Directory.GetDirectories(aktuell))
                     {
@@ -3482,7 +3600,10 @@ $BTNSTYLE$
             Zaehlung z = Zaehlen();
 
             _lblMp4Kopf.Text = Texte.MitAnzahl(Texte.Mp4Kopf, z.Vorhanden);
-            string zaehler = Texte.Zaehler(_anzahlGesamt, _anzahlFertig);
+            int bugs = 0;
+            foreach (Job bj in _jobs)
+                if (bj.Befund != null && bj.Befund.Betroffen) bugs++;
+            string zaehler = Texte.Zaehler(_anzahlGesamt, _anzahlFertig, bugs);
             _lblZaehler.Text = zaehler;
             Title = Texte.Titel + " — " + zaehler;
             _lblGesamt.Text = Texte.StatistikGesamt(_anzahlGesamt, Helfer.Groesse(_bytesGesamt));
@@ -3867,7 +3988,8 @@ $BTNSTYLE$
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
                 j.Fehler = null;
-                j.Hinweis = null;
+                j.Hinweis = j.Befund != null && j.Befund.Betroffen
+                    ? Texte.BugHinweis(j.Befund.P, j.Befund.Q, j.Befund.RasterFps) : null;
                 // Forced-Hinweise gelten fuer den kommenden Lauf und werden dort neu gesetzt.
                 j.ForcedWarnung = null;
                 j.ForcedAusgelassen = null;
@@ -4100,6 +4222,7 @@ $BTNSTYLE$
             Stopwatch uhr = Stopwatch.StartNew();
             long remuxMs = 0, pruefMs = 0;
             string temp = null;
+            string tempRoh = null;
             try
             {
                 // Veralteter Task: keine Analyse, keine Aenderung gemeinsamer Job-Daten,
@@ -4161,7 +4284,38 @@ $BTNSTYLE$
                     + (j.Status == JobStatus.Vorhanden ? " (vorhandene MP4 wird ersetzt)" : ""));
 
                 string stderr;
-                int code = StarteFfmpeg(j, temp, kontext, out stderr);
+                bool korrigieren = j.Befund != null && j.Befund.Betroffen;
+                bool quelleMp4 = string.Equals(Path.GetExtension(j.Quelle), ".mp4", StringComparison.OrdinalIgnoreCase);
+                int code;
+                if (korrigieren && quelleMp4)
+                {
+                    // MP4-Quelle mit Rasterfehler: nur die Zeitstempel neu schreiben (mp4fpsmod,
+                    // Stream Copy, Quelle unangetastet); kein ffmpeg-Zwischenschritt noetig.
+                    Protokoll.Schreibe(ProtokollStufe.Info, Texte.ZeitstempelKorrigiert(j.Name, Path.GetFileName(j.Ziel), j.Befund.P, j.Befund.Q));
+                    code = LaufeMp4FpsMod(j, j.Quelle, temp, kontext, out stderr);
+                    if (code != 0 || !File.Exists(temp))
+                        throw new InvalidOperationException(string.IsNullOrEmpty(stderr)
+                            ? Texte.Mp4FpsModFehler("Exitcode " + code) : Texte.Mp4FpsModFehler(ErsteZeile(stderr)));
+                }
+                else
+                {
+                    if (korrigieren) tempRoh = temp + ".roh.mp4";
+                    code = StarteFfmpeg(j, korrigieren ? tempRoh : temp, kontext, out stderr, korrigieren);
+                    if (code != 0 || !File.Exists(korrigieren ? tempRoh : temp))
+                        throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
+                    if (korrigieren)
+                    {
+                        // MKV-Quelle mit Rasterfehler: erst ffmpeg-Remux (Stream Copy), dann
+                        // Zeitstempel der MP4 per mp4fpsmod auf das exakte Raster schreiben.
+                        Protokoll.Schreibe(ProtokollStufe.Info, Texte.ZeitstempelKorrigiert(j.Name, Path.GetFileName(j.Ziel), j.Befund.P, j.Befund.Q));
+                        code = LaufeMp4FpsMod(j, tempRoh, temp, kontext, out stderr);
+                        TempLoeschen(tempRoh);
+                        tempRoh = null;
+                        if (code != 0 || !File.Exists(temp))
+                            throw new InvalidOperationException(string.IsNullOrEmpty(stderr)
+                                ? Texte.Mp4FpsModFehler("Exitcode " + code) : Texte.Mp4FpsModFehler(ErsteZeile(stderr)));
+                    }
+                }
                 remuxMs = uhr.ElapsedMilliseconds;
                 lock (_laufLock)
                 {
@@ -4174,8 +4328,6 @@ $BTNSTYLE$
                         return;
                     }
                 }
-                if (code != 0 || !File.Exists(temp))
-                    throw new FfmpegAbbruch(FfmpegAuswerten(stderr, code, j.Spuren), code);
 
                 // Remux fertig (50 %); bis der Paketfortschritt greift, zeigt der Balken Aktivitaet.
                 lock (_laufLock)
@@ -4307,6 +4459,7 @@ $BTNSTYLE$
                 // Reihenfolge: erst Temp/Prozesse bereinigen, dann die UI-Arbeit anstossen,
                 // zuletzt den Task abmelden (signalisiert die vollstaendige Bereinigung).
                 TempLoeschen(temp);
+                TempLoeschen(tempRoh);
                 kontext.ZielAbmelden(zielReg);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -4397,7 +4550,7 @@ $BTNSTYLE$
                     continue;
                 }
                 string ordner = Path.GetDirectoryName(j.Ziel);
-                string basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(j.Ziel));
+                string basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(j.Quelle));
                 string sprache = string.IsNullOrEmpty(s.SpracheCode) || s.SpracheCode == "und"
                     ? "und" : s.SpracheCode.ToLowerInvariant();
                 string ziel = UntertitelZiel(basis, sprache, format, belegt);
@@ -5126,9 +5279,82 @@ $BTNSTYLE$
             foreach (string z in d.Zeilen) Protokoll.Schreibe(ProtokollStufe.Fehler, "  ffmpeg: " + z);
         }
 
-        private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr)
+        // Differenz Audio-Start minus Video-Start in Millisekunden (0, wenn unbekannt/gleich).
+        // mp4fpsmod setzt das Video auf 0; der Versatz wird als Audio-Delay (-d) weitergegeben,
+        // damit die urspruengliche A/V-Relation erhalten bleibt.
+        private int AudioVersatzMs(string datei, LaufKontext kontext)
         {
-            string movflags = IstNetzwerkpfad(j.Ziel) ? "" : " -movflags +faststart";
+            string aus;
+            if (!Probe("-v error -show_entries stream=codec_type,start_time -of compact=p=0:nk=0 " + Helfer.Q(datei), kontext, out aus))
+                return 0;
+            double video = 0, audio = 0;
+            bool hatVideo = false, hatAudio = false;
+            foreach (string roh in aus.Split('\n'))
+            {
+                string z = roh.Trim();
+                if (z.Length == 0) continue;
+                Dictionary<string, string> f = Felder(z);
+                string typ = Feld(f, "codec_type");
+                double t;
+                if (!double.TryParse(Feld(f, "start_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out t)) continue;
+                if (typ == "video" && !hatVideo) { video = t; hatVideo = true; }
+                else if (typ == "audio" && !hatAudio) { audio = t; hatAudio = true; }
+            }
+            if (!hatVideo || !hatAudio) return 0;
+            int ms = (int)Math.Round((audio - video) * 1000.0);
+            return Math.Abs(ms) <= 1 ? 0 : ms;
+        }
+
+        // Schreibt die Zeitstempel der ersten Videospur per mp4fpsmod auf das exakte Raster p/q
+        // neu (Stream Copy; Videodaten, Audio und weitere Spuren bleiben unveraendert).
+        // Das Video startet danach bei 0; der urspruengliche A/V-Versatz wird ueber -d erhalten.
+        // Kein -c: die DTS-Kompression verfaelscht avg_frame_rate (mit -d auch r_frame_rate).
+        private int LaufeMp4FpsMod(Job j, string eingabe, string ausgabe, LaufKontext kontext, out string stderr)
+        {
+            stderr = "";
+            if (_mp4fpsmod == null) { stderr = Texte.Mp4FpsModFehlt; return -3; }
+            ZeitBefund b = j.Befund;
+            string versatz = "";
+            int delay = AudioVersatzMs(eingabe, kontext);
+            if (delay != 0) versatz = " -d " + delay.ToString(CultureInfo.InvariantCulture);
+            string args = "-r 0:" + b.P.ToString(CultureInfo.InvariantCulture) + "/" + b.Q.ToString(CultureInfo.InvariantCulture)
+                + versatz + " -o " + Helfer.Q(ausgabe) + " " + Helfer.Q(eingabe);
+            ProcessStartInfo psi = new ProcessStartInfo(_mp4fpsmod, args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            Process p = kontext.Starten(psi);
+            if (p == null) { stderr = "Abgebrochen - kein Prozess gestartet."; return -2; }
+            try
+            {
+                Task<string> ausgabeTask = p.StandardOutput.ReadToEndAsync();
+                Task<string> fehlerTask = p.StandardError.ReadToEndAsync();
+                while (!p.WaitForExit(150))
+                {
+                    if (kontext.IstAbgebrochen) { ProzessBaumBeenden(p); break; }
+                }
+                if (p.HasExited)
+                {
+                    string err = "";
+                    try { if (fehlerTask.Wait(2000)) err = fehlerTask.Result; } catch { }
+                    try { ausgabeTask.Wait(1000); } catch { }
+                    stderr = err;
+                    return p.ExitCode;
+                }
+                stderr = "Abgebrochen";
+                return -1;
+            }
+            finally
+            {
+                kontext.ProzessEntfernen(p);
+                p.Dispose();
+            }
+        }
+
+        private int StarteFfmpeg(Job j, string temp, LaufKontext kontext, out string stderr, bool zwischenDatei = false)
+        {
+            string movflags = (IstNetzwerkpfad(j.Ziel) || zwischenDatei) ? "" : " -movflags +faststart";
             // Laengere Analyse vor dem Demuxen: TS-Quellen mit .mkv-Endung liefern die
             // AAC-Parameter (Abtastrate/Kanaele) erst nach mehreren Sekunden; mit der
             // Voreinstellung (5 s) scheitert dann der MP4-Kopf mit "sample rate not set".
@@ -5328,6 +5554,155 @@ $BTNSTYLE$
         }
 
         // Liest alle Spuren einer Datei und bewertet sie fuer MP4 (zeilenweises ffprobe-Format).
+        // Prueft, ob die Videospur den "23,9-Hz-Bug" hat: Inhalt mit einer Standardrate
+        // (avg_frame_rate, z. B. 23,976 fps), aber Paket-Zeitstempel in einem groeberen Raster
+        // (z. B. 30 fps: Abstaende 33,3/66,7 ms). Grundlage sind eine Header-Abfrage und eine
+        // PTS-Stichprobe der ersten 600 Pakete; die Videodaten selbst werden nicht angefasst.
+        // Rueckgabe null = kein Befund (Datei ist in Ordnung oder nicht eindeutig zuzuordnen).
+        private ZeitBefund ErmittleZeitBefund(string datei, List<Spur> spuren)
+        {
+            if (spuren == null) return null;
+            int anzahlVideo = 0;
+            Spur video = null;
+            foreach (Spur s in spuren)
+            {
+                if (s.Typ == "video" && s.Kompatibel)
+                {
+                    anzahlVideo++;
+                    if (video == null) video = s;
+                }
+            }
+            // Nur Dateien mit genau einer Hauptvideospur: Die Korrektur schreibt die Zeitstempel
+            // dieser Spur neu; weitere Videospuren bleiben unangetastet.
+            if (anzahlVideo != 1 || video == null) return null;
+
+            string info;
+            if (!Probe("-v error -select_streams " + video.DateiIndex
+                + " -show_entries stream=r_frame_rate,avg_frame_rate,time_base -of compact=p=0:nk=0 " + Helfer.Q(datei), out info))
+                return null;
+            string zeile = null;
+            foreach (string roh in info.Split('\n'))
+                if (roh.Trim().Length > 0) { zeile = roh.Trim(); break; }
+            if (zeile == null) return null;
+            Dictionary<string, string> f = Felder(zeile);
+            double avg = BruchRate(Feld(f, "avg_frame_rate"));
+            if (avg <= 0) avg = BruchRate(Feld(f, "r_frame_rate"));
+            if (avg <= 0) return null;
+
+            int[] ziel = StandardRate(avg);
+            if (ziel == null) return null;   // avg liegt nicht nahe einer ueblichen Bildrate
+
+            long tbNum, tbDen;
+            if (!Bruch(Feld(f, "time_base"), out tbNum, out tbDen) || tbNum <= 0 || tbDen <= 0) return null;
+
+            string rohPts;
+            if (!Probe("-v error -select_streams " + video.DateiIndex
+                + " -read_intervals \"%+#600\" -show_entries packet=pts -of csv=p=0 " + Helfer.Q(datei), out rohPts))
+                return null;
+            List<long> pts = new List<long>();
+            foreach (string roh in rohPts.Split('\n'))
+            {
+                string w = roh.Trim().TrimEnd(',').Trim();
+                if (w.Length == 0) continue;
+                long v;
+                if (long.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) pts.Add(v);
+            }
+            if (pts.Count < 24) return null;
+            pts.Sort();
+            List<long> abstaende = new List<long>();
+            for (int i = 1; i < pts.Count; i++)
+                if (pts[i] > pts[i - 1]) abstaende.Add(pts[i] - pts[i - 1]);
+            if (abstaende.Count < 20) return null;
+
+            // Feinraster: kleinster Abstand, der mindestens 10 % der Stichprobe ausmacht
+            // (einzelne Ausreisser duerfen das Raster nicht bestimmen).
+            Dictionary<long, int> haeufig = new Dictionary<long, int>();
+            foreach (long d in abstaende)
+            {
+                int n;
+                haeufig.TryGetValue(d, out n);
+                haeufig[d] = n + 1;
+            }
+            List<long> werte = new List<long>(haeufig.Keys);
+            werte.Sort();
+            int mindest = Math.Max(2, abstaende.Count / 10);
+            long raster = 0;
+            foreach (long w in werte)
+                if (haeufig[w] >= mindest) { raster = w; break; }
+            if (raster <= 0) return null;
+
+            double rasterFps = (double)tbDen / ((double)raster * tbNum);
+            if (rasterFps < avg * 1.05) return null;   // kein groeberes Raster als der Inhalt
+
+            // Alle Abstaende muessen (bis auf Rundung, z. B. Millisekunden bei MKV) ganzzahlige
+            // Vielfache des Feinrasters sein.
+            int passend = 0;
+            foreach (long d in abstaende)
+            {
+                double k = (double)d / raster;
+                if (Math.Abs(k - Math.Round(k)) <= 0.15) passend++;
+            }
+            if (passend < abstaende.Count * 0.98) return null;
+
+            ZeitBefund b = new ZeitBefund();
+            b.Betroffen = true;
+            b.P = ziel[0];
+            b.Q = ziel[1];
+            b.AvgFps = avg;
+            b.RasterFps = rasterFps;
+            return b;
+        }
+
+        // Liest einen Bruch "p/q" oder eine Dezimalzahl als Rate.
+        private static double BruchRate(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            int slash = text.IndexOf('/');
+            if (slash > 0)
+            {
+                double z, n;
+                if (double.TryParse(text.Substring(0, slash), NumberStyles.Float, CultureInfo.InvariantCulture, out z)
+                    && double.TryParse(text.Substring(slash + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out n)
+                    && n > 0) return z / n;
+                return 0;
+            }
+            double d;
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
+            return d;
+        }
+
+        private static bool Bruch(string text, out long num, out long den)
+        {
+            num = 0; den = 0;
+            if (string.IsNullOrEmpty(text)) return false;
+            string[] teile = text.Split('/');
+            if (teile.Length != 2) return false;
+            return long.TryParse(teile[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out num)
+                && long.TryParse(teile[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out den);
+        }
+
+        // Uebliche Bildraten (Zaehler/Nenner). Gewaehlt wird die naechstgelegene Rate innerhalb
+        // 1 % (Messfehler durch Millisekunden-Rundung bei MKV); die Naehe trennt 23,976 von
+        // 24,000 und 29,97 von 30,00 (Abstand jeweils 0,1 %), wenn die Datei lang genug ist.
+        private static int[] StandardRate(double avg)
+        {
+            int[][] raten = new int[][]
+            {
+                new int[] { 24000, 1001 }, new int[] { 24, 1 }, new int[] { 25, 1 },
+                new int[] { 30000, 1001 }, new int[] { 30, 1 }, new int[] { 50, 1 },
+                new int[] { 60000, 1001 }, new int[] { 60, 1 }
+            };
+            int[] beste = null;
+            double besteAbw = 0.01;
+            foreach (int[] r in raten)
+            {
+                double soll = (double)r[0] / r[1];
+                double abw = Math.Abs(avg - soll) / soll;
+                if (abw <= besteAbw) { besteAbw = abw; beste = r; }
+            }
+            return beste;
+        }
+
         private List<Spur> Analysiere(string datei, out string fehler, out int kapitel, out double containerDauer)
         {
             fehler = null;
@@ -6168,6 +6543,12 @@ $BTNSTYLE$
                 else if (s.Ignorierbar) daten++;
             }
             string text = Texte.Verworfen(ut, video, daten, j.UtUebernommen, j.AudioInkompatibel, j.AudioAbgewaehlt);
+            // 23,9-Hz-Bug bleibt als Hinweis sichtbar (Tooltip), auch nach der Korrektur.
+            if (j.Befund != null && j.Befund.Betroffen)
+            {
+                string bug = Texte.BugHinweis(j.Befund.P, j.Befund.Q, j.Befund.RasterFps);
+                text = (text.Length > 0 ? bug + " " + text : bug);
+            }
             if (!string.IsNullOrEmpty(j.UtHinweis)) text = (text.Length > 0 ? text + " " : "") + j.UtHinweis;
             // Pruef- und Forced-Warnungen bleiben bis zum Abschluss der Datei erhalten.
             if (!string.IsNullOrEmpty(j.PruefWarnung)) text = (text.Length > 0 ? text + " " : "") + j.PruefWarnung;

@@ -15,14 +15,21 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
 ### Features
 
 - Source folder including network and UNC paths; each MP4 is written next to its MKV.
-- "Browse …" for the source opens the standard Windows file dialog (Explorer style) with an MKV
-  filter and multi-selection. Selected files are **added** to the list (no duplicates, existing
+- **23.9 Hz bug (timestamp grid defect):** files with a common frame rate (e.g. 23.976 fps) whose
+  packet timestamps sit in a coarser grid (e.g. 30 fps) are detected on load. The status line names
+  the affected files, the counter shows "· n with 23.9 Hz bug"; while remuxing their timestamps are
+  corrected automatically to the exact rate with `mp4fpsmod` (stream copy, no re-encoding, video
+  data bit-identical). Unaffected files stay unchanged.
+- **MP4 as source:** `.mkv` and `.mp4` are loaded. Affected MP4 files are repaired as
+  `<Name>_korrigiert.mp4` next to the source (source untouched); unaffected MP4 files are not remuxed.
+- "Browse …" for the source opens the standard Windows file dialog (Explorer style) with a video
+  filter (`.mkv`, `.mp4`) and multi-selection. Selected files are **added** to the list (no duplicates, existing
   entries are kept). The last used folder is stored and preselected next time, even after a restart.
 - Every MP4 sits **next to its own MKV** (same name, .mp4 extension) — even when files from several
   folders are in the list together. The target field shows this fixed location.
 - Drag a folder or file anywhere onto the window — including the source field. Each file keeps its
   own folder; folders are read including subfolders.
-- Counter in title bar and header: "x MKV files loaded - y MP4 files converted".
+- Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list.
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
 - Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
   folder. Links (junctions/symlinks) are not followed.
@@ -175,6 +182,8 @@ The program logo sits in the top right; the same symbol is embedded as the EXE i
 
 - Windows 10/11 (includes .NET Framework 4.8).
 - `ffmpeg` and `ffprobe` in PATH or next to the EXE.
+- `mp4fpsmod.exe` (v0.29 x64, in `tools\`; `build.ps1` copies it next to the EXE) for timestamp
+  correction of the 23.9 Hz bug. Source/licence: `tools\mp4fpsmod_README.txt`, `tools\mp4fpsmod_COPYING.txt`.
 
 ### Build
 
@@ -213,15 +222,23 @@ file and is moved into place only on success.
 ### Funktionen
 
 - Quellordner inklusive Netzwerk- und UNC-Pfaden; jede MP4 entsteht neben ihrer MKV.
+- **23,9-Hz-Bug (Zeitstempel-Rasterfehler):** Dateien mit üblicher Bildrate (z. B. 23,976 fps),
+  deren Zeitstempel in einem gröberen Raster liegen (z. B. 30 fps), werden beim Einlesen erkannt.
+  Die Statuszeile nennt die betroffenen Dateien, der Zähler zeigt „· n mit 23,9-Hz-Bug“; beim
+  Umpacken werden ihre Zeitstempel automatisch mit `mp4fpsmod` auf die exakte Rate korrigiert
+  (Stream Copy, kein Neukodieren, Videodaten unverändert). Nicht betroffene Dateien bleiben unverändert.
+- **MP4 als Quelle:** `.mkv` und `.mp4` werden eingelesen. Betroffene MP4-Dateien werden als
+  `<Name>_korrigiert.mp4` neben der Quelle repariert (Quelle bleibt unangetastet); unauffällige
+  MP4-Dateien werden nicht umgepackt.
 - „Durchsuchen …" bei der Quelle öffnet den Windows-Dateiauswahldialog (Explorer-Stil) mit
-  MKV-Filter und Mehrfachauswahl. Ausgewählte Dateien werden zur Liste **hinzugefügt** (keine
+  Videodateien-Filter (`.mkv`, `.mp4`) und Mehrfachauswahl. Ausgewählte Dateien werden zur Liste **hinzugefügt** (keine
   Duplikate, bestehende Einträge bleiben). Der zuletzt verwendete Ordner wird gespeichert und
   beim nächsten Öffnen vorausgewählt, auch nach einem Neustart.
 - Jede MP4 liegt **neben ihrer eigenen MKV** (gleicher Name, Endung .mp4) — auch wenn Dateien aus
   mehreren Ordnern gemeinsam in der Liste stehen. Das Ziel-Feld zeigt diesen festen Speicherort an.
 - Ordner oder Datei per Drag und Drop irgendwo ins Fenster ziehen — auch auf die Quellzeile.
   Jede Datei behält dabei ihren eigenen Ordner; Ordner werden einschließlich Unterordnern gelesen.
-- Zähler in Titelleiste und Kopfzeile: „x MKV-Dateien eingelesen - y MP4-Dateien umgewandelt".
+- Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug".
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4
   bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
@@ -386,6 +403,9 @@ Oben rechts sitzt das Programmlogo; dasselbe Symbol ist als Icon in der EXE eing
 
 - Windows 10/11 (enthält .NET Framework 4.8).
 - `ffmpeg` und `ffprobe` im PATH oder neben der EXE.
+- `mp4fpsmod.exe` (v0.29 x64, in `tools\`; `build.ps1` kopiert sie neben die EXE) für die
+  Zeitstempel-Korrektur des 23,9-Hz-Bugs. Quelle/Lizenz: `tools\mp4fpsmod_README.txt`,
+  `tools\mp4fpsmod_COPYING.txt`.
 
 ### Build
 
@@ -422,14 +442,23 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 ### Возможности
 
 - Исходная папка, включая сетевые и UNC-пути; каждый MP4 создаётся рядом со своим MKV.
-- «Обзор…» открывает стандартный диалог Windows с фильтром MKV и множественным выбором;
+- **Ошибка 23,9 Гц (сетка временных меток):** файлы с обычной частотой (например, 23,976 кадр/с),
+  временные метки которых лежат в более грубой сетке (например, 30 кадр/с), распознаются при
+  чтении; в строке состояния перечисляются затронутые файлы, счётчик показывает «· n с ошибкой
+  23,9 Гц». При перепаковке метки автоматически исправляются на точную частоту с помощью
+  `mp4fpsmod` (Stream Copy, без перекодирования, видеоданные не изменяются). Незатронутые файлы
+  не изменяются.
+- **MP4 как источник:** читаются `.mkv` и `.mp4`. Затронутые MP4 исправляются в
+  `<Имя>_korrigiert.mp4` рядом с исходным файлом (исходник не изменяется); незатронутые MP4
+  не перепаковываются.
+- «Обзор…» открывает стандартный диалог Windows с фильтром видеофайлов (`.mkv`, `.mp4`) и множественным выбором;
   выбранные файлы **добавляются** в список (без дублей, существующие записи сохраняются).
   Последняя папка запоминается.
 - Каждый MP4 лежит **рядом со своим MKV** (то же имя, расширение `.mp4`) — даже если файлы
   из разных папок стоят в списке вместе.
 - Перетаскивание папок или файлов в окно — в том числе на строку источника. Каждый файл
   сохраняет свою папку; папки читаются рекурсивно.
-- Счётчик в заголовке и в шапке: «x MKV-файлов прочитано — y MP4 преобразовано».
+- Счётчик в заголовке и в шапке: «x файлов прочитано — y MP4 преобразовано», при наличии затронутых файлов дополняется «· n с ошибкой 23,9 Гц».
 - Автоматическое чтение после выбора папки, «Прочитать заново» по кнопке.
 - Подпапки читаются **всегда полностью рекурсивно** (без ограничения глубины); каждая MP4
   остаётся в своей исходной папке. Ссылки (junction/symlink) не отслеживаются.

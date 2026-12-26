@@ -119,6 +119,12 @@ catch {
     throw
 }
 
+# mp4fpsmod (Zeitstempel-Korrektur, 23,9-Hz-Bug) neben die EXE legen.
+$fpsmod = Join-Path $root 'tools\mp4fpsmod.exe'
+if (-not (Test-Path -LiteralPath $fpsmod)) { throw 'tools\mp4fpsmod.exe fehlt (mp4fpsmod 0.29 x64).' }
+Copy-Item -LiteralPath $fpsmod -Destination (Join-Path $dist 'mp4fpsmod.exe') -Force
+if (-not $Test) { Copy-Item -LiteralPath $fpsmod -Destination (Join-Path $ausgabe 'mp4fpsmod.exe') -Force }
+
 $fertig = if ($releaseOut) { $releaseOut } else { $out }
 $fi = Get-Item -LiteralPath $fertig
 if ($fi.Name -ne $name) { throw "Dateiname '$($fi.Name)' passt nicht zu '$name'." }
