@@ -20,9 +20,14 @@ unauffällige MP4 ergibt keinen Job (kein sinnloses MP4→MP4-Umpacken).
   Rate liegen (nächstgelegene von 23,976/24/25/29,97/30/50/59,94/60 innerhalb 1 %); Abstände
   ganzzahlige Vielfache des Feinrasters (Toleranz 0,15 für MKV-Millisekunden). Nur Dateien mit genau
   einer Hauptvideospur. Stichprobe 600 Pakete (Grenze, dokumentiert).
-- **Hinweis nach dem Einlesen:** Statuszeile nennt Anzahl + bis zu drei Dateinamen, Kopf-/Titel-
-  zähler „… mit 23,9-Hz-Bug“, Tooltip am Job, Protokollzeile je Datei. Nicht betroffene Dateien
-  bekommen keinen Hinweis und werden nicht verändert.
+- **Hinweis nach dem Einlesen (vor jeder weiteren Handlung):** Nach dem Einlesen (und nach
+  hinzugefügten Dateien) erscheint ein modaler Dialog „23,9-Hz-Bug erkannt“ (OK) mit der Liste der
+  betroffenen Dateien (bis 15 Namen + „… und n weitere“), der Anzahl „In Ordnung (kein Bug): m
+  Datei(en)“ und dem Hinweis, dass die betroffenen Dateien beim Umpacken ohne Neukodierung
+  korrigiert werden. Der Dialog erscheint auch bei `-autostart` und blockiert bis OK. Zusätzlich:
+  Statuszeile (Anzahl + bis 3 Namen), Kopf-/Titelzähler „… mit 23,9-Hz-Bug“, Tooltip am Job,
+  Protokollzeile je Datei; in der Statusspalte steht je geprüfter Datei „· OK“ (kein Bug) oder
+  „· 23,9-Hz-Bug“ (betroffen). Nicht betroffene Dateien werden nicht verändert.
 - **Korrektur der Zeitstempel automatisch beim Umpacken mit `mp4fpsmod`** (Stream Copy, `-c copy`,
   Videodaten bitgleich, keine Frames verworfen/dupliziert, kein Neukodieren):
   - MP4-Quelle: `mp4fpsmod -r 0:<p>/<q> [-d <delayMs>] -o <ziel> <quelle>` direkt auf die Quelle.

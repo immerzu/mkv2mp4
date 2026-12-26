@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-26, v3.76.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-26, v3.78.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -108,6 +108,27 @@ Korrektur aber ein 64-Bit-Windows. Kein GitHub-Release ohne Freigabe.
   `00B2E3DE52BBDA4C0BA9E6AC4324FBF98219479380E2D5715F5F4A93A5383DB2`, `mp4fpsmod.exe` daneben;
   Release-Test it1r2: r=avg=24000/1001, TB 1/24000, Dauer 303,303 (Log
   `dist\log\mkv2mp4_2026-12-26_17-52-27.log`).
+
+### v3.78 — Hinweis-Dialog nach dem Einlesen + Statusspalte OK / 23,9-Hz-Bug (Nutzervorgabe 2026-12-26)
+
+- **`BugHinweisDialog`** (in `EinlesenUebernehmen` und `HinzugefuegtUebernehmen`): nach dem Einlesen
+  erscheint vor jeder weiteren Handlung ein modaler Dialog (MeldungDialog Modus 2, OK) „23,9-Hz-Bug
+  erkannt“ mit Liste der betroffenen Dateien (bis 15 Namen + „… und n weitere“), „In Ordnung (kein
+  Bug): m Datei(en)“ und Hinweis auf Korrektur ohne Neukodierung (Stream Copy). Auch bei
+  `-autostart` blockiert der Dialog bis OK. Protokoll: „Hinweis angezeigt: n Datei(en) mit
+  23,9-Hz-Bug, m in Ordnung“.
+- **Statusspalte je Datei:** `Job.StatusText` hängt bei jedem Job mit Spuren (Analyse ok) „ · OK“
+  an, bei erkanntem Rasterfehler „ · 23,9-Hz-Bug“ (z. B. „Bereit · OK“, „Bereit · 23,9-Hz-Bug“).
+  Im Dialog zählen Jobs ohne Befund (`Befund == null`, `Spuren != null`) als „In Ordnung (kein
+  Bug): m Datei(en)“. Texte `BugKurz`, `OkKurz`, `BugDialogTitel`, `BugDialogText` DE/EN. Erste
+  Fassung v3.77 zeigte „In Ordnung“ nicht (Befund-null ausgeschlossen) – korrigiert in v3.78.
+- Testergebnis v3.77/v3.78: Dialog „23,9-Hz-Bug erkannt“ mit Text und OK gelesen (UIA/cua);
+  it1e (5-Min-Abschnitt): OK geklickt, Lauf lief, Ziel r=avg=24000/1001, TB 1/24000, Dauer 303,303 s.
+  it3e (v3.78: b_raster2.mp4 + normal.mkv + gut.mp4): Dialog nennt „b_raster2.mp4“ und „In Ordnung
+  (kein Bug): 1 Datei(en).“ (normal.mkv; gut.mp4 ohne Job); nach OK: b_raster2_korrigiert.mp4
+  r=avg=24000/1001, TB 1/24000, Dauer 12,008 s; normal.mp4 erzeugt. Release 3.78:
+  `dist\mkv2mp4_v3.78.exe` = `1Ausgabe\mkv2mp4_v3.78.exe`,
+  SHA-256 `C1609E26CE9131ECA51E11A6844C9C2DD6562DCBD321A85156ECFB01A97B5142`, `mp4fpsmod.exe` daneben.
 
 ### v3.03 — behobene Befunde
 

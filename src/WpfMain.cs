@@ -317,6 +317,25 @@ namespace Mkv2Mp4
         {
             return W("mp4fpsmod fehlgeschlagen: " + grund, "mp4fpsmod failed: " + grund);
         }
+        public static string BugKurz { get { return W("23,9-Hz-Bug", "23.9 Hz bug"); } }
+        public static string OkKurz { get { return "OK"; } }
+        public static string BugDialogTitel { get { return W("23,9-Hz-Bug erkannt", "23.9 Hz bug detected"); } }
+        public static string BugDialogText(List<string> namen, int inOrdnung)
+        {
+            StringBuilder b = new StringBuilder();
+            b.Append(W("Folgende Dateien haben den 23,9-Hz-Bug und sollten korrigiert werden",
+                       "The following files have the 23.9 Hz bug and should be corrected"));
+            b.Append(W(" (Zeitstempel im groeberen Raster statt der Inhaltsrate, z. B. 30-fps-Raster bei 23,976 fps):",
+                       " (timestamps in a coarser grid instead of the content rate, e.g. 30 fps grid at 23.976 fps):"));
+            b.Append("\n\n");
+            for (int i = 0; i < namen.Count; i++) b.Append("  \u2022 " + namen[i] + "\n");
+            b.Append("\n");
+            if (inOrdnung > 0)
+                b.Append(W("In Ordnung (kein Bug): " + inOrdnung + " Datei(en).", "OK (no bug): " + inOrdnung + " file(s).") + "\n\n");
+            b.Append(W("Die betroffenen Dateien werden beim Umpacken ohne Neukodierung korrigiert (Stream Copy).",
+                       "The affected files are corrected while remuxing without re-encoding (stream copy)."));
+            return b.ToString();
+        }
         public static string OrdnerUebersprungen(int n)
         {
             return De ? " " + n + " Ordner ohne Zugriff übersprungen."
@@ -1043,8 +1062,13 @@ namespace Mkv2Mp4
         {
             get
             {
-                return Texte.Status(_status, Slot, UtUebernommen, UtExportOk, UtAbgewaehlt + UtExportFehler,
+                string t = Texte.Status(_status, Slot, UtUebernommen, UtExportOk, UtAbgewaehlt + UtExportFehler,
                     AudioInkompatibel, AudioAbgewaehlt, WeitereVideo);
+                // Jede gepruefte Datei zeigt in der Statusspalte, ob der 23,9-Hz-Bug vorliegt
+                // (Befund null = kein Rasterfehler erkannt -> OK).
+                if (Befund != null && Befund.Betroffen) t += " \u00b7 " + Texte.BugKurz;
+                else if (Spuren != null) t += " \u00b7 " + Texte.OkKurz;
+                return t;
             }
         }
 
@@ -2998,6 +3022,7 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
             if (aktualisiert > 0)
                 Protokoll.Schreibe(ProtokollStufe.Warnung, aktualisiert + " geänderte Datei(en) neu analysiert und ersetzt");
+            BugHinweisDialog(hinzu);
             if (_laeuft && !_pausiert) StarteNaechsten();
             _pruefungStopp = false;
             AudioPruefungEinreihen(hinzu);
@@ -3286,6 +3311,8 @@ $BTNSTYLE$
                 "Eingelesen: " + _anzahlGesamt + " Datei(en)"
                 + (uebersprungen > 0 ? ", " + uebersprungen + " Ordner ohne Zugriff" : ""));
             if (mitMeldung) StatusPruefen();
+            // Vor jeder weiteren Handlung: Hinweis, welche Dateien den 23,9-Hz-Bug haben.
+            BugHinweisDialog(_jobs);
             if (startNachEinlesen && _jobs.Count > 0) Starten();
         }
 
@@ -3307,6 +3334,33 @@ $BTNSTYLE$
             if (anzahl > namen.Count)
                 liste += Texte.W(" (+" + (anzahl - namen.Count) + " weitere)", " (+" + (anzahl - namen.Count) + " more)");
             return Texte.BugHinweisNachEinlesen(anzahl, liste);
+        }
+
+        // Zeigt nach dem Einlesen einen modalen Hinweis (OK), welche Dateien den 23,9-Hz-Bug haben
+        // und korrigiert werden und wie viele in Ordnung sind - vor jeder weiteren Handlung.
+        private void BugHinweisDialog(IEnumerable<Job> jobs)
+        {
+            if (_schliessenBegonnen || jobs == null) return;
+            List<string> namen = new List<string>();
+            int betroffen = 0, inOrdnung = 0;
+            foreach (Job j in jobs)
+            {
+                if (j == null || string.IsNullOrEmpty(j.Quelle)) continue;
+                if (j.Befund != null && j.Befund.Betroffen)
+                {
+                    betroffen++;
+                    if (namen.Count < 15) namen.Add(j.Name);
+                }
+                else if (j.Spuren != null) inOrdnung++;
+            }
+            if (betroffen == 0) return;
+            if (betroffen > namen.Count)
+                namen.Add(Texte.W("\u2026 und " + (betroffen - namen.Count) + " weitere", "\u2026 and " + (betroffen - namen.Count) + " more"));
+            MeldungDialog hinweis = new MeldungDialog(Texte.BugDialogTitel, Texte.BugDialogText(namen, inOrdnung), 2);
+            hinweis.Owner = this;
+            hinweis.ShowDialog();
+            Protokoll.Schreibe(ProtokollStufe.Info, "Hinweis angezeigt: " + betroffen + " Datei(en) mit 23,9-Hz-Bug"
+                + (inOrdnung > 0 ? ", " + inOrdnung + " in Ordnung" : ""));
         }
 
         private static void ProtokollDatei(Job j)

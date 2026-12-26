@@ -42,7 +42,11 @@ Neukodieren). MP4-Quellen werden nur bei Befund zur Reparatur aufgenommen: Ziel
   25, 30000/1001, 30, 50, 60000/1001, 60 innerhalb 1 %); Raster/avg ≥ 1,05; ≥ 98 % der Abstände
   Vielfache des Feinrasters (Toleranz 0,15). Befund wird im Analyse-Cache mitgeführt. Hinweis:
   Statuszeile „– n Datei(en) mit 23,9-Hz-Bug: …“ (bis 3 Namen), Zähler „· n mit 23,9-Hz-Bug“,
-  Tooltip, Protokoll. Korrektur mit `mp4fpsmod -r 0:p/q [-d delayMs] -o ziel quelle` (**ohne -c**):
+  Tooltip, Protokoll; Statusspalte je Datei „· OK“ oder „· 23,9-Hz-Bug“. Nach dem Einlesen
+  (auch bei `-autostart`, vor jeder weiteren Handlung) erscheint der modale Dialog
+  `BugHinweisDialog` („23,9-Hz-Bug erkannt“, OK, Modus 2) mit der Liste der betroffenen Dateien
+  (bis 15 + „… und n weitere“) und „In Ordnung (kein Bug): m Datei(en)“. Korrektur mit
+  `mp4fpsmod -r 0:p/q [-d delayMs] -o ziel quelle` (**ohne -c**):
   MP4-Quelle direkt, MKV-Quelle erst ffmpeg-Remux in temporäre `…part.roh.mp4`, dann mp4fpsmod.
   `-d` = (Audio-Start − Video-Start) ms erhält den A/V-Versatz (Video wird auf 0 gesetzt).
   `mp4fpsmod.exe` v0.29 x64 liegt in `tools\` und wird von `build.ps1` neben die EXE kopiert;
