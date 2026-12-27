@@ -4,6 +4,15 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.87 (MKV-IMPORT-FIX-001E, 2026-12-27):** Laufzugehörigkeit wird beim Auslösen
+einer Zugabe als `Job.AusloeseLaufId` festgehalten; nur manuelle Zugaben mit genau der laufenden
+Lauf-ID werden während des Auftrags ergänzt, vor dem Autostart ausgelöste bleiben `Wartet`.
+`_laufJobs` begrenzt Abschluss/Aufräumen/Zusammenfassung auf die Teilnehmer; nicht teilnehmende
+Dateien samt vorhandenem Ziel bleiben sichtbar. Vor der Verarbeitung wird die Hauptquelle per
+`DateiZustand` gegen Analysegröße/mtime geprüft; geänderte oder nicht erreichbare Quellen werden
+mit klarer Meldung als Fehler abgelehnt (kein Prozessstart, keine Ausgabe). SameInstance-Suite
+auf 9 Szenarien erweitert (9/9 grün, v3.86 rot in drei neuen Fällen), ImportRegression 16/16.
+
 **Nachtrag v3.86 (MKV-IMPORT-FIX-001D, 2026-12-27):** `ErzeugeJob` meldet mit
 `out mp4NachweislichUnauffaellig` eindeutig, ob eine MP4 positiv als abgeschlossen unauffällig
 geprüft wurde; nur dann entfernt der Import einen veralteten Listeneintrag. Nicht erreichbare

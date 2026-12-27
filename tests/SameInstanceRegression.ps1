@@ -4,7 +4,7 @@
     Kompiliert tests\SameInstanceHarness.cs und startet die produktiven MainWindow-Pfade
     (DateienHinzufuegen/Starten) ohne Desktop-Automation. Temporäre Dateien nur in %TEMP%.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.86.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.87.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
@@ -40,6 +40,9 @@ class FakeFfprobe {
     string dir = AppDomain.CurrentDomain.BaseDirectory;
     string mode = "cleanpts";
     try { mode = System.IO.File.ReadAllText(System.IO.Path.Combine(dir,"mode.txt")).Trim(); } catch { }
+    if (all.Contains("start_slow.mkv") || all.Contains("manual_slow.mkv")) {
+      while (!System.IO.File.Exists(System.IO.Path.Combine(dir,"release.txt"))) System.Threading.Thread.Sleep(25);
+    }
     if (all.Contains("packet=stream_index,pts")) {
       for (int i=0;i<30;i++) Console.WriteLine("stream_index=0|pts=" + (i*42));
       for (int i=0;i<570;i++) Console.WriteLine("stream_index=1|pts=N/A");
@@ -74,6 +77,40 @@ class FakeFfprobe {
     Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $realDir 'manual.mkv')
     Invoke-Szenario $realDir 'autostart_manual'
     Invoke-Szenario $realDir 'autostart_failed_manual'
+
+    # Synchronisierte Reihenfolge: manueller Import endet VOR dem Autostart; mit vorhandenem Ziel.
+    Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $fakeDir 'start_slow.mkv')
+    Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $fakeDir 'fast.mkv')
+    Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $fakeDir 'mitziel.mkv')
+    Set-Content -LiteralPath (Join-Path $fakeDir 'mitziel.mp4') -Value 'ALT-ZIEL' -Encoding ASCII
+    Invoke-Szenario $fakeDir 'autostart_manual_before'
+
+    # Laufzugehoerigkeit waehrend eines laufenden Auftrags: fake ffmpeg haelt den Lauf aktiv.
+    $runDir = Join-Path $root 'run'
+    New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fakeDir 'ffprobe.exe') -Destination (Join-Path $runDir 'ffprobe.exe')
+    Copy-Item -LiteralPath $Exe -Destination (Join-Path $runDir 'app.exe')
+    $ffCs = @'
+using System;
+using System.Threading;
+class FakeFfmpeg { static int Main(string[] args) { Thread.Sleep(2500); return 1; } }
+'@
+    $ffSrc = Join-Path $runDir 'ffmpeg.cs'
+    Set-Content -LiteralPath $ffSrc -Value $ffCs -Encoding ASCII
+    & $csc /nologo /target:exe "/out:$runDir\ffmpeg.exe" $ffSrc
+    if ($LASTEXITCODE -ne 0) { throw 'Fake-ffmpeg konnte nicht kompiliert werden.' }
+    foreach ($n in 'start.mkv','manual_slow.mkv','lang.mkv','fast.mkv') {
+        Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $runDir $n)
+    }
+    Compile-Harness $runDir
+    Invoke-Szenario $runDir 'autostart_manual_during'
+    Invoke-Szenario $runDir 'manual_during_run_enqueued'
+
+    # Quellgueltigkeit: Kontrolle unveraendert, eine Quelle geaendert, eine nicht erreichbar.
+    foreach ($n in 'control_ok.mkv','changed.mkv','gone.mkv') {
+        Copy-Item -LiteralPath (Join-Path $realDir 'start.mkv') -Destination (Join-Path $realDir $n)
+    }
+    Invoke-Szenario $realDir 'source_validity'
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

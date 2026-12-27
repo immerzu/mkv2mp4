@@ -85,6 +85,31 @@ internal static class SameInstanceHarness
         if (!ok) throw new Exception("Pruefung fehlgeschlagen: " + text);
     }
 
+    private static bool Laeuft()
+    {
+        return (bool)Field(window, "_laeuft");
+    }
+
+    private static bool InWarteschlange(object job)
+    {
+        foreach (object q in (IEnumerable)Field(window, "_warteschlange"))
+            if (object.ReferenceEquals(q, job)) return true;
+        return false;
+    }
+
+    private static object JobNachName(string name)
+    {
+        foreach (object j in Jobs()) if (Prop(j, "Name").ToString() == name) return j;
+        return null;
+    }
+
+    private static void RufeStarten()
+    {
+        MethodInfo m = mwType.GetMethod("Starten", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (m == null) throw new Exception("Starten fehlt");
+        m.Invoke(window, new object[] { false });
+    }
+
     private static void Mode(string fakeDir, string mode)
     {
         File.WriteAllText(Path.Combine(fakeDir, "mode.txt"), mode);
@@ -229,6 +254,97 @@ internal static class SameInstanceHarness
                     if (Prop(j, "Name").ToString() == "manual2.mkv" && Prop(j, "Status").ToString() == "Wartet") wartet = true;
                 Pruefe(wartet, "manuelle Datei bleibt Wartet");
                 Console.WriteLine("PASS autostart_failed_manual");
+                return 0;
+            }
+            if (szenario == "autostart_manual_before")
+            {
+                string start = Path.Combine(dir, "start_slow.mkv");
+                string fast = Path.Combine(dir, "fast.mkv");
+                string mitZiel = Path.Combine(dir, "mitziel.mkv");
+                Add(start, true);
+                Add(fast, false);
+                Add(mitZiel, false);
+                Pruefe(Warte(delegate { return JobNachName("fast.mkv") != null && JobNachName("mitziel.mkv") != null; }, 5000), "manuelle Dateien vor Autostart fertig");
+                Pruefe(!Laeuft(), "Autostart laeuft noch nicht (Startimport blockiert)");
+                Pruefe(Prop(JobNachName("fast.mkv"), "Status").ToString() == "Wartet", "fast bleibt vor Autostart Wartet");
+                Pruefe(Prop(JobNachName("mitziel.mkv"), "Status").ToString() == "Vorhanden", "mitziel Status Vorhanden");
+                File.WriteAllText(Path.Combine(dir, "release.txt"), "1");
+                Pruefe(Warte(delegate { return Laeuft(); }, 5000), "Autostart gestartet");
+                Pruefe(Warte(delegate { return !Laeuft(); }, 15000), "Autostart-Lauf beendet");
+                Pump(200);
+                Pruefe(File.Exists(Path.ChangeExtension(start, ".mp4")), "Startimport konvertiert");
+                Pruefe(!File.Exists(Path.ChangeExtension(fast, ".mp4")), "vor Autostart fertige manuelle Datei nicht konvertiert");
+                Pruefe(JobNachName("fast.mkv") != null && Prop(JobNachName("fast.mkv"), "Status").ToString() == "Wartet", "fast bleibt Wartet");
+                object mz = JobNachName("mitziel.mkv");
+                Pruefe(mz != null, "nicht teilnehmende Datei mit Ziel bleibt nach Laufabschluss sichtbar");
+                Pruefe(Prop(mz, "Status").ToString() == "Vorhanden", "mitziel bleibt Vorhanden");
+                Pruefe(File.ReadAllText(Path.ChangeExtension(mitZiel, ".mp4")).Trim() == "ALT-ZIEL", "mitziel-Ziel unveraendert");
+                Console.WriteLine("PASS autostart_manual_before");
+                return 0;
+            }
+            if (szenario == "autostart_manual_during")
+            {
+                string start = Path.Combine(dir, "start.mkv");
+                string slow = Path.Combine(dir, "manual_slow.mkv");
+                Add(start, true);
+                Add(slow, false);
+                Pruefe(Warte(delegate { return Laeuft(); }, 6000), "Autostart-Lauf aktiv");
+                Pruefe(JobNachName("manual_slow.mkv") == null, "langsame manuelle Analyse noch nicht fertig");
+                File.WriteAllText(Path.Combine(dir, "release.txt"), "1");
+                Pruefe(Warte(delegate { return JobNachName("manual_slow.mkv") != null; }, 5000), "manuelle Analyse endet waehrend Lauf");
+                object mj = JobNachName("manual_slow.mkv");
+                Pruefe(Prop(mj, "Status").ToString() == "Wartet", "vor Autostart ausgeloeste manuelle Datei bleibt Wartet");
+                Pruefe(!InWarteschlange(mj), "vor Autostart ausgeloeste Datei nicht in laufender Warteschlange");
+                Pruefe(!File.Exists(Path.ChangeExtension(slow, ".mp4")), "keine automatische Konvertierung der manuellen Datei");
+                Warte(delegate { return !Laeuft(); }, 8000);
+                Console.WriteLine("PASS autostart_manual_during");
+                return 0;
+            }
+            if (szenario == "manual_during_run_enqueued")
+            {
+                string lang = Path.Combine(dir, "lang.mkv");
+                string fast = Path.Combine(dir, "fast.mkv");
+                Add(lang, false);
+                Pruefe(Warte(delegate { object j = JobNachName("lang.mkv"); return j != null && Prop(j, "Spuren") != null; }, 4000), "lang analysiert");
+                RufeStarten();
+                Pruefe(Warte(delegate { return Laeuft(); }, 3000), "manueller Lauf aktiv");
+                Add(fast, false);
+                Pruefe(Warte(delegate { return JobNachName("fast.mkv") != null; }, 4000), "fast waehrend Lauf hinzugefuegt");
+                object fj = JobNachName("fast.mkv");
+                string fstatus = Prop(fj, "Status").ToString();
+                Pruefe((fstatus == "Wartet" && InWarteschlange(fj)) || fstatus == "Aktiv" || fstatus == "Fertig",
+                    "waehrend Lauf ausgeloeste Datei wird ergaenzt (Status " + fstatus + ")");
+                Warte(delegate { return !Laeuft(); }, 10000);
+                Pruefe(Prop(fj, "Status").ToString() != "Wartet", "Ergaenzung wurde im laufenden Auftrag verarbeitet");
+                Console.WriteLine("PASS manual_during_run_enqueued");
+                return 0;
+            }
+            if (szenario == "source_validity")
+            {
+                string ok = Path.Combine(dir, "control_ok.mkv");
+                string changed = Path.Combine(dir, "changed.mkv");
+                string gone = Path.Combine(dir, "gone.mkv");
+                Add(ok, false); Add(changed, false); Add(gone, false);
+                Pruefe(Warte(delegate { return JobNachName("control_ok.mkv") != null && JobNachName("changed.mkv") != null && JobNachName("gone.mkv") != null; }, 5000), "drei Quellen analysiert");
+                File.AppendAllText(changed, " nach-der-analyse");
+                long changedLen = new FileInfo(changed).Length;
+                File.Delete(gone);
+                RufeStarten();
+                Pruefe(Warte(delegate { return Laeuft(); }, 3000), "Lauf gestartet");
+                Pruefe(Warte(delegate { return !Laeuft(); }, 15000), "Lauf beendet");
+                Pump(200);
+                string okOut = Path.ChangeExtension(ok, ".mp4");
+                Pruefe(File.Exists(okOut) && new FileInfo(okOut).Length > 1000, "unveraenderte Kontrollquelle erfolgreich konvertiert");
+                Pruefe(!File.Exists(Path.ChangeExtension(changed, ".mp4")), "geaenderte Quelle NICHT konvertiert");
+                Pruefe(!File.Exists(Path.ChangeExtension(gone, ".mp4")), "nicht erreichbare Quelle NICHT konvertiert");
+                object cj = JobNachName("changed.mkv"), gj = JobNachName("gone.mkv");
+                Pruefe(cj != null && Prop(cj, "Status").ToString() == "Fehler", "geaenderte Quelle Status Fehler");
+                Pruefe(gj != null && Prop(gj, "Status").ToString() == "Fehler", "nicht erreichbare Quelle Status Fehler");
+                string cf = (string)Prop(cj, "Fehler") ?? "", gf = (string)Prop(gj, "Fehler") ?? "";
+                Pruefe(cf.IndexOf("geändert", StringComparison.OrdinalIgnoreCase) >= 0 || cf.IndexOf("changed", StringComparison.OrdinalIgnoreCase) >= 0, "Fehlermeldung Quelle geaendert: " + cf);
+                Pruefe(gf.IndexOf("nicht erreichbar", StringComparison.OrdinalIgnoreCase) >= 0 || gf.IndexOf("unreachable", StringComparison.OrdinalIgnoreCase) >= 0, "Fehlermeldung Quelle nicht erreichbar: " + gf);
+                Pruefe(new FileInfo(changed).Length == changedLen, "OriginalTestdatei unveraendert");
+                Console.WriteLine("PASS source_validity");
                 return 0;
             }
             throw new Exception("Unbekanntes Szenario: " + szenario);

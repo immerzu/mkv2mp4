@@ -850,6 +850,20 @@ namespace Mkv2Mp4
         public static string FehlerRechte { get { return W("Keine Schreibrechte am Ziel.", "No write permission on the target."); } }
         public static string FehlerUnvollstaendig { get { return W("Quelldatei ist unvollständig (moov fehlt).", "Source file is incomplete (moov missing)."); } }
         public static string FehlerQuelleFehlt { get { return W("Quelldatei nicht gefunden.", "Source file not found."); } }
+        public static string QuelleVorVerarbeitungNichtErreichbar(string name)
+        {
+            return W("Quelle nicht erreichbar oder nicht lesbar: " + name
+                     + " – Analyse kann nicht verwendet werden; bitte Datei erneut einlesen.",
+                     "Source unreachable or unreadable: " + name
+                     + " – analysis cannot be used; please add the file again.");
+        }
+        public static string QuelleSeitAnalyseGeaendert(string name)
+        {
+            return W("Quelle wurde seit der Analyse geändert: " + name
+                     + " – Spurdaten/Zeitstempel sind veraltet; bitte Datei erneut einlesen.",
+                     "Source changed since analysis: " + name
+                     + " – track data/timestamps are stale; please add the file again.");
+        }
         public static string FehlerAudioParameter { get { return W("Audiospur ohne gueltige Parameter (Abtastrate/Kanaele fehlen) - MP4 nicht erstellbar.", "audio track without valid parameters (sample rate/channels missing) - MP4 cannot be created."); } }
         public static string FehlerOhneMeldung { get { return W("ffmpeg brach ohne eigene Meldung ab.", "ffmpeg stopped without a message."); } }
         public static string FehlerMp4Fehlt { get { return W("MP4 wurde nicht erzeugt.", "MP4 was not created."); } }
@@ -1029,6 +1043,10 @@ namespace Mkv2Mp4
         // duerfen durch dessen Abschluss automatisch gestartet werden, nie gleichzeitig manuell
         // hinzugefuegte Dateien.
         public bool StartimportZugehoerig { get; set; }
+        // Lauf-ID, die beim Ausloesen einer manuellen Zugabe bereits lief (0 = kein laufender
+        // Auftrag). Nur Zugaben, die bewusst waehrend genau dieses Laufs ausgeloest wurden,
+        // duerfen nach ihrem Analyseabschluss in dessen Warteschlange wandern.
+        public int AusloeseLaufId { get; set; }
         public int Kapitel { get; set; }
         public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
         public int UtExportOk { get; set; }     // erfolgreich separat exportierte Untertitel
@@ -2135,6 +2153,10 @@ $BTNSTYLE$
 
         private readonly ObservableCollection<Job> _jobs = new ObservableCollection<Job>();
         private readonly Queue<Job> _warteschlange = new Queue<Job>();
+        // Genau die Jobs des aktuellen Laufs (bei Laufstart aus der Warteschlange uebernommen).
+        // Laufabschluss, Aufraeumen vorhandener Ziele und Zusammenfassung betreffen nur diese,
+        // nie nicht teilnehmende manuelle Jobs, die waehrenddessen in der Liste stehen.
+        private readonly HashSet<Job> _laufJobs = new HashSet<Job>();
         // Hoechstzahl gleichzeitig laufender Konvertierungen (Scheduler, Anzeige, Auswahlfeld).
         private const int MaxSlots = 3;
 
@@ -2963,9 +2985,14 @@ $BTNSTYLE$
 
             int id = _einleseId;
             CancellationToken token = _scanCts.Token;
+            // Laufzugehoerigkeit bereits beim Ausloesen festhalten (UI-Thread): Nur eine manuelle
+            // Zugabe, die waehrend genau dieses laufenden Auftrags ausgeloest wurde, darf spaeter
+            // in dessen Warteschlange wandern. Vor dem Autostart ausgeloeste Zugaben haben 0.
+            int ausloeseLaufId = (!startNachImport && _laeuft) ? _laufId : 0;
             DndDiagnose.Schreibe("DateienHinzufuegen: " + pfade.Length + " Pfad(e), id=" + id
+                + ", LaufId=" + ausloeseLaufId + ", Startimport=" + startNachImport
                 + ", TokenAbgebrochen=" + token.IsCancellationRequested);
-            Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token, startNachImport); }));
+            Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token, startNachImport, ausloeseLaufId); }));
         }
 
         // Ergebnis einer Uebernahme in die sichtbare Liste (UI-Thread).
@@ -2983,7 +3010,7 @@ $BTNSTYLE$
         // Jede Datei wird einzeln analysisert, einzeln sofort in die Liste uebernommen und ein
         // Fehler einer Datei verwirft die uebrigen gueltigen Dateien nicht.
         private void DateienHinzufuegenArbeit(string[] pfade, bool ausDrop, int id, CancellationToken token,
-            bool startNachImport = false)
+            bool startNachImport = false, int ausloeseLaufId = 0)
         {
             try
             {
@@ -3125,6 +3152,7 @@ $BTNSTYLE$
                     }
                     if (token.IsCancellationRequested || id != _einleseId) return;
                     if (startNachImport) j.StartimportZugehoerig = true;
+                    else j.AusloeseLaufId = ausloeseLaufId;
 
                     // Sofort nach der Analyse genau diese Datei in die Liste uebernehmen, damit
                     // bei langsamen Netzwerkzugriffen nicht alle Dateien bis zum Batch-Ende warten.
@@ -3427,12 +3455,18 @@ $BTNSTYLE$
                 }
                 else if (_laeuft)
                 {
-                    // Laufender Auftrag bleibt unberuehrt: neue konvertierbare Datei wartet.
-                    // Erst Einreihen (prueft Konvertierbarkeit), dann Status setzen; ein
-                    // abgewiesener Job darf nie dauerhaft als "Wartet" stehen bleiben.
-                    j.Prozent = 0;
-                    if (Einreihen(j)) j.Status = JobStatus.Wartet;
-                    else j.Status = JobStatus.Auswahl;
+                    // Nur eine manuelle Zugabe, die bewusst waehrend genau dieses laufenden
+                    // Auftrags ausgeloest wurde, wird in dessen Warteschlange ergaenzt. Vor dem
+                    // Autostart ausgeloeste Zugaben (AusloeseLaufId 0) und fremde Lauf-IDs bleiben
+                    // unangetastet als Wartet in der Liste - unabhaengig vom Analyseabschlusszeitpunkt.
+                    bool gehoertZuDiesemLauf = !j.StartimportZugehoerig
+                        && j.AusloeseLaufId != 0 && j.AusloeseLaufId == _laufId;
+                    if (gehoertZuDiesemLauf)
+                    {
+                        j.Prozent = 0;
+                        if (Einreihen(j)) j.Status = JobStatus.Wartet;
+                        else j.Status = JobStatus.Auswahl;
+                    }
                 }
             }
             // Kumulativ: die Gesamtzahl ist die Zahl aller Dateien des Laufs (auch der bereits
@@ -3940,11 +3974,12 @@ $BTNSTYLE$
             public string ErsterFehlerName, ErsterFehlerGrund;
         }
 
-        private Zaehlung Zaehlen()
+        private Zaehlung Zaehlen(HashSet<Job> nurTeilnehmer = null)
         {
             Zaehlung z = new Zaehlung();
             foreach (Job j in _jobs)
             {
+                if (nurTeilnehmer != null && !nurTeilnehmer.Contains(j)) continue;
                 z.Bytes += j.Groesse;
                 z.ProzentSumme += j.Prozent;
                 switch (j.Status)
@@ -4346,7 +4381,8 @@ $BTNSTYLE$
             // -alle VOR der Ermittlung der tatsaechlich konvertierbaren Dateien mit vorhandenen
             // Zielen anwenden: bestaetigt die Spurauswahl, umgeht aber nie Hauptspur-, MP4- oder
             // Quellschutzsperren (diese werden in den folgenden Pruefungen weiter angewandt).
-            if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
+            if (_alleSpuren) foreach (Job j in _jobs)
+                if (!nurStartimport || j.StartimportZugehoerig) j.AuswahlBestaetigt = true;
 
             // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
             // Der Status kann veraltet sein (MP4 zwischen Einlesen und Start entfernt) - dann
@@ -4555,6 +4591,8 @@ $BTNSTYLE$
                 return;
             }
 
+            _laufJobs.Clear();
+            foreach (Job laufJob in _warteschlange) _laufJobs.Add(laufJob);
             _laeuft = true;
             lock (_laufLock)
             {
@@ -4814,6 +4852,14 @@ $BTNSTYLE$
                 // selbst muss den Abbruch abfangen (kein erneuter Lauf-Check hier).
                 System.Threading.Thread.Sleep(3000);
 #endif
+                // Hauptquelle vor jeder Verarbeitung mit dem Zustand der Analyse abgleichen:
+                // geaenderte oder nicht erreichbare Quellen duerfen nie mit veralteten Spurdaten
+                // oder Zeitstempelbefunden konvertiert werden. Kein Prozessstart vor dieser Pruefung.
+                long aktGroesse; DateTime aktMtime;
+                if (!Helfer.DateiZustand(j.Quelle, out aktGroesse, out aktMtime))
+                    throw new InvalidOperationException(Texte.QuelleVorVerarbeitungNichtErreichbar(j.Name));
+                if (aktGroesse != j.Groesse || aktMtime != j.QuelleMtimeUtc)
+                    throw new InvalidOperationException(Texte.QuelleSeitAnalyseGeaendert(j.Name));
                 // Zusaetzliche Audiodateien vor der Verarbeitung pruefen: entfernte oder seit der
                 // Auswahl geaenderte Dateien werden mit Grund gemeldet, nie stillschweigend ersetzt.
                 string externFehler = ExternePruefen(j);
@@ -7655,13 +7701,13 @@ $BTNSTYLE$
             // fertige Dateien; der Zaehler und das Protokoll behalten sie.
             List<Job> uebersprungen = new List<Job>();
             foreach (Job j in new List<Job>(_jobs))
-                if (j.Status == JobStatus.Vorhanden && !j.ReserviertBlockiert) uebersprungen.Add(j);
+                if (_laufJobs.Contains(j) && j.Status == JobStatus.Vorhanden && !j.ReserviertBlockiert) uebersprungen.Add(j);
             foreach (Job j in uebersprungen) _jobs.Remove(j);
             if (uebersprungen.Count > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, uebersprungen.Count
                     + " vorhandene MP4 aus der Liste entfernt (bereits vorhanden, nicht umgewandelt).");
 
-            Zaehlung z = Zaehlen();
+            Zaehlung z = Zaehlen(_laufJobs);
             int fehler = z.Fehler, fertig = _anzahlFertig, ohneUt = _anzahlOhneUt, mitUt = _anzahlMitUt;
             int utExport = _anzahlUtExport, vid = _anzahlMitVideo, audioVerworfen = _anzahlMitAudioVerworfen;
             int warnungen = _anzahlMitWarnung;
@@ -7670,13 +7716,14 @@ $BTNSTYLE$
             // Wegen nicht uebernehmbarer Forced-Untertitel uebersprungene Dateien.
             int forcedUebersprungen = 0;
             foreach (Job j in _jobs)
-                if (j.Status == JobStatus.Bereit && !string.IsNullOrEmpty(j.ForcedWarnung)) forcedUebersprungen++;
+                if (_laufJobs.Contains(j) && j.Status == JobStatus.Bereit && !string.IsNullOrEmpty(j.ForcedWarnung)) forcedUebersprungen++;
 
             _stRechts.Text = forcedUebersprungen > 0 && fertig == 0 && fehler == 0
                 ? Texte.AbschlussUebersprungen(forcedUebersprungen)
                 : Texte.Abschluss(fehler);
             _stRechts.Foreground = fehler > 0 ? Helfer.Rot : Helfer.Gruen;
-            string text = Texte.AbschlussLinks(fertig, _anzahlGesamt, ohneUt, mitUt, utExport, vid, audioVerworfen, warnungen);
+            int gesamtLauf = _laufJobs.Count;
+            string text = Texte.AbschlussLinks(fertig, gesamtLauf, ohneUt, mitUt, utExport, vid, audioVerworfen, warnungen);
             if (fehlerName != null && !string.IsNullOrEmpty(fehlerGrund))
                 text += Texte.FehlerDetail(fehlerName, fehlerGrund);
             SetzeStatus(text, fehler > 0 ? Helfer.Rot : Helfer.TextGrau);
@@ -7684,7 +7731,7 @@ $BTNSTYLE$
 
             int sekunden = _laufStart == DateTime.MinValue ? 0 : (int)Math.Round((DateTime.Now - _laufStart).TotalSeconds);
             Protokoll.Schreibe(fehler > 0 ? ProtokollStufe.Warnung : ProtokollStufe.Erfolg,
-                "Lauf beendet nach " + sekunden + " s: " + fertig + " von " + _anzahlGesamt + " Datei(en) fertig"
+                "Lauf beendet nach " + sekunden + " s: " + fertig + " von " + gesamtLauf + " Datei(en) fertig"
                 + (fehler > 0 ? ", " + fehler + " Fehler" : "")
                 + (forcedUebersprungen > 0 ? ", " + forcedUebersprungen + " uebersprungen (Forced-Untertitel)" : "")
                 + (warnungen > 0 ? ", " + warnungen + " mit Pruefwarnung" : "")

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.86.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.87.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,64 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.87 - MKV-IMPORT-FIX-001E: Laufzugehörigkeit und Quellgültigkeit (2026-12-27)
+
+- **Ausgang:** v3.86 (`e29375a`). Nur die drei verbliebenen Befunde, keine Oberflaechenaenderung.
+- **A01 Laufzugehoerigkeit ab Ausloesung:**
+  - Rot v3.86: Eine manuelle Zugabe, die VOR dem Autostart ausgeloest wurde, aber erst waehrend
+    des Autostart-Laufs fertig analysiert war, traf in `HinzugefuegtUebernehmen` auf
+    `_laeuft==true` und wurde in die laufende Warteschlange eingereiht/gestartet. Ausserdem
+    entfernte `Abschluss()` alle Jobs mit Status `Vorhanden` aus `_jobs`, auch nicht teilnehmende
+    manuelle Dateien mit vorhandenem Ziel.
+  - Gruen v3.87: `DateienHinzufuegen` haelt beim Ausloesen (UI-Thread) `AusloeseLaufId` fest
+    (`_laeuft ? _laufId : 0`, bei Startimport 0). `Job.AusloeseLaufId` wird beim Anlegen gesetzt.
+    Die `_laeuft`-Ergaenzung in `HinzugefuegtUebernehmen` akzeptiert nur manuelle Jobs mit
+    `AusloeseLaufId != 0 && == _laufId`, die nicht Startimport sind. Vor dem Autostart ausgeloeste
+    oder aus einem anderen Lauf stammende Zugaben bleiben `Wartet` in der Liste, unabhaengig vom
+    Abschlusszeitpunkt. Waehrend des laufenden Auftrags ausgeloeste Zugaben werden wie bisher
+    ergaenzt.
+  - `_laufJobs` (HashSet) haelt die genau bei Laufstart eingereihten Jobs. `Abschluss()` entfernt
+    `Vorhanden`-Eintraege, zaehlt Fehler/Forced und bildet die Zusammenfassung (`x von n`) nur
+    ueber diese Teilnehmer. `-alle` bestaetigt bei `Starten(true)` nur Startimport-Jobs. Nicht
+    teilnehmende Jobs samt vorhandenen Zieldateien bleiben sichtbar und unveraendert.
+- **A02 Quellgueltigkeit vor Verarbeitung:**
+  - Rot v3.86: `Arbeite` startete mit den bei der Analyse gespeicherten Spuren/Befunden, ohne
+    Groesse/mtime der Hauptquelle vor der Verarbeitung erneut zu pruefen. Eine nach der Analyse
+    geaenderte Quelle wurde mit veralteten Daten konvertiert.
+  - Gruen v3.87: Direkt nach dem Lauf-Check und VOR `ExternePruefen`/jedem ffprobe-/ffmpeg-Start:
+    `Helfer.DateiZustand(j.Quelle)` gegen `j.Groesse` und `j.QuelleMtimeUtc`. Nicht erreichbar →
+    Fehler „Quelle nicht erreichbar oder nicht lesbar … bitte Datei erneut einlesen“; geaendert →
+    „Quelle wurde seit der Analyse geändert … Spurdaten/Zeitstempel veraltet …“. Kein Prozessstart,
+    keine Zieldatei; Job Status `Fehler` mit Grund, erneuter Import ersetzt die Analyse.
+- **A03 deterministische Tests (`SameInstanceHarness.cs`/`SameInstanceRegression.ps1` erweitert):**
+  - Neue synchronisierte Szenarien (Datei-/Release-Marker statt Zufall):
+    - `autostart_manual_before`: Startimport durch Fake-ffprobe blockiert; manuelle `fast.mkv`
+      und `mitziel.mkv` (mit vorhandener Ziel-MP4 `ALT-ZIEL`) vor Autostart fertig; Freigabe →
+      nur Startimport wird konvertiert; `fast.mkv` bleibt `Wartet`, `mitziel.mkv` bleibt nach
+      Laufabschluss sichtbar `Vorhanden`, Ziel unveraendert.
+    - `autostart_manual_during`: Startimport startet Lauf (`fake ffmpeg` haelt ihn aktiv);
+      `manual_slow.mkv` war vorher ausgeloest und endet waehrend des Laufs → bleibt `Wartet`,
+      nicht in `_warteschlange`, keine Ausgabe.
+    - `manual_during_run_enqueued`: `lang.mkv` laeuft; `fast.mkv` wird erst danach ausgeloest →
+      wird ergaenzt und im laufenden Auftrag verarbeitet (Status nicht `Wartet`).
+    - `source_validity`: drei Quellen analysiert; `changed.mkv` nach Analyse geaendert,
+      `gone.mkv` geloescht, `control_ok.mkv` unveraendert. Lauf → nur `control_ok.mp4` gueltig
+      erzeugt; geaenderte und nicht erreichbare Quelle Status `Fehler` mit passender Meldung,
+      keine Ausgabedatei, geaenderte Testdatei nicht von der App veraendert.
+- **Tests v3.87 (Release `dist\mkv2mp4_v3.87.exe`, Testbuild identischer Quellstand):**
+  - **`SameInstanceRegression.ps1`: 9/9 PASS**, ExitCode 0 (5 bisherige + 4 neue Szenarien).
+  - **Rot v3.86 mit erweitertem Harness:** `autostart_manual_before` FAIL („nicht teilnehmende
+    Datei mit Ziel bleibt nach Laufabschluss sichtbar“), `autostart_manual_during` FAIL
+    („vor Autostart ausgeloeste manuelle Datei bleibt Wartet“), `source_validity` FAIL
+    („geaenderte Quelle NICHT konvertiert“ = sie wurde konvertiert). `manual_during_run_enqueued`
+    und die uebrigen 5 waren gruen.
+  - **`ImportRegression.ps1`: 16/16 PASS**, ExitCode 0 (Standard-EXE v3.87).
+  - **Rastererkennung v3.87 (12 Fixturen):** 11 Jobs, 3 mit 23,9-Hz-Bug, unveraendert.
+  - Keine Desktop-Automation; praktische Explorer-/NAS-Abnahme bleibt beim Nutzer.
+- **Build v3.87:** `dist\mkv2mp4_v3.87.exe` = `1Ausgabe\mkv2mp4_v3.87.exe`, SHA-256
+  `40AAFF03FF6BC032EBF50326428993ACED7CA91EB39DB3D1373CDBC9F4039F6D`, Dateiversion 3.87.0.0,
+  `mp4fpsmod.exe` daneben.
 
 ### v3.86 - MKV-IMPORT-FIX-001D: Abschließende Sicherheitskorrekturen (2026-12-27)
 
