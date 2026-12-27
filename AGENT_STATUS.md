@@ -26,11 +26,18 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 
 - **Entfernt (Arbeitsreste, nicht versioniert):** `%TEMP%\opencode\mkv2mp4_fix` (40 Dateien,
   1051,5 MB Testdaten), `dist\test\` (40 Dateien: Testbuilds v3.62-v3.88 samt mp4fpsmod-Kopie und
-  Log), `dist\log\` (21 Protokolle), `1Ausgabe\log\` (3 Protokolle). Keine laufenden
-  mkv2mp4-Prozesse; Testskripte hatten ihre `%TEMP%`-Ordner selbst aufgeräumt.
-- **Bewusst bewahrt:** Archiv-EXEs in `dist\` und `1Ausgabe\` (v3.59-v3.89), `dist\mp4fpsmod.exe`
-  und `1Ausgabe\mp4fpsmod.exe`, Beleg-Screenshots `1Ausgabe\MKV-IMPORT-FIX-002-v3.8*.png`,
-  `1Ausgabe\lastdir.txt`, `legacy/`, Audit-/Fix-Dokumente (Historie).
+  Log), `dist\log\` (21 Protokolle), `1Ausgabe\log\` (3 Protokolle), alte Builds in `dist\`
+  (28 EXEs v3.59-v3.88, darunter der abgeschnittene v3.88-Zwischenbuild), `1Ausgabe\mkv2mp4_v3.87.exe`
+  und `1Ausgabe\mkv2mp4_v3.88.exe`, sechs ältere Screenshots in `1Ausgabe\`
+  (`MKV-IMPORT-FIX-002-v3.88.png`, `FEATURE-046-Spurdialog.png`, `FEATURE-046-Wiedergabe.png`,
+  `FIX-050-Button-760.png`, `FIX-050-Button.png`, `FIX-050-Overlay.png`) sowie der leere Ordner
+  `1Ausgabe\!old`. Keine laufenden mkv2mp4-Prozesse; Testskripte hatten ihre `%TEMP%`-Ordner selbst
+  aufgeräumt.
+- **Bewusst bewahrt:** aktuelle EXEs `dist\mkv2mp4_v3.89.exe` und `1Ausgabe\mkv2mp4_v3.89.exe`
+  (identisch, SHA-256 `99BF3C7ED370ED8C5E1200C955A291EE957FB4CFCB7D65E439E5A0139DBCD028`),
+  `mp4fpsmod.exe` in `dist\` und `1Ausgabe\`, `1Ausgabe\lastdir.txt`, Beleg-Screenshots
+  `1Ausgabe\MKV-IMPORT-FIX-001-v3.82.png` und `1Ausgabe\MKV-IMPORT-FIX-002-v3.89.png`, `legacy/`,
+  Audit-/Fix-Dokumente (Historie).
 - **Doku auf v3.89 gebracht:** `HANDOVER.md`-Kopf (war v3.74; Nachträge v3.81-v3.89 waren
   vorhanden); `AGENTS.md`: ohne-Tonspur-Regel (Was das Programm tut + Harte Regeln), `tests/`,
   `RELEASE_NOTES.md`, `tools/mp4fpsmod.exe` in der Aufbau-Tabelle, Regressionstest-Aufrufe unter
@@ -38,15 +45,18 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   veröffentlichte EXE zutreffen); `RELEASE_NOTES.md`: 23,9-Hz-Bug, MP4-Quelle, Dateien ohne Tonspur,
   mp4fpsmod (EN/DE/RU); `README.md`: ohne-Tonspur-Bullet (EN/DE/RU), doppelte Post-check-Zeile
   entfernt, Status-Zeile (letztes Release v3.43 vom 2026-12-02, Entwicklung v3.89 nicht
-  veröffentlicht), mp4fpsmod in den RU-Voraussetzungen.
+  veröffentlicht), mp4fpsmod in den RU-Voraussetzungen. Zusätzlich beim Abschluss: `README.md`
+  Titelbeispiele v3.89, Quellen MKV/MP4, „nicht still überschrieben“ (EN/DE), Aufbau-Tabelle um
+  `tests/` und `RELEASE_NOTES.md` ergänzt; `HANDOVER.md` Stand-Überschriften als Basis v3.74 mit
+  Nachträgen; `RELEASE_NOTES.md` Statuswerte „OK (nur nach Prüfung)/ungeprüft/Bug“ und
+  Überschreiben-Rückfrage (EN/DE/RU).
 - **Veröffentlichungsstand:** unverändert letztes GitHub-Release **v3.43** (2026-12-02; Body passt
-  zu v3.43, kein Nachziehen mit v3.74+-Funktionen, kein neues Release ohne Freigabe).
-  `origin/main` = `b41ff3b` (v3.89) plus diesem Doku-/Bereinigungs-Commit; Online-README entspricht
-  `main` (normalisiert bytegleich).
-- **Prüfungen:** `tests\ImportRegression.ps1` und `tests\SameInstanceRegression.ps1` gegen
-  `dist\mkv2mp4_v3.89.exe`: Exit 0, „Alle Import-Regressionstests erfolgreich" bzw. „Alle
-  Same-Instance-Regressionstests erfolgreich" (20/20 + 9/9 laut v3.89-Abschnitt). Keine
-  Codeänderung durch die Bereinigung, daher kein neuer Build/Testlauf-Zwang; Doku-Diff geprüft.
+  zu v3.43, kein Nachziehen mit v3.74+-Funktionen, kein neues Release ohne Freigabe). Keine Wiki,
+  keine offenen Issues, 0 Actions-Workflows; GitHub-Repo-Beschreibung auf den aktuellen
+  Funktionsumfang korrigiert (vorher nur „mkv2mp4“). `origin/main` = `HEAD` (nach Push geprüft).
+- **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
+  `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
+  durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
 
 ### v3.89 - MKV-IMPORT-FIX-002: Fehlende Tonspur erkennen (2026-12-27)
 

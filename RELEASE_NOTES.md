@@ -10,7 +10,7 @@ in players and on TV devices.
   files from several folders are queued together.
 - **23.9 Hz bug (timestamp grid defect):** files with a common frame rate (e.g. 23.976 fps) whose
   packet timestamps sit in a coarser grid (e.g. 30 fps) are detected on load — a dialog names the
-  affected files, the status column shows "OK" or "23.9 Hz bug". While remuxing, their timestamps
+  affected files, the status column shows "OK" (only after a completed check), "23.9 Hz unchecked" or "23.9 Hz bug". While remuxing, their timestamps
   are corrected to the exact rate with `mp4fpsmod` (stream copy, no re-encoding, video data
   bit-identical, original A/V offset kept); progress is shown during correction.
 - **MP4 as source:** `.mkv` and `.mp4` files are accepted. Affected MP4 files are repaired as
@@ -43,7 +43,7 @@ in players and on TV devices.
 - **Live per-file progress**, overall progress, remaining time and speed, pause and cancel.
 - **Error diagnosis**: file, track, exit code (decimal/hex/AVERROR) and the original ffmpeg
   messages go to the log; the complete ffmpeg output is stored as a text file.
-- **Existing MP4s are never overwritten** — shown as "Present" and skipped.
+- **Existing MP4s are never overwritten silently** — shown as "Present"; starting asks whether to overwrite, and "keep" leaves them untouched.
 - **Portable**: no installation, no registry, no data outside the program folder. Logs go to the
   `log\` subfolder next to the EXE (last 20 files).
 
@@ -79,7 +79,8 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   Dateien aus mehreren Ordnern gemeinsam in der Liste stehen.
 - **23,9-Hz-Bug (Zeitstempel-Rasterfehler):** Dateien mit üblicher Bildrate (z. B. 23,976 fps),
   deren Zeitstempel in einem gröberen Raster liegen (z. B. 30 fps), werden beim Einlesen erkannt —
-  ein Dialog nennt die betroffenen Dateien, die Statusspalte zeigt „OK" oder „23,9-Hz-Bug". Beim
+  ein Dialog nennt die betroffenen Dateien, die Statusspalte zeigt „OK" (nur nach abgeschlossener
+  Prüfung), „23,9-Hz ungeprüft" oder „23,9-Hz-Bug". Beim
   Umpacken werden ihre Zeitstempel mit `mp4fpsmod` auf die exakte Rate korrigiert (Stream Copy,
   kein Neukodieren, Videodaten bitgleich, ursprünglicher A/V-Versatz bleibt); der Fortschritt wird
   während der Korrektur angezeigt.
@@ -114,7 +115,7 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - **Fortschritt je Datei und gesamt**, Restzeit und Geschwindigkeit, Pause und Abbruch.
 - **Fehlerdiagnose**: Datei, Spur, Exitcode (dezimal/hex/AVERROR) und die Originalmeldungen von
   ffmpeg landen im Protokoll; die vollständige ffmpeg-Ausgabe wird als Textdatei abgelegt.
-- **Vorhandene MP4 werden nie überschrieben** — Status „Vorhanden", wird übersprungen.
+- **Vorhandene MP4 werden nie still überschrieben** — Status „Vorhanden“; beim Start wird gefragt, „Behalten“ lässt sie unverändert.
 - **Portable**: keine Installation, keine Registry, keine Daten außerhalb des Programmordners.
   Protokolle liegen im Unterordner `log\` neben der EXE (die letzten 20 Dateien).
 
@@ -152,8 +153,8 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   когда файлы из разных папок стоят в очереди вместе.
 - **Ошибка 23,9 Гц (сетка временных меток):** файлы с обычной частотой (например, 23,976 кадр/с),
   временные метки которых лежат в более грубой сетке (например, 30 кадр/с), распознаются при
-  чтении — диалог перечисляет затронутые файлы, столбец статуса показывает «OK» или «Ошибка
-  23,9 Гц». При перепаковке их метки исправляются с помощью `mp4fpsmod` на точную частоту
+  чтении — диалог перечисляет затронутые файлы, столбец статуса показывает «OK» (только после
+  завершённой проверки), «23,9 Гц не проверено» или «Ошибка 23,9 Гц». При перепаковке их метки исправляются с помощью `mp4fpsmod` на точную частоту
   (Stream Copy, без перекодирования, видеоданные не изменяются, исходное смещение A/V
   сохраняется); во время исправления показывается прогресс.
 - **MP4 как источник:** читаются `.mkv` и `.mp4`. Затронутые MP4 исправляются в
@@ -188,7 +189,7 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - **Прогресс по каждому файлу и общий**, оставшееся время и скорость, пауза и отмена.
 - **Диагностика ошибок**: файл, дорожка, код выхода (десятичный/hex/AVERROR) и исходные сообщения
   ffmpeg записываются в журнал; полный вывод ffmpeg сохраняется в текстовый файл.
-- **Существующие MP4 никогда не перезаписываются** — статус «Present», файл пропускается.
+- **Существующие MP4 никогда не перезаписываются без подтверждения** — статус «Present»; при запуске запрашивается подтверждение, «оставить» не меняет файл.
 - **Портативность**: без установки, без реестра, без данных вне папки программы. Журналы
   находятся в подпапке `log\` рядом с EXE (последние 20 файлов).
 

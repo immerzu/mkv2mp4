@@ -2,8 +2,8 @@
 
 [English](#english) · [Deutsch](#deutsch) · [Русский](#русский)
 
-Lossless remux of MKV files into MP4 (`-c copy`, **no** re-encoding) - built to avoid stutter
-when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
+Lossless remux of MKV and affected MP4 files into MP4 (`-c copy`, **no** re-encoding) - built to avoid stutter
+when seeking in Kodi. One MP4 next to every source, portable Windows EXE.
 
 **Download:** https://github.com/immerzu/mkv2mp4/releases/latest
 
@@ -36,7 +36,7 @@ repository has continued since (currently v3.89, not released).
   the source field (local, mapped drive or UNC/NAS). Each valid file is added to the list as soon as
   its analysis finishes; rejected paths are reported with a reason in the status line and log. Each
   file keeps its own folder; folders are read including subfolders. Optional diagnostics: `-dndlog`.
-- Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list. The Windows title bar starts with the app version from the assembly, e.g. `MKV → MP4 Converter – v3.82`.
+- Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list. The Windows title bar starts with the app version from the assembly, e.g. `MKV → MP4 Converter – v3.89`.
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
 - Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
   folder. Links (junctions/symlinks) are not followed.
@@ -159,7 +159,7 @@ repository has continued since (currently v3.89, not released).
 
 - Source files are **never** modified or deleted.
 - The MP4 keeps the creation and modification date of its MKV.
-- Existing MP4 files are **not** overwritten; they are shown as "Present".
+- Existing MP4 files are **never overwritten silently**: they are shown as "Present"; on start you are asked whether to overwrite them, and "keep" leaves them untouched.
 - Video/audio codecs that MP4 cannot hold (e.g. TrueHD) cause an error instead of re-encoding.
   DTS inside MP4 is copied as-is.
 
@@ -217,6 +217,8 @@ file and is moved into place only on success.
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | generated on every build |
 | `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
+| `tests/` | regression tests: `ImportRegression.ps1` (20 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance) |
+| `RELEASE_NOTES.md` | product description (EN/DE/RU) for GitHub releases |
 | `legacy/` | earlier PowerShell and WinForms versions (unused) |
 
 ---
@@ -248,7 +250,7 @@ file and is moved into place only on success.
   gültige Datei erscheint sofort nach ihrer Analyse in der Liste; abgewiesene Pfade werden mit Grund
   in Statuszeile und Protokoll gemeldet. Jede Datei behält ihren eigenen Ordner; Ordner werden
   einschließlich Unterordnern gelesen. Optionales Diagnoseprotokoll: `-dndlog` (`log\dnd_diagnose.log`).
-- Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug". Die Windows-Titelzeile beginnt mit der App-Version aus der Assembly, z. B. `MKV → MP4 Converter – v3.83`. Analysefehler (Zeitüberschreitung, nicht erreichbar, beschädigt, technischer Fehler) werden mit Dateiname und Grund in Status/Protokoll gemeldet; beschädigte Dateien erscheinen als Fehler-Job und werden nie konvertiert. Die 23,9-Hz-Prüfung zeigt je Datei `23,9-Hz-Bug`, `OK` oder `23,9-Hz ungeprüft`; ungeprüfte Dateien gelten nicht als „in Ordnung". Lesbare Dateien mit inkompatiblem Codec bleiben als `Auswahl` gesperrt in der Liste. Ungeprüfte MP4-Dateien werden sichtbar als `Auswahl · 23,9-Hz ungeprüft` aufgenommen und nie ohne bestätigten Rasterfehler konvertiert; nur nachweislich unauffällige MP4-Dateien werden ohne Job übersprungen (ein veralteter ungeprüfter Listeneintrag derselben Datei wird nur nach positivem, abgeschlossenem Unauffällig-Nachweis entfernt). `-autostart` startet ausschließlich die zum Startimport gehörenden Dateien; manuelle Zugaben werden nur ergänzt, wenn sie bewusst während genau des laufenden Auftrags ausgelöst wurden. Vor der Verarbeitung wird die Hauptquelle gegen den Zustand der Analyse geprüft (Größe/Änderungszeit); geänderte oder nicht erreichbare Quellen werden mit Fehlermeldung abgelehnt und müssen erneut eingelesen werden. Videodateien ohne eigene Audiospur erscheinen rot als **„Fehlerhaft – ohne Tonspur“** und werden nie konvertiert.
+- Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug". Die Windows-Titelzeile beginnt mit der App-Version aus der Assembly, z. B. `MKV → MP4 Converter – v3.89`. Analysefehler (Zeitüberschreitung, nicht erreichbar, beschädigt, technischer Fehler) werden mit Dateiname und Grund in Status/Protokoll gemeldet; beschädigte Dateien erscheinen als Fehler-Job und werden nie konvertiert. Die 23,9-Hz-Prüfung zeigt je Datei `23,9-Hz-Bug`, `OK` oder `23,9-Hz ungeprüft`; ungeprüfte Dateien gelten nicht als „in Ordnung". Lesbare Dateien mit inkompatiblem Codec bleiben als `Auswahl` gesperrt in der Liste. Ungeprüfte MP4-Dateien werden sichtbar als `Auswahl · 23,9-Hz ungeprüft` aufgenommen und nie ohne bestätigten Rasterfehler konvertiert; nur nachweislich unauffällige MP4-Dateien werden ohne Job übersprungen (ein veralteter ungeprüfter Listeneintrag derselben Datei wird nur nach positivem, abgeschlossenem Unauffällig-Nachweis entfernt). `-autostart` startet ausschließlich die zum Startimport gehörenden Dateien; manuelle Zugaben werden nur ergänzt, wenn sie bewusst während genau des laufenden Auftrags ausgelöst wurden. Vor der Verarbeitung wird die Hauptquelle gegen den Zustand der Analyse geprüft (Größe/Änderungszeit); geänderte oder nicht erreichbare Quellen werden mit Fehlermeldung abgelehnt und müssen erneut eingelesen werden. Videodateien ohne eigene Audiospur erscheinen rot als **„Fehlerhaft – ohne Tonspur“** und werden nie konvertiert.
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4
   bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
@@ -384,7 +386,7 @@ file and is moved into place only on success.
 
 - Die Quelldateien werden **nicht** verändert oder gelöscht.
 - Erstellungs- und Änderungsdatum der MKV werden auf die MP4 übernommen.
-- Vorhandene MP4-Dateien werden **nicht** überschrieben, sondern als „Vorhanden" angezeigt.
+- Vorhandene MP4-Dateien werden **nicht still überschrieben**: Sie erscheinen als „Vorhanden“; beim Start wird gefragt, ob überschrieben werden soll, „behalten“ lässt sie unverändert.
 - Video-/Tonspur-Codecs, die MP4 nicht aufnehmen kann (z. B. TrueHD), führen zum Fehler statt zu
   einer Neukodierung. DTS in MP4 wird per Stream Copy übernommen.
 
@@ -442,6 +444,8 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (20 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
+| `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
 
 

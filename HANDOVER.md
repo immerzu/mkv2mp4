@@ -91,7 +91,7 @@ mit `mp4fpsmod` korrigiert (Stream Copy, Videodaten bitgleich, Zielrate z. B. 24
 Neukodieren). MP4-Quellen werden nur bei Befund zur Reparatur aufgenommen: Ziel
 `<Name>_korrigiert.mp4` neben der Quelle, Quelle unangetastet; unauffällige MP4 ergibt keinen Job.
 
-### Stand (v3.74)
+### Stand (Basis v3.74; fortgeschrieben durch Nachträge oben)
 
 - **Repo:** `https://github.com/immerzu/mkv2mp4`, Branch `main`. Jede Version wird committet und
   gepusht; ein Tag/Release (EXE-Upload) entsteht nur auf ausdrückliche Freigabe.
@@ -308,7 +308,7 @@ re-encoding). MP4 sources are only queued for repair when affected: output is
 `<Name>_korrigiert.mp4` next to the source, the source is never touched; unaffected MP4 yields no
 job.
 
-### State (v3.74)
+### State (base v3.74; updated by the addenda above)
 
 - **Repo:** `https://github.com/immerzu/mkv2mp4`, branch `main`. Every version is committed and
   pushed; a tag/release (EXE upload) is created only on explicit approval.
