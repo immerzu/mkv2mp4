@@ -5,7 +5,7 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.87.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.89.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
@@ -87,7 +87,15 @@ function Invoke-Fall {
         try { $p.Refresh(); $titel = $p.MainWindowTitle } catch { }
     }
     $uiText = ''
-    if ($UiMuss -or $UiDarfNicht) { $uiArr = @(Get-UiTexts $p.Id); $uiText = [string]::Join("`n", $uiArr) }
+    if ($UiMuss -or $UiDarfNicht) {
+        for ($versuch = 0; $versuch -lt 15; $versuch++) {
+            $uiArr = @(Get-UiTexts $p.Id); $uiText = [string]::Join("`n", $uiArr)
+            $mussOk = (-not $UiMuss) -or [regex]::IsMatch($uiText, $UiMuss, [Text.RegularExpressions.RegexOptions]::Singleline)
+            $darfOk = (-not $UiDarfNicht) -or -not [regex]::IsMatch($uiText, $UiDarfNicht, [Text.RegularExpressions.RegexOptions]::Singleline)
+            if ($mussOk -and $darfOk) { break }
+            Start-Sleep -Milliseconds 100
+        }
+    }
     $ok = [bool]$treffer -and [regex]::IsMatch($text, $Erwartet, [Text.RegularExpressions.RegexOptions]::Singleline)
     if ($TitelMuster -and $titel -notmatch $TitelMuster) { $ok = $false }
     if ($UiMuss -and -not [regex]::IsMatch($uiText, $UiMuss, [Text.RegularExpressions.RegexOptions]::Singleline)) { $ok = $false }
@@ -127,11 +135,23 @@ try {
     $kaputtMkv2Ziel = Join-Path $dir 'kaputt_mit_ziel.mp4'
     Set-Content -LiteralPath $kaputtMkv2Ziel -Value 'ALT-ZIEL' -Encoding ASCII
     $inkompatibel = Join-Path $dir 'inkompatibel.mkv'
-    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=1' -c:v mpeg2video -q:v 5 -f matroska $inkompatibel
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=1' -f lavfi -i 'sine=frequency=440:duration=1' -c:v mpeg2video -q:v 5 -c:a aac -shortest -f matroska $inkompatibel
     $inkompatibelZiel = Join-Path $dir 'inkompatibel.mp4'
     Set-Content -LiteralPath $inkompatibelZiel -Value 'ALT-ZIEL' -Encoding ASCII
     $tinyMp4 = Join-Path $dir 'wenige_pts.mp4'
-    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=0.5' -c:v mpeg4 -q:v 5 -movflags +faststart $tinyMp4
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=0.5' -f lavfi -i 'sine=frequency=440:duration=0.5' -c:v mpeg4 -q:v 5 -c:a aac -shortest -movflags +faststart $tinyMp4
+    $ohneTonMkv = Join-Path $dir 'ohne_ton.mkv'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -c:v mpeg4 -q:v 5 $ohneTonMkv
+    $ohneTonMitZiel = Join-Path $dir 'ohne_ton_mit_ziel.mkv'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -c:v mpeg4 -q:v 5 $ohneTonMitZiel
+    $ohneTonMitZielZiel = Join-Path $dir 'ohne_ton_mit_ziel.mp4'
+    Set-Content -LiteralPath $ohneTonMitZielZiel -Value 'ALT-ZIEL' -Encoding ASCII
+    $ohneTonMp4 = Join-Path $dir 'ohne_ton_video.mp4'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -c:v mpeg4 -q:v 5 -movflags +faststart $ohneTonMp4
+    $ohneTonMp4MitZiel = Join-Path $dir 'ohne_ton_video_mit_ziel.mp4'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -c:v mpeg4 -q:v 5 -movflags +faststart $ohneTonMp4MitZiel
+    $ohneTonMp4MitZielZiel = Join-Path $dir 'ohne_ton_video_mit_ziel_korrigiert.mp4'
+    Set-Content -LiteralPath $ohneTonMp4MitZielZiel -Value 'ALT-ZIEL' -Encoding ASCII
     $konvertieren = Join-Path $dir 'konvertieren.mkv'
     Copy-Item -LiteralPath $gueltig -Destination $konvertieren
     $ueberschreiben = Join-Path $dir 'ueberschreiben.mkv'
@@ -150,6 +170,10 @@ try {
     $titelMuster = [regex]::Escape("v$version")
 
     Invoke-Fall 'gueltige_MKV' $gueltig 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' $titelMuster -UiMuss 'Wartet · OK'
+    Invoke-Fall 'ohne_Tonspur_MKV' $ohneTonMkv 'Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' (Join-Path $dir 'ohne_ton.mp4') '' '' '' 1500 -UiMuss 'Fehlerhaft – ohne Tonspur' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'ohne_Tonspur_MKV_vorhandenes_Ziel' $ohneTonMitZiel 'Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' '' $ohneTonMitZielZiel '' '' 1000 -UiMuss 'Fehlerhaft – ohne Tonspur' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'ohne_Tonspur_MP4' $ohneTonMp4 'Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' (Join-Path $dir 'ohne_ton_video_korrigiert.mp4') '' '' '' 1500 -UiMuss 'Fehlerhaft – ohne Tonspur' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'ohne_Tonspur_MP4_vorhandenes_Ziel' $ohneTonMp4MitZiel 'Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' '' $ohneTonMp4MitZielZiel '' '' 1000 -UiMuss 'Fehlerhaft – ohne Tonspur' -UiDarfNicht 'MP4-Datei umgewandelt'
     Invoke-Fall 'beschaedigte_MKV' $kaputt 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' -UiMuss 'Fehler: 1'
     Invoke-Fall 'beschaedigte_MP4' $kaputtMp4 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMp4Ziel -UiMuss 'Fehler: 1'
     Invoke-Fall 'beschaedigte_MKV_vorhandenes_Ziel' $kaputtMkv2 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMkv2Ziel -UiMuss 'Fehler: 1'

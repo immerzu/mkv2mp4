@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.87.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.89.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,50 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.89 - MKV-IMPORT-FIX-002: Fehlende Tonspur erkennen (2026-12-27)
+
+- **Auftrag/Version:** Ursprung sollte v3.88 werden. Der erste v3.88-Build enthielt die
+  Erkennung, aber die Statusspalte (Breite 115) schnitt „Fehlerhaft – ohne Tonspur“ sichtbar ab.
+  Fuer die geforderte vollstaendige sichtbare Anzeige wurden die Spaltenbreiten angepasst
+  (Name 170, Groesse 70, Zielname 150, Fortschritt 200, Status 180; Summe unveraendert 770).
+  Wegen build.ps1-Regel (vorhandene EXEs nie ueberschreiben) wurde die korrigierte finale
+  Version **3.89** gebaut; v3.88 bleibt als Zwischenbuild liegen und ist nicht die Auslieferung.
+- **ffprobe-Nachweis betroffene Datei:** `The Only Living Boy in New York (2017).mkv` im lokalen
+  Quellordner vorhanden; `ffprobe -show_entries stream=index,codec_type,codec_name:format=duration`
+  → Exit0, `index=0|codec_name=h264|codec_type=video`, `duration=5286.291667` – **keine Audiospur**.
+- **Umsetzung (`ErzeugeJob`, `HatKonvertierbareHauptspur`, `PruefeAudio`, Status):**
+  - Nach erfolgreicher Spurenanalyse wird fuer jede unterstuetzte Videodatei geprueft, ob
+    mindestens eine eigene Audiospur (`Typ=="audio"`, nicht extern) vorhanden ist.
+  - Ohne eigene Tonspur: `Job.OhneTonspur=true`, `Status=Fehler`, `Fehler="Ohne Tonspur"`,
+    Hinweis „Ohne Tonspur – die Videodatei enthält keine eigene Audiospur …“,
+    `AuswahlBestaetigt=false`. Statusspalte zeigt dauerhaft rot **`Fehlerhaft – ohne Tonspur`**;
+    `StatusText` gibt diesen Text vor allen anderen Zusatzhinweisen zurueck. StatusBrush/Balken rot.
+  - Vorrang vor `Vorhanden`, `Auswahl`, MP4-Rasterpruefung und 23,9-Hz-Hinweisen: auch eine
+    unauffaellige MP4 ohne Audio wird nicht mehr uebersprungen, sondern als Fehler-Job gefuehrt;
+    vorhandene Zieldateien unterdruecken den Fehlerstatus nicht.
+  - `HatKonvertierbareHauptspur` liefert bei `OhneTonspur` immer false; damit bleibt die Datei aus
+    `Einreihen`, `StarteNaechsten`, `Starten` und Autostart ausgeschlossen. `PruefeAudio` meldet
+    den Fall als Warnung „keine eigene Tonspur … nicht konvertierbar“ statt „nichts zu pruefen“.
+- **Tests v3.89 (Release):**
+  - **`ImportRegression.ps1`: 20/20 PASS**, ExitCode0. Neu: `ohne_Tonspur_MKV`,
+    `ohne_Tonspur_MKV_vorhandenes_Ziel`, `ohne_Tonspur_MP4`, `ohne_Tonspur_MP4_vorhandenes_Ziel`
+    – jeweils UI-Status `Fehlerhaft – ohne Tonspur`, kein „MP4-Datei umgewandelt“, kein
+    Konvertierungsstart trotz `-autostart -alle`, vorhandene `ALT-ZIEL`-Ziele unveraendert.
+    Bestehende 16 Faelle (u. a. gueltige MKV mit Audio, inkompatibler Codec, ungepruefte MP4,
+    CLI, Fake-ffprobe) weiter gruen.
+  - **`SameInstanceRegression.ps1`: 9/9 PASS**, ExitCode0 (Regressionsschutz unveraendert).
+  - **Raster-/Importreferenz mit Audio:** Teilmenge `b_raster2.mp4`, `Spaceballs_5min.mp4`,
+    `gut.mp4`, `normal.mkv`, `multi_audio_normal.mkv`, `multi_audio_bug.mkv` → 5 Jobs,
+    3 mit 23,9-Hz-Bug (unveraendert). Video-only-Fixturen werden nun erwartungsgemaess als
+    „Fehlerhaft – ohne Tonspur“ statt als geprueft gefuehrt.
+  - **Screenshot v3.89:** `1Ausgabe\MKV-IMPORT-FIX-002-v3.89.png` zeigt die genannte MKV rot mit
+    vollstaendigem **„Fehlerhaft – ohne Tonspur“**, Zaehler Fehler:1, Wartend:0, 0 konvertiert.
+- **Builds:** final `dist\mkv2mp4_v3.89.exe` = `1Ausgabe\mkv2mp4_v3.89.exe`, SHA-256
+  `99BF3C7ED370ED8C5E1200C955A291EE957FB4CFCB7D65E439E5A0139DBCD028`, Dateiversion 3.89.0.0.
+  Zwischenbuild v3.88 (nur Erkennung, Statusspalte abgeschnitten):
+  `dist\mkv2mp4_v3.88.exe` = `1Ausgabe\mkv2mp4_v3.88.exe`, SHA-256
+  `5D6767E933F19D97483E298679902634F5CD959AC7D0A5AEF7718546BD9509B2`.
 
 ### v3.87 - MKV-IMPORT-FIX-001E: Laufzugehörigkeit und Quellgültigkeit (2026-12-27)
 

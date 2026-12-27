@@ -4,6 +4,14 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.89 (MKV-IMPORT-FIX-002, 2026-12-27):** Videodateien ohne eigene Audiospur werden
+beim Einlesen als roter Fehlerstatus **„Fehlerhaft – ohne Tonspur“** geführt
+(`Job.OhneTonspur`, `Fehler="Ohne Tonspur"`), auch bei vorhandenem Ziel, unauffälliger MP4 oder
+23,9-Hz-Befund. `HatKonvertierbareHauptspur` sperrt sie aus allen Startpfaden. Statusspalte auf
+180 Breite angepasst, damit der Text vollständig sichtbar ist (erster v3.88-Build schnitt ihn ab
+und wurde durch finale v3.89 ersetzt). Regression 20/20 + SameInstance 9/9; Screenshot
+`1Ausgabe\MKV-IMPORT-FIX-002-v3.89.png`.
+
 **Nachtrag v3.87 (MKV-IMPORT-FIX-001E, 2026-12-27):** Laufzugehörigkeit wird beim Auslösen
 einer Zugabe als `Job.AusloeseLaufId` festgehalten; nur manuelle Zugaben mit genau der laufenden
 Lauf-ID werden während des Auftrags ergänzt, vor dem Autostart ausgelöste bleiben `Wartet`.

@@ -807,6 +807,14 @@ namespace Mkv2Mp4
             return W("Keine Hauptvideospur in " + datei + " gefunden (Container gelesen, aber keine verwertbare Videospur).",
                      "No main video track found in " + datei + " (container readable, but no usable video track).");
         }
+        // Fehlende eigene Tonspur: sichtbarer Fehlerstatus, nie konvertieren.
+        public static string FehlerOhneTonspur { get { return W("Fehlerhaft – ohne Tonspur", "Defective – no audio track"); } }
+        public static string OhneTonspurGrund { get { return W("Ohne Tonspur", "No audio track"); } }
+        public static string OhneTonspurHinweis
+        {
+            get { return W("Ohne Tonspur – die Videodatei enthält keine eigene Audiospur und kann nicht konvertiert werden.",
+                          "No audio track – the video file has no audio stream of its own and cannot be converted."); }
+        }
         public static string AnalyseZeitlimit(string datei, int zeitlimitMs)
         {
             int s = Math.Max(1, (zeitlimitMs + 999) / 1000);
@@ -1039,6 +1047,9 @@ namespace Mkv2Mp4
         // Befund der Zeitstempel-Rasterpruefung (null = nicht geprueft/kein Befund).
         public ZeitBefund Befund { get; set; }
         public bool AuswahlBestaetigt { get; set; }
+        // Fehlende eigene Tonspur: Datei wird als "Fehlerhaft – ohne Tonspur" gefuehrt.
+        public bool OhneTonspur { get; set; }
+        public int Kapitel { get; set; }
         // Gehoert dieser Job zum urspruenglichen CLI-Startimport (-autostart)? Nur diese Jobs
         // duerfen durch dessen Abschluss automatisch gestartet werden, nie gleichzeitig manuell
         // hinzugefuegte Dateien.
@@ -1047,7 +1058,6 @@ namespace Mkv2Mp4
         // Auftrag). Nur Zugaben, die bewusst waehrend genau dieses Laufs ausgeloest wurden,
         // duerfen nach ihrem Analyseabschluss in dessen Warteschlange wandern.
         public int AusloeseLaufId { get; set; }
-        public int Kapitel { get; set; }
         public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
         public int UtExportOk { get; set; }     // erfolgreich separat exportierte Untertitel
         public int UtExportFehler { get; set; } // fehlgeschlagene Untertitel-Exporte
@@ -1143,6 +1153,9 @@ namespace Mkv2Mp4
         {
             get
             {
+                // Fehlende Tonspur ist ein eigener, dauerhaft roter Fehlerstatus; weder "OK"
+                // noch 23,9-Hz-Hinweise duerfen ihn ueberlagern.
+                if (OhneTonspur) return Texte.FehlerOhneTonspur;
                 string t = Texte.Status(_status, Slot, UtUebernommen, UtExportOk, UtAbgewaehlt + UtExportFehler,
                     AudioInkompatibel, AudioAbgewaehlt, WeitereVideo);
                 // Jede gepruefte Datei zeigt in der Statusspalte, ob der 23,9-Hz-Bug vorliegt.
@@ -2062,13 +2075,13 @@ $BTNSTYLE$
               Background='White' FontFamily='Segoe UI' FontSize='12' ScrollViewer.HorizontalScrollBarVisibility='Disabled'>
       <ListView.View>
         <GridView>
-          <GridViewColumn Header='$NAME$' Width='190' DisplayMemberBinding='{Binding Name}'/>
-          <GridViewColumn Header='$GROESSE$' Width='84'>
+          <GridViewColumn Header='$NAME$' Width='170' DisplayMemberBinding='{Binding Name}'/>
+          <GridViewColumn Header='$GROESSE$' Width='70'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding GroesseText}' TextAlignment='Right' Foreground='#4B5563'/></DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$NAME$' Width='175' DisplayMemberBinding='{Binding ZielName}'/>
+          <GridViewColumn Header='$NAME$' Width='150' DisplayMemberBinding='{Binding ZielName}'/>
           <GridViewColumn Header='$FORT$' Width='200'>
             <GridViewColumn.CellTemplate>
               <DataTemplate>
@@ -2084,7 +2097,7 @@ $BTNSTYLE$
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header='$STAT$' Width='115'>
+          <GridViewColumn Header='$STAT$' Width='180'>
             <GridViewColumn.CellTemplate>
               <DataTemplate><TextBlock Text='{Binding StatusText}' Foreground='{Binding StatusBrush}' ToolTip='{Binding Hinweis}'/></DataTemplate>
             </GridViewColumn.CellTemplate>
@@ -2868,13 +2881,23 @@ $BTNSTYLE$
                 break;
             }
 
+            // Eigene Tonspur der Videodatei (keine spaeter hinzugefuegte externe Datei) pruefen.
+            bool ohneTonspur = false;
+            if (spuren != null)
+            {
+                bool hatEigeneAudio = false;
+                foreach (Spur s in spuren)
+                    if (s.Typ == "audio" && !s.Extern) { hatEigeneAudio = true; break; }
+                ohneTonspur = !hatEigeneAudio;
+            }
+
             // MP4-Quellen werden nur zur Reparatur eines erkannten Rasterfehlers aufgenommen.
             // Eine unauffaellige MP4 ergibt keinen neuen Job (die Quelle bleibt unangetastet).
             bool istMp4 = string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase);
             // Nur eine nachweislich geprüfte, unauffaellige MP4 ergibt keinen Job. Eine ungeprüfte
             // oder Analysefehler-MP4 wird sichtbar aufgenommen (gekennzeichnet bzw. Fehler-Job),
             // damit sie weder still verschwindet noch faelschlich als fehlerfrei gilt.
-            if (istMp4 && spuren != null && befund != null && befund.Geprueft && !befund.Betroffen)
+            if (istMp4 && !ohneTonspur && spuren != null && befund != null && befund.Geprueft && !befund.Betroffen)
             {
                 mp4NachweislichUnauffaellig = true;
                 return null;
@@ -2941,23 +2964,32 @@ $BTNSTYLE$
                     if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                 }
                 bool mp4ReparaturBestaetigt = !istMp4 || (befund != null && befund.Betroffen);
-                j.AuswahlBestaetigt = alleKompatibel && mp4ReparaturBestaetigt;
+                j.OhneTonspur = ohneTonspur;
+                j.AuswahlBestaetigt = alleKompatibel && mp4ReparaturBestaetigt && !ohneTonspur;
                 if (nichtKonvertierbar.Length > 0)
-                    j.Hinweis = Texte.W("Nicht MP4-kompatibel – Konvertierung gesperrt: ",
-                        "Not MP4-compatible – conversion blocked: ") + nichtKonvertierbar.ToString();
+                    j.Hinweis = Texte.W("Nicht MP4-kompatibel - Konvertierung gesperrt: ",
+                        "Not MP4-compatible - conversion blocked: ") + nichtKonvertierbar.ToString();
+                // Fehlende Tonspur ist ein harter Fehler und hat Vorrang vor Vorhanden/Auswahl.
+                // Vorhandene Zieldateien und MP4-Rasterbefunde unterdruecken ihn nicht.
+                if (ohneTonspur)
+                {
+                    j.Status = JobStatus.Fehler;
+                    j.Fehler = Texte.OhneTonspurGrund;
+                    j.Hinweis = Texte.OhneTonspurHinweis;
+                }
                 // Vorhanden hat nur fuer tatsaechlich konvertierbare Dateien Vorrang. Nicht
                 // konvertierbare (z. B. inkompatibler Hauptvideocodec) bleiben als Auswahl
                 // sichtbar und gelangen nie in eine Ueberschreibabfrage oder Konvertierung.
-                if (!j.AuswahlBestaetigt || !HatKonvertierbareHauptspur(j))
+                else if (!j.AuswahlBestaetigt || !HatKonvertierbareHauptspur(j))
                     j.Status = JobStatus.Auswahl;
                 else if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
             }
-            if (befund != null && befund.Betroffen)
+            if (befund != null && befund.Betroffen && !j.OhneTonspur)
             {
                 string bug = Texte.BugHinweis(befund.P, befund.Q, befund.RasterFps);
                 j.Hinweis = string.IsNullOrEmpty(j.Hinweis) ? bug : j.Hinweis + "\n" + bug;
             }
-            else if (befund != null && !befund.Geprueft)
+            else if (befund != null && !befund.Geprueft && !j.OhneTonspur)
             {
                 j.Hinweis = string.IsNullOrEmpty(j.Hinweis)
                     ? Texte.ZeitNichtPruefbar : j.Hinweis + "\n" + Texte.ZeitNichtPruefbar;
@@ -4635,6 +4667,8 @@ $BTNSTYLE$
         private static bool HatKonvertierbareHauptspur(Job j)
         {
             if (j == null || j.Spuren == null) return false;
+            // Dateien ohne eigene Tonspur sind als fehlerhaft markiert und nie konvertierbar.
+            if (j.OhneTonspur) return false;
             // MP4-Quellen werden ausschliesslich zur Reparatur eines nachgewiesenen
             // 23,9-Hz-Rasterfehlers konvertiert. Ungepruefte MP4 ist nie freigegeben.
             bool istMp4 = string.Equals(Path.GetExtension(j.Quelle ?? ""), ".mp4", StringComparison.OrdinalIgnoreCase);
@@ -5681,7 +5715,8 @@ $BTNSTYLE$
             foreach (Spur s in j.Spuren) if (s.Typ == "audio" && !s.Extern) tonspuren++;
             if (tonspuren == 0)
             {
-                Protokoll.Schreibe(ProtokollStufe.Info, "Audio-Pruefung: " + j.Name + " - keine Tonspur, nichts zu pruefen.");
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "Audio-Pruefung: " + j.Name
+                    + " - keine eigene Tonspur (Fehlerhaft – ohne Tonspur), nicht konvertierbar.");
                 return;
             }
             if (!IstLokaleDatei(j.Quelle))
