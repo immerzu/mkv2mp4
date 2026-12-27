@@ -5,38 +5,68 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.83.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.85.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
 $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+$ffprobe = (Get-Command ffprobe -ErrorAction Stop).Source
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+try { Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes } catch { }
 $dir = Join-Path $env:TEMP ('mkv2mp4_regression_' + [Guid]::NewGuid().ToString('N'))
 $log = Join-Path (Split-Path $Exe -Parent) 'log\dnd_diagnose.log'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $procs = New-Object System.Collections.Generic.List[Diagnostics.Process]
 $fehler = 0
 
+function Test-GueltigeMp4 {
+    param([string]$Pfad)
+    if (-not (Test-Path -LiteralPath $Pfad)) { return $false }
+    try {
+        $out = & $ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 $Pfad 2>$null
+        return ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$out))
+    } catch { return $false }
+}
+
+function Get-UiTexts {
+    param([int]$ProcessId)
+    try {
+        $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+        $root = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $cond)
+        if ($null -eq $root) { return @() }
+        $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+        $texte = New-Object System.Collections.Generic.List[string]
+        foreach ($e in $all) { $n = $e.Current.Name; if (-not [string]::IsNullOrWhiteSpace($n)) { $texte.Add($n) } }
+        return $texte.ToArray()
+    } catch { return @() }
+}
+
 function Invoke-Fall {
     param([string]$Name, [string]$Pfad, [string]$Erwartet, [string]$TitelMuster = '',
           [string]$Schalter = '', [string]$ZielDarfNichtEntstehen = '', [string]$ZielMussInhaltHaben = '',
-          [string]$ZielMussUeberschriebenSein = '', [string]$WarteAufDatei = '', [int]$NachWarteMs = 0)
+          [string]$ZielMussUeberschriebenSein = '', [string]$WarteAufDatei = '', [int]$NachWarteMs = 0,
+          [string]$TestExe = '', [string]$TestLog = '', [string]$UiMuss = '', [string]$UiDarfNicht = '',
+          [string]$Marker = '')
+    $laufExe = if ($TestExe) { $TestExe } else { $Exe }
+    $laufLog = if ($TestLog) { $TestLog } else { $log }
+    if ($Marker) { Set-Content -LiteralPath $Marker -Value '1' -Encoding ASCII }
     $args = '-dndlog ' + $Schalter + ' -dateien "' + $Pfad + '"'
-    $p = Start-Process -FilePath $Exe -ArgumentList $args -WindowStyle Minimized -PassThru
+    $p = Start-Process -FilePath $laufExe -ArgumentList $args -WindowStyle Minimized -PassThru
     $procs.Add($p)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $treffer = $null
     while ($sw.ElapsedMilliseconds -lt 20000) {
         Start-Sleep -Milliseconds 200
-        if (Test-Path -LiteralPath $log) {
-            $treffer = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+        if (Test-Path -LiteralPath $laufLog) {
+            $treffer = Get-Content -LiteralPath $laufLog -ErrorAction SilentlyContinue |
                 Where-Object { $_.Contains("[$($p.Id)] Import per Zugabe") } | Select-Object -Last 1
             if ($treffer) { break }
         }
         if ($p.HasExited) { break }
     }
     $zeilen = @()
-    if (Test-Path -LiteralPath $log) {
-        $zeilen = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+    if (Test-Path -LiteralPath $laufLog) {
+        $zeilen = Get-Content -LiteralPath $laufLog -ErrorAction SilentlyContinue |
             Where-Object { $_.Contains("[$($p.Id)]") }
     }
     $titel = ''
@@ -45,33 +75,34 @@ function Invoke-Fall {
     if ($NachWarteMs -gt 0) { Start-Sleep -Milliseconds $NachWarteMs }
     if ($WarteAufDatei) {
         $tw = [Diagnostics.Stopwatch]::StartNew()
-        while ($tw.ElapsedMilliseconds -lt 15000 -and -not (Test-Path -LiteralPath $WarteAufDatei)) { Start-Sleep -Milliseconds 150 }
+        while ($tw.ElapsedMilliseconds -lt 15000 -and -not (Test-GueltigeMp4 $WarteAufDatei)) { Start-Sleep -Milliseconds 150 }
         try { $p.Refresh(); $titel = $p.MainWindowTitle } catch { }
     }
     if ($ZielMussUeberschriebenSein) {
         $tw = [Diagnostics.Stopwatch]::StartNew()
         while ($tw.ElapsedMilliseconds -lt 10000) {
-            if ((Test-Path -LiteralPath $ZielMussUeberschriebenSein) -and ((Get-Item -LiteralPath $ZielMussUeberschriebenSein).Length -ge 1000)) { break }
+            if ((Test-Path -LiteralPath $ZielMussUeberschriebenSein) -and (Test-GueltigeMp4 $ZielMussUeberschriebenSein)) { break }
             Start-Sleep -Milliseconds 150
         }
         try { $p.Refresh(); $titel = $p.MainWindowTitle } catch { }
     }
+    $uiText = ''
+    if ($UiMuss -or $UiDarfNicht) { $uiText = [string]::Join("`n", (Get-UiTexts $p.Id)) }
     $ok = [bool]$treffer -and [regex]::IsMatch($text, $Erwartet, [Text.RegularExpressions.RegexOptions]::Singleline)
     if ($TitelMuster -and $titel -notmatch $TitelMuster) { $ok = $false }
+    if ($UiMuss -and -not [regex]::IsMatch($uiText, $UiMuss, [Text.RegularExpressions.RegexOptions]::Singleline)) { $ok = $false }
+    if ($UiDarfNicht -and [regex]::IsMatch($uiText, $UiDarfNicht, [Text.RegularExpressions.RegexOptions]::Singleline)) { $ok = $false }
     if ($ZielDarfNichtEntstehen -and (Test-Path -LiteralPath $ZielDarfNichtEntstehen)) { $ok = $false }
     if ($ZielMussInhaltHaben -and (Test-Path -LiteralPath $ZielMussInhaltHaben)) {
         if ((Get-Content -LiteralPath $ZielMussInhaltHaben -Raw).Trim() -ne 'ALT-ZIEL') { $ok = $false }
     }
     if ($ZielMussInhaltHaben -and -not (Test-Path -LiteralPath $ZielMussInhaltHaben)) { $ok = $false }
-    if ($WarteAufDatei -and -not (Test-Path -LiteralPath $WarteAufDatei)) { $ok = $false }
-    if ($WarteAufDatei -and (Test-Path -LiteralPath $WarteAufDatei)) {
-        if ((Get-Item -LiteralPath $WarteAufDatei).Length -lt 1000) { $ok = $false }
-    }
+    if ($WarteAufDatei -and -not (Test-GueltigeMp4 $WarteAufDatei)) { $ok = $false }
     if ($ZielMussUeberschriebenSein) {
         if (-not (Test-Path -LiteralPath $ZielMussUeberschriebenSein)) { $ok = $false }
         else {
             if ((Get-Content -LiteralPath $ZielMussUeberschriebenSein -Raw).Trim() -eq 'ALT-ZIEL') { $ok = $false }
-            if ((Get-Item -LiteralPath $ZielMussUeberschriebenSein).Length -lt 1000) { $ok = $false }
+            if (-not (Test-GueltigeMp4 $ZielMussUeberschriebenSein)) { $ok = $false }
         }
     }
     if ($ok) { Write-Host "PASS $Name ($($sw.ElapsedMilliseconds) ms)" }
@@ -118,23 +149,67 @@ try {
     $version = (Get-Item -LiteralPath $Exe).VersionInfo.FileVersion.Split('.')[0..1] -join '.'
     $titelMuster = [regex]::Escape("v$version")
 
-    Invoke-Fall 'gueltige_MKV' $gueltig 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' $titelMuster
-    Invoke-Fall 'beschaedigte_MKV' $kaputt 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen'
-    Invoke-Fall 'beschaedigte_MP4' $kaputtMp4 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMp4Ziel
-    Invoke-Fall 'beschaedigte_MKV_vorhandenes_Ziel' $kaputtMkv2 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMkv2Ziel
-    Invoke-Fall 'inkompatibler_Hauptcodec' $inkompatibel 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' (Join-Path $dir 'inkompatibel_neu_darf_nicht_entstehen.mp4') $inkompatibelZiel
+    Invoke-Fall 'gueltige_MKV' $gueltig 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' $titelMuster -UiMuss 'Wartet · OK'
+    Invoke-Fall 'beschaedigte_MKV' $kaputt 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' -UiMuss 'Fehler: 1'
+    Invoke-Fall 'beschaedigte_MP4' $kaputtMp4 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMp4Ziel -UiMuss 'Fehler: 1'
+    Invoke-Fall 'beschaedigte_MKV_vorhandenes_Ziel' $kaputtMkv2 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMkv2Ziel -UiMuss 'Fehler: 1'
+    Invoke-Fall 'inkompatibler_Hauptcodec' $inkompatibel 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' (Join-Path $dir 'inkompatibel_neu_darf_nicht_entstehen.mp4') $inkompatibelZiel -UiMuss 'Auswahl · 23,9-Hz ungeprüft'
     Invoke-Fall 'nicht_erreichbar' (Join-Path $dir 'fehlt.mkv') 'Abgewiesen \(nicht erreichbar\).*Import per Zugabe: 1 abgelegt, 0 neu, .*1 abgewiesen'
     Invoke-Fall 'nicht_unterstuetzt' $txt 'Abgewiesen \(Endung\).*Import per Zugabe: 1 abgelegt, 0 neu, .*1 abgewiesen'
-    Invoke-Fall 'ungepruefte_MP4_wenige_PTS' $tinyMp4 'PTS-Nachanalyse.*Code=zu_wenige_video_pts.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' ($tinyMp4 -replace '\.mp4$','_korrigiert.mp4') '' '' '' 1200
-    Invoke-Fall 'konvertierung_autostart_dateien' $konvertieren 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' '' '' '' (Join-Path $dir 'konvertieren.mp4') 0
-    Invoke-Fall 'cli_ueberschreiben' $ueberschreiben 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -ueberschreiben' '' '' $ueberschreibenZiel '' 0
-    Invoke-Fall 'cli_behalten' $behalten 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten' '' $behaltenZiel '' '' 1200
-    Invoke-Fall 'cli_ueberschreiben_dann_behalten' $behalten2 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -ueberschreiben -behalten' '' $behalten2Ziel '' '' 1200
+    Invoke-Fall 'ungepruefte_MP4_wenige_PTS' $tinyMp4 'PTS-Nachanalyse.*Code=zu_wenige_video_pts.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' ($tinyMp4 -replace '\.mp4$','_korrigiert.mp4') '' '' '' 1200 -UiMuss 'Auswahl · 23,9-Hz ungeprüft' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'konvertierung_autostart_dateien' $konvertieren 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' '' '' '' (Join-Path $dir 'konvertieren.mp4') 0 -UiMuss 'MP4-Datei umgewandelt'
+    Invoke-Fall 'cli_ueberschreiben' $ueberschreiben 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -ueberschreiben' '' '' $ueberschreibenZiel '' 0 -UiMuss 'MP4-Datei umgewandelt'
+    Invoke-Fall 'cli_behalten' $behalten 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten' '' $behaltenZiel '' '' 1200 -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'cli_ueberschreiben_dann_behalten' $behalten2 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -ueberschreiben -behalten' '' $behalten2Ziel '' '' 1200 -UiDarfNicht 'MP4-Datei umgewandelt'
     $ueberschreiben2 = Join-Path $dir 'ueberschreiben2.mkv'
     Copy-Item -LiteralPath $gueltig -Destination $ueberschreiben2
     $ueberschreiben2Ziel = Join-Path $dir 'ueberschreiben2.mp4'
     Set-Content -LiteralPath $ueberschreiben2Ziel -Value 'ALT-ZIEL' -Encoding ASCII
-    Invoke-Fall 'cli_behalten_dann_ueberschreiben' $ueberschreiben2 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten -ueberschreiben' '' '' $ueberschreiben2Ziel '' 0
+    Invoke-Fall 'cli_behalten_dann_ueberschreiben' $ueberschreiben2 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten -ueberschreiben' '' '' $ueberschreiben2Ziel '' 0 -UiMuss 'MP4-Datei umgewandelt'
+
+    # Fake-ffprobe: kombinierter Aufruf liefert 600 Pakete (30 gueltige Video-PTS + 570 pts=N/A),
+    # gezielte Nachanalyse liefert 300 Video-PTS oder (mit Marker) Exit 1.
+    $fakeDir = Join-Path $dir 'fakeapp'
+    New-Item -ItemType Directory -Path $fakeDir -Force | Out-Null
+    $fakeExe = Join-Path $fakeDir 'mkv2mp4_fake.exe'
+    Copy-Item -LiteralPath $Exe -Destination $fakeExe
+    $fakeLog = Join-Path $fakeDir 'log\dnd_diagnose.log'
+    $marker = Join-Path $fakeDir 'fail_pts.marker'
+    $fakeMkv = Join-Path $fakeDir 'probe.mkv'
+    Copy-Item -LiteralPath $gueltig -Destination $fakeMkv
+    $fakeCs = @'
+using System;
+class FakeFfprobe {
+  static int Main(string[] args) {
+    string all = string.Join(" ", args);
+    string dir = AppDomain.CurrentDomain.BaseDirectory;
+    if (all.Contains("packet=stream_index,pts")) {
+      for (int i=0;i<30;i++) Console.WriteLine("stream_index=0|pts=" + (i*42));
+      for (int i=0;i<570;i++) Console.WriteLine("stream_index=1|pts=N/A");
+      Console.WriteLine("index=0|codec_name=h264|codec_type=video|width=160|height=120|r_frame_rate=24/1|avg_frame_rate=24/1|time_base=1/1000|duration=2|bit_rate=1000|disposition:default=1|disposition:forced=0|disposition:attached_pic=0|tag:handler_name=VideoHandler");
+      Console.WriteLine("index=1|codec_name=aac|codec_type=audio|duration=2|bit_rate=64000|tag:handler_name=SoundHandler");
+      Console.WriteLine("duration=2.000000");
+      return 0;
+    }
+    if (all.Contains("-select_streams") && all.Contains("packet=pts")) {
+      if (System.IO.File.Exists(System.IO.Path.Combine(dir,"fail_pts.marker"))) {
+        Console.Error.WriteLine("simulierter PTS-Nachanalyse-Fehler"); return 1;
+      }
+      for (int i=0;i<300;i++) Console.WriteLine((i*42).ToString());
+      return 0;
+    }
+    Console.Error.WriteLine("Fake: nicht unterstuetzte Abfrage"); return 1;
+  }
+}
+'@
+    $fakeSrc = Join-Path $fakeDir 'fake.cs'
+    Set-Content -LiteralPath $fakeSrc -Value $fakeCs -Encoding ASCII
+    & $csc /nologo /target:exe "/out:$fakeDir\ffprobe.exe" $fakeSrc
+    if ($LASTEXITCODE -ne 0) { throw 'Fake-ffprobe konnte nicht kompiliert werden.' }
+    Invoke-Fall 'fake_fehlende_PTS_Nachanalyse_Erfolg' $fakeMkv 'PTS-Nachanalyse Videospur 0: Exit=0,.*Geprueft=True, Betroffen=False, Code=geprueft_ok' -TestExe $fakeExe -TestLog $fakeLog -UiMuss 'Wartet · OK'
+    Invoke-Fall 'fake_Nachanalysefehler_dann_Wiederimport' $fakeMkv 'PTS-Nachanalyse Videospur 0: Exit=1,.*Geprueft=False, Betroffen=False, Code=nachanalyse_fehler' -TestExe $fakeExe -TestLog $fakeLog -Marker $marker -UiMuss 'Wartet · 23,9-Hz ungeprüft'
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    Invoke-Fall 'fake_Wiederimport_ohne_Fehler_ungepruefte_Datei' $fakeMkv 'PTS-Nachanalyse Videospur 0: Exit=0,.*Geprueft=True, Betroffen=False, Code=geprueft_ok' -TestExe $fakeExe -TestLog $fakeLog -UiMuss 'Wartet · OK'
 }
 finally {
     foreach ($p in $procs) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } } catch { } }

@@ -2239,9 +2239,6 @@ $BTNSTYLE$
         private bool _laeuft;
         private string _startQuelle;
         private bool _autostart;
-        // Einmalige CLI-Freigabe: -autostart zusammen mit -dateien startet nach dem Import des
-        // Startstapels (auch nach dem Hinweis-Dialog), nicht bei spaeteren manuellen Zugaben.
-        private bool _autostartDateienAusstehend;
         private bool? _ueberschreiben;
         private string[] _startDateien;
         private bool _alleSpuren;
@@ -2289,7 +2286,6 @@ $BTNSTYLE$
             _ueberschreiben = ueberschreiben;
             _alleSpuren = alleSpuren;
             _startDateien = dateien;
-            _autostartDateienAusstehend = autostart && dateien != null && dateien.Length > 0;
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
@@ -2425,7 +2421,7 @@ $BTNSTYLE$
                     Einlesen(false);
                 }
                 if (_startDateien != null && _startDateien.Length > 0)
-                    DateienHinzufuegen(_startDateien);
+                    DateienHinzufuegen(_startDateien, false, _autostart && string.IsNullOrEmpty(_startQuelle));
 
 
 
@@ -2929,7 +2925,7 @@ $BTNSTYLE$
         // Ergaenzt die Liste um ausgewaehlte Dateien und/oder Ordner (keine Duplikate, bestehende
         // bleiben). Klassifikation, rekursive Ordnersuche und Analyse (ffprobe) laufen vollstaendig
         // im Hintergrund; waehrend eines Laufs wandern neue Dateien in die Schlange.
-        private void DateienHinzufuegen(string[] pfade, bool ausDrop = false)
+        private void DateienHinzufuegen(string[] pfade, bool ausDrop = false, bool startNachImport = false)
         {
             if (_schliessenBegonnen) return;
             if (pfade == null || pfade.Length == 0) return;
@@ -2946,7 +2942,7 @@ $BTNSTYLE$
             CancellationToken token = _scanCts.Token;
             DndDiagnose.Schreibe("DateienHinzufuegen: " + pfade.Length + " Pfad(e), id=" + id
                 + ", TokenAbgebrochen=" + token.IsCancellationRequested);
-            Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token); }));
+            Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token, startNachImport); }));
         }
 
         // Ergebnis einer Uebernahme in die sichtbare Liste (UI-Thread).
@@ -2963,7 +2959,8 @@ $BTNSTYLE$
         // noch gueltigen Einlesevorgang (gleiche ID, nicht abgebrochen, nicht geschlossen).
         // Jede Datei wird einzeln analysisert, einzeln sofort in die Liste uebernommen und ein
         // Fehler einer Datei verwirft die uebrigen gueltigen Dateien nicht.
-        private void DateienHinzufuegenArbeit(string[] pfade, bool ausDrop, int id, CancellationToken token)
+        private void DateienHinzufuegenArbeit(string[] pfade, bool ausDrop, int id, CancellationToken token,
+            bool startNachImport = false)
         {
             try
             {
@@ -3057,6 +3054,7 @@ $BTNSTYLE$
                 }
 
                 UebernahmeErgebnis gesamt = new UebernahmeErgebnis();
+                int veraltetEntfernt = 0;
                 foreach (string f in gefunden)
                 {
                     token.ThrowIfCancellationRequested();
@@ -3075,7 +3073,25 @@ $BTNSTYLE$
                         string grund;
                         if (!IstQuelldatei(f)) grund = "nicht unterstuetzt";
                         else if (string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase))
+                        {
                             grund = "MP4 ohne 23,9-Hz-Rasterfehler - kein Reparaturbedarf";
+                            // Wurde dieselbe MP4 zuvor ungeprueft aufgenommen und ist jetzt
+                            // nachweislich unauffaellig, den veralteten Listeneintrag bereinigen
+                            // (nur Liste, niemals die Quelldatei).
+                            bool entfernt = false;
+                            AufUi(delegate
+                            {
+                                if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                                entfernt = VeraltetenEintragEntfernen(f, id);
+                            });
+                            if (token.IsCancellationRequested || id != _einleseId) return;
+                            if (entfernt)
+                            {
+                                veraltetEntfernt++;
+                                DndDiagnose.Schreibe("  Veralteter MP4-Eintrag entfernt (jetzt geprueft unauffaellig): " + f);
+                                continue;
+                            }
+                        }
                         else grund = "nicht lesbar oder nicht erreichbar";
                         abgewiesen.Add(f + " (" + grund + ")");
                         DndDiagnose.Schreibe("  Abgewiesen (" + grund + "): " + f);
@@ -3109,12 +3125,11 @@ $BTNSTYLE$
                 AufUi(delegate
                 {
                     if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
-                    ImportAbschluss(gesamt, abgewiesen, ausDrop, pfade.Length);
-                    if (_autostartDateienAusstehend)
-                    {
-                        _autostartDateienAusstehend = false;
-                        if (!_laeuft && _jobs.Count > 0) Starten();
-                    }
+                    ImportAbschluss(gesamt, abgewiesen, ausDrop, pfade.Length, veraltetEntfernt);
+                    // Die Autostart-Freigabe ist ausschliesslich an genau diesen Startimport
+                    // gebunden (lokales Flag). Manuelle parallele Zugaben oder spaetere Importe
+                    // koennen sie weder erhalten noch ausloesen; bei Abbruch/Fehler verfaellt sie.
+                    if (startNachImport && !_laeuft && _jobs.Count > 0) Starten();
                 });
             }
             catch (OperationCanceledException)
@@ -3136,7 +3151,8 @@ $BTNSTYLE$
 
         // Schliesst einen Drop bzw. eine Zugabe ab: eine Statuszeile fuer den gesamten Vorgang,
         // Protokoll der abgewiesenen Pfade und einmalig der Hinweis-Dialog fuer den 23,9-Hz-Bug.
-        private void ImportAbschluss(UebernahmeErgebnis ges, List<string> abgewiesen, bool ausDrop, int abgelegt)
+        private void ImportAbschluss(UebernahmeErgebnis ges, List<string> abgewiesen, bool ausDrop, int abgelegt,
+            int veraltetEntfernt = 0)
         {
             int abw = abgewiesen != null ? abgewiesen.Count : 0;
             string statusText;
@@ -3152,6 +3168,9 @@ $BTNSTYLE$
             if (ges.Neu > 0 && ges.Aktualisiert > 0)
                 statusText += Texte.W(" " + ges.Aktualisiert + " aktualisiert.",
                     " " + ges.Aktualisiert + " updated.");
+            if (veraltetEntfernt > 0)
+                statusText += Texte.W(" " + veraltetEntfernt + " veralteten Listeneintrag entfernt (MP4 jetzt geprüft unauffällig).",
+                    " " + veraltetEntfernt + " stale list entry removed (MP4 now verified unaffected).");
             if (abw > 0)
             {
                 statusText += Texte.W(" " + abw + " Datei(en) abgewiesen: ", " " + abw + " file(s) rejected: ")
@@ -3164,7 +3183,7 @@ $BTNSTYLE$
                 statusText += Texte.W(" Fehler: ", " Error: ") + fehlerJob.Name + ": " + fehlerJob.Fehler;
             statusText += BugStatusText(ges.Hinzu);
             Brush farbe = (fehlerJob != null || (abw > 0 && ges.Neu == 0 && ges.Aktualisiert == 0))
-                ? Helfer.Rot : (ges.Neu > 0 ? Helfer.TextGrau : Helfer.Grau);
+                ? Helfer.Rot : ((ges.Neu > 0 || veraltetEntfernt > 0) ? Helfer.TextGrau : Helfer.Grau);
             SetzeStatus(statusText, farbe);
 
             if (abgewiesen != null)
@@ -3174,7 +3193,11 @@ $BTNSTYLE$
             }
             string summe = "Import " + (ausDrop ? "per Drag & Drop" : "per Zugabe") + ": " + abgelegt
                 + " abgelegt, " + ges.Neu + " neu, " + ges.Aktualisiert + " aktualisiert, "
-                + ges.Unveraendert + " bereits vorhanden, " + abw + " abgewiesen";
+                + ges.Unveraendert + " bereits vorhanden, " + abw + " abgewiesen"
+                + (veraltetEntfernt > 0 ? ", " + veraltetEntfernt + " veraltete Listeneintraege entfernt" : "");
+            if (veraltetEntfernt > 0)
+                Protokoll.Schreibe(ProtokollStufe.Info, veraltetEntfernt
+                    + " veraltete Listeneintraege entfernt: MP4 jetzt nachweislich unauffaellig, kein Reparaturbedarf");
             Protokoll.Schreibe(abw > 0 && ges.Neu == 0 && ges.Aktualisiert == 0 ? ProtokollStufe.Warnung : ProtokollStufe.Info, summe);
             DndDiagnose.Schreibe(summe);
             BugHinweisDialog(ges.Hinzu);
@@ -3196,6 +3219,65 @@ $BTNSTYLE$
                 if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 throw;
             }
+        }
+
+        // Entfernt einen veralteten, nicht laufenden Listeneintrag derselben Datei (nur UI-Liste,
+        // niemals die Quelldatei). Verwendet, wenn eine zuvor ungepruefte MP4 beim erneuten Import
+        // nachweislich unauffaellig ist und daher kein Job mehr entsteht.
+        private bool VeraltetenEintragEntfernen(string quelle, int id)
+        {
+            if (_schliessenBegonnen || id != _einleseId) return false;
+            string key = Helfer.PfadSchluessel(quelle);
+            Job alt = null;
+            foreach (Job a in _alleJobs)
+                if (a != null && !string.IsNullOrEmpty(a.Quelle)
+                    && string.Equals(Helfer.PfadSchluessel(a.Quelle), key, StringComparison.OrdinalIgnoreCase))
+                { alt = a; break; }
+            if (alt == null) return false;
+            if (alt.Status == JobStatus.Aktiv || alt.Status == JobStatus.Pruefung) return false;
+            WarteschlangeEntfernen(alt);
+            _jobs.Remove(alt);
+            _alleJobs.Remove(alt);
+            _zusatzJobs.Remove(key);
+            _bytesGesamt = Math.Max(0, _bytesGesamt - alt.Groesse);
+            if (alt.Status == JobStatus.Fertig) _anzahlFertig = Math.Max(0, _anzahlFertig - 1);
+            _anzahlGesamt = _alleJobs.Count;
+            _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
+            StatistikAktualisieren();
+            Protokoll.Schreibe(ProtokollStufe.Info, "Veralteter Listeneintrag entfernt (MP4 jetzt geprueft unauffaellig, kein Reparaturbedarf): " + alt.Name);
+            return true;
+        }
+
+        // Bewahrt bestaetigte Spurauswahl und manuelle Spur-Einstellungen (Sprache, Titel,
+        // Standard, Extraktion, Versatz) sowie hinzugefuegte externe Tonspuren bei einer
+        // Wiederanalyse derselben unveraenderten Datei.
+        private static void UebernehmeBestaetigteEinstellungen(Job alt, Job neu)
+        {
+            if (alt == null || neu == null || alt.Spuren == null || neu.Spuren == null) return;
+            foreach (Spur n in neu.Spuren)
+            {
+                if (n.Extern) continue;
+                Spur o = null;
+                foreach (Spur a in alt.Spuren)
+                {
+                    if (a == null || a.Extern) continue;
+                    if (a.DateiIndex == n.DateiIndex && a.Typ == n.Typ
+                        && string.Equals(a.Codec, n.Codec, StringComparison.OrdinalIgnoreCase))
+                    { o = a; break; }
+                }
+                if (o == null) continue;
+                n.Ausgewaehlt = o.Ausgewaehlt;
+                n.Extrahieren = o.Extrahieren;
+                n.SpracheCode = o.SpracheCode;
+                n.Titel = o.Titel;
+                n.Standard = o.Standard;
+                n.VersatzMs = o.VersatzMs;
+                n.VersatzText = o.VersatzMs != 0 ? o.VersatzMs.ToString(CultureInfo.InvariantCulture) : "";
+            }
+            // Vom Benutzer hinzugefuegte externe Tonspuren existieren in der frischen Analyse nicht.
+            foreach (Spur a in alt.Spuren)
+                if (a != null && a.Extern) neu.Spuren.Add(a.Kopie());
+            neu.AuswahlBestaetigt = true;
         }
 
         // Uebernimmt die im Hintergrund analysierten Dateien in die Liste (UI-Thread).
@@ -3237,8 +3319,8 @@ $BTNSTYLE$
                     // Ungepruefte Analysen sind kein gueltiger Cache-Ersatz: ein erneuter Import
                     // derselben unveraenderten Datei darf sie durch ein geprueftes Ergebnis ersetzen.
                     bool altUngeprueft = alt.Befund == null || !alt.Befund.Geprueft;
-                    bool geaendert = altFehler || altUngeprueft
-                        || alt.Groesse != j.Groesse || alt.QuelleMtimeUtc != j.QuelleMtimeUtc;
+                    bool dateiUnveraendert = alt.Groesse == j.Groesse && alt.QuelleMtimeUtc == j.QuelleMtimeUtc;
+                    bool geaendert = altFehler || altUngeprueft || !dateiUnveraendert;
                     bool altAktiv = alt.Status == JobStatus.Aktiv || alt.Status == JobStatus.Pruefung;
                     if (!geaendert || altAktiv)
                     {
@@ -3247,6 +3329,10 @@ $BTNSTYLE$
                         DndDiagnose.Schreibe("  Bereits vorhanden: " + j.Quelle);
                         continue;
                     }
+                    // Unveraenderte Datei, aber neue Analyse (z. B. zuvor ungeprueft): bestaetigte
+                    // Spurauswahl und manuelle Einstellungen des vorhandenen Jobs erhalten.
+                    if (dateiUnveraendert && alt.AuswahlBestaetigt && alt.Spuren != null && j.Spuren != null)
+                        UebernehmeBestaetigteEinstellungen(alt, j);
                     WarteschlangeEntfernen(alt);
                     int jidx = _jobs.IndexOf(alt);
                     if (jidx >= 0) _jobs[jidx] = j; else _jobs.Add(j);
@@ -4216,6 +4302,11 @@ $BTNSTYLE$
             // Quellenschutz: Zieldateien, die gleichzeitig Quellen sind, werden gesperrt.
             int konflikte = QuellkonfliktePruefen();
 
+            // -alle VOR der Ermittlung der tatsaechlich konvertierbaren Dateien mit vorhandenen
+            // Zielen anwenden: bestaetigt die Spurauswahl, umgeht aber nie Hauptspur-, MP4- oder
+            // Quellschutzsperren (diese werden in den folgenden Pruefungen weiter angewandt).
+            if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
+
             // Vorhandene MP4: fragen, ob ueberschrieben werden soll (CLI kann vorab entscheiden).
             // Der Status kann veraltet sein (MP4 zwischen Einlesen und Start entfernt) - dann
             // wird die Datei wieder als Bereit gefuehrt und neu erzeugt.
@@ -4224,9 +4315,10 @@ $BTNSTYLE$
             {
                 if (j.Status == JobStatus.Fertig) continue;
                 if (!string.IsNullOrEmpty(j.Sperre)) continue;
-                // Analysefehler und nicht konvertierbare Jobs nie in die Ueberschreibabfrage
-                // aufnehmen, auch wenn bereits eine MP4 mit ihrem Zielnamen existiert.
-                if (j.Status == JobStatus.Fehler || j.Spuren == null || !j.AuswahlBestaetigt
+                // Analysefehler (Spuren==null) und nicht konvertierbare Jobs nie in die
+                // Ueberschreibabfrage aufnehmen. Laufzeit-Konvertierungsfehler mit vollstaendigen
+                // Spuren sind dagegen wiederholbar und werden bei vorhandenem Ziel korrekt gefragt.
+                if (j.Spuren == null || !j.AuswahlBestaetigt
                     || !HatKonvertierbareHauptspur(j)) continue;
                 j.ZielAltGroesse = 0;
                 j.ZielAltMtime = DateTime.MinValue;
@@ -4301,7 +4393,6 @@ $BTNSTYLE$
             _warteschlange.Clear();
             _forcedFreigabe = null;   // pro Lauf neu entscheiden (zentral in ForcedPruefen)
             HashSet<Job> abgefragt = new HashSet<Job>(vorhanden);
-            if (_alleSpuren) foreach (Job j in _jobs) j.AuswahlBestaetigt = true;
             // Dateien ohne Entscheidung nur als "Auswahl" markieren; kompatible laufen unabhaengig weiter.
             int offen = 0;
             foreach (Job j in _jobs)
@@ -7238,23 +7329,35 @@ $BTNSTYLE$
                         + sp.Bezeichnung + " - " + Path.GetFileName(sp.Datei)
                         + (sp.VersatzMs != 0 ? ", Versatz " + sp.VersatzMs + " ms" : ""));
                 }
-                if (j.Status == JobStatus.Auswahl) j.Status = JobStatus.Wartet;
                 // Neue Quellen in den Schutz des laufenden Auftrags aufnehmen und den Job
                 // gegen Quellkonflikte pruefen (auch jobuebergreifend).
                 if (QuellkonfliktSetzen(j, true)) return;
+                // Status erst nach der Konvertierbarkeitspruefung setzen: ein gesperrter oder
+                // nicht konvertierbarer Job (z. B. ungepruefte MP4, fehlende Hauptspur) darf
+                // nach "OK" im Spurdialog nicht als "Wartet" stehen bleiben.
+                bool konvertierbar = IstInhaltlichKonvertierbar(j) && string.IsNullOrEmpty(j.Sperre);
+                if (konvertierbar)
+                {
+                    if (j.Status == JobStatus.Auswahl || j.Status == JobStatus.Fehler || j.Status == JobStatus.Bereit)
+                        j.Status = JobStatus.Wartet;
+                }
+                else if (j.Status == JobStatus.Wartet || j.Status == JobStatus.Bereit)
+                    j.Status = JobStatus.Auswahl;
                 StatistikAktualisieren();
                 // Kein Direktstart: "OK" bestaetigt nur die Auswahl. Bei einem bereits laufenden
                 // Auftrag kehrt der Job in die Warteschlange zurueck (auch pausiert); sonst
                 // startet erst "Start".
-                if (_laeuft)
+                if (_laeuft && konvertierbar)
                 {
                     if (Einreihen(j)) StarteNaechsten();
+                    else if (j.Status == JobStatus.Wartet) j.Status = JobStatus.Auswahl;
                 }
             }
             else if (warEingereiht && _laeuft)
             {
                 // Abbrechen verwirft nur die Aenderungen; der Job wartet weiter im laufenden Auftrag.
                 if (Einreihen(j)) StarteNaechsten();
+                else if (j.Status == JobStatus.Wartet || j.Status == JobStatus.Bereit) j.Status = JobStatus.Auswahl;
             }
         }
 

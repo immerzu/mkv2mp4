@@ -4,6 +4,16 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.85 (MKV-IMPORT-FIX-001C, 2026-12-27):** Wird eine zuvor ungeprüfte MP4 beim
+erneuten Import nachweislich unauffällig, entfernt `VeraltetenEintragEntfernen` den veralteten
+Listeneintrag (nie die Datei); bestätigte Spurauswahl und manuelle Spur-Einstellungen/externe
+Spuren bleiben bei Wiederanalysen unveränderter Dateien erhalten. `SpurenWaehlen` setzt `Wartet`
+erst nach bestandener Konvertierbarkeitsprüfung. `-alle` wird vor der Ermittlung vorhandener
+Ziele angewandt (Hauptspur-, MP4- und Quellschutzsperren bleiben), Laufzeitfehler mit gültigen
+Spuren sind auch bei vorhandenem Ziel wiederholbar. `-autostart` ist als lokales Argument strikt
+an den Startimport gebunden; manuelle/spätere Zugaben erhalten keine Freigabe. Regressionstest:
+16/16 PASS inkl. Fake-ffprobe, UI-Status und ffprobe-validierter Ausgaben.
+
 **Nachtrag v3.84 (MKV-IMPORT-FIX-001B, 2026-12-27):** Ungeprüfte MP4-Dateien werden sichtbar als
 `Auswahl · 23,9-Hz ungeprüft` aufgenommen und sind von allen Konvertierungspfaden ausgeschlossen;
 nur nachweislich unauffällige MP4 wird übersprungen. Die Paketzählung erfasst jedes gelesene Paket

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.84.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.85.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,89 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.85 - MKV-IMPORT-FIX-001C: Abschließende Importabsicherung (2026-12-27)
+
+- **Ausgang:** v3.84 (`50dc583`).
+- **B09 (veralteter MP4-Eintrag + Einstellungen):**
+  - Rot v3.84: Wurde eine zuvor ungepruefte MP4 beim erneuten Import nachweislich als
+    unauffaellig erkannt, lieferte `ErzeugeJob` `null`; der alte `Auswahl · 23,9-Hz ungeprüft`-
+    Eintrag blieb in der Liste stehen. Ausserdem ersetzte die Wiederanalyse ungepruefter Dateien
+    den Job durch ein frisches Default-Objekt und verwarf damit bestaetigte Spurauswahl/
+    manuelle Einstellungen.
+  - Gruen v3.85: `VeraltetenEintragEntfernen` (UI-Liste, nie Datei) entfernt bei nachweislich
+    unauffaelliger MP4 den vorhandenen nicht laufenden Eintrag derselben Datei aus `_jobs`,
+    `_alleJobs`, `_zusatzJobs` und Warteschlange, korrigiert Bytes/Zaehler/Statistik und meldet
+    „veralteten Listeneintrag entfernt“. Nur wenn kein alter Eintrag existiert, bleibt die
+    bisherige Abweisung „MP4 ohne Rasterfehler“. `UebernehmeBestaetigteEinstellungen` kopiert
+    bei unveraenderter Datei bestaetigte Auswahl (Ausgewaehlt, Extrahieren), manuelle Sprache,
+    Titel, Standard, Versatz sowie hinzugefuegte externe Tonspuren in die neue Analyse und
+    setzt `AuswahlBestaetigt=true`.
+- **B10 (Einreihungspfade/Status):**
+  - `SpurenWaehlen` setzte `Wartet` bisher vor der Konvertierbarkeits-/Quellschutzpruefung.
+    v3.85 prueft nach Quellkonflikt und Bestaetigung `IstInhaltlichKonvertierbar`; nur dann
+    `Wartet`/`Einreihen`. Ungepruefte MP4, fehlende Hauptspur oder gesperrte Jobs bleiben
+    `Auswahl`/`Fehler` und werden nie dauerhaft `Wartet`. Abbrechen des Dialogs reiht nur neu
+    ein, wenn `Einreihen` erfolgreich ist, sonst `Auswahl`.
+  - Weitere Pfade (`HinzugefuegtUebernehmen`, `Starten`, `StarteNaechsten`, `Einreihen`) nutzen
+    weiterhin `IstInhaltlichKonvertierbar`/`KannGestartetWerden`; Laufzeitfehler mit Spuren
+    bleiben wiederholbar, Analysefehler (`Spuren==null`) nie.
+- **B11 (CLI `-alle` + Ziele + Wiederholung):**
+  - Rot v3.84: `_alleSpuren` wurde erst NACH der Ermittlung der vorhandenen Ziele angewandt;
+    dadurch wurde ein wegen unbestätigter Spurauswahl zunaechst als nicht konvertierbar
+    eingestufter Job mit vorhandenem Ziel uebersprungen statt in die Ueberschreibabfrage
+    aufgenommen. Ausserdem wurden alle Status `Fehler` mit Ziel uebersprungen, auch
+    wiederholbare Laufzeit-Konvertierungsfehler mit vollstaendigen Spuren.
+  - Gruen v3.85: `-alle` setzt `AuswahlBestaetigt` fuer alle Jobs VOR der Zielermittlung;
+    die anschliessenden Pruefungen (`Sperre`, `Spuren!=null`, `AuswahlBestaetigt`,
+    `HatKonvertierbareHauptspur` inkl. MP4-Betroffen-Bedingung) bleiben voll wirksam.
+    `vorhanden` schliesst nur noch Analysefehler (`Spuren==null`) und nicht konvertierbare Jobs
+    aus, nicht pauschal `Status==Fehler`; Laufzeitfehler mit validen Spuren werden bei
+    vorhandenem Ziel korrekt gefragt/ueberschrieben oder behalten.
+- **B12 (Autostart strikt gebunden):**
+  - Rot v3.84: globales `_autostartDateienAusstehend` konnte bei paralleler manueller Zugabe
+    von deren Abschluss verbraucht werden oder nach Abbruch/Fehler des Startimports haengen
+    bleiben und einen spaeteren Import starten.
+  - Gruen v3.85: `startNachImport` ist lokales Argument genau des Startaufrufs
+    (`DateienHinzufuegen(_startDateien, false, _autostart && quelle leer)` →
+    `DateienHinzufuegenArbeit(..., startNachImport)`). Nur dieser Task kann `Starten()` nach
+    seinem Importabschluss aufrufen. Manuelle Zugaben haben immer `false`; bei Abbruch,
+    Token-/ID-Wechsel, Fehler oder vollstaendig leerer Liste verfaellt die Freigabe mit dem
+    Task. Keine globale Flagge mehr.
+- **B13 (Regressionstests):** `tests\ImportRegression.ps1` Standard-EXE auf v3.85 gesetzt;
+  prueft zusaetzlich UI-Statuswerte per UI Automation (`Wartet · OK`, `Fehler: 1`,
+  `Auswahl · 23,9-Hz ungeprüft`, `… MP4-Datei umgewandelt`), validiert Ausgabedateien per
+  ffprobe (Video-Codec lesbar) statt nur Groesse, und enthaelt dauerhaft kompilierten
+  Fake-ffprobe fuer fehlende PTS, Nachanalysefehler und Wiederimport.
+- **Tests v3.85 (Release):**
+  - **`ImportRegression.ps1` gegen `dist\mkv2mp4_v3.85.exe`: 16/16 PASS**, ExitCode 0:
+    gueltige MKV (Status Wartet·OK), beschaedigte MKV/MP4 (Status Fehler:1), inkompatibler
+    Hauptcodec (Auswahl·ungeprueft, kein Start, Ziel unveraendert), nicht erreichbar/nicht
+    unterstuetzt, ungepruefte MP4 mit `-autostart -alle` (kein Start, keine Ausgabedatei),
+    echte Konvertierung mit ffprobe-gueltiger Ausgabe, `-ueberschreiben`/`-behalten` in beiden
+    Reihenfolgen (Zielinhalt und Gueltigkeit), Fake fehlende PTS (Nachanalyse ausgeloest,
+    `geprueft_ok`), Fake Nachanalysefehler (`nachanalyse_fehler`, `Wartet · 23,9-Hz ungeprüft`),
+    Fake Wiederimport ohne Fehler (`geprueft_ok`, `Wartet · OK`).
+  - **Rastererkennung v3.85 (12 lokale Fixturen):** 11 Jobs, **3 mit 23,9-Hz-Bug**
+    (`b_raster2.mp4`, `Spaceballs_5min.mp4`, `multi_audio_bug.mkv`), unveraendert zu v3.81/v3.83/v3.84.
+  - **NAS v3.85 (Release, `-dateien`, minimiert):** Zieldatei Exit0 nach **27.789 s**,
+    `Geprueft=True Code=geprueft_ok`, keine PTS-Nachabfrage (gleicher schneller Pfad), 1 neu,
+    0 abgewiesen, Titel 1 Datei/0 Fehler; Gesamt 28.692 s. Gegenuber v3.84 (57.068 s) und
+    v3.83 (33.031 s) keine Verlangsamung; Netzwerkantwort schwankt weiterhin.
+  - **Nicht automatisiert/praktisch offen:** B09-Bereinigung eines alten MP4-Eintrags in
+    derselben laufenden Instanz (Code umgesetzt; Fake-Wiederimport belegt Analyse/Cache,
+    nicht den UI-Entfernen-Pfad), SpurenWaehlen-Statuswechsel mit realem Dialog, Autostart-
+    Negativfall mit gleichzeitiger manueller Zugabe in derselben Instanz. Praktische A04-Punkte
+    (beschaedigte Datei waehrend laufender Konvertierung per Explorer-Drag; echter Explorer-
+    Drag ueber NAS in v3.85) nicht abgeschlossen. **Konkrete Ursache:** Die GUI-Automation
+    (cua-driver) auf dem gemeinsam genutzten Desktop kollidierte bei den Drag-Versuchen mit
+    wechselnden Vordergrundfenstern (Browser/OpenCode) und wurde vom Nutzer abgebrochen; ein
+    Drag landete dadurch im falschen Fenster. Eine verlaessliche, nicht stoerende reale
+    Explorer-Mausabnahme war in dieser Sitzung nicht durchfuehrbar. Keine Sicherheitszonen,
+    Registry oder UAC geaendert; kein Erfolg fuer diese praktischen Punkte behauptet.
+- **Build v3.85:** `dist\mkv2mp4_v3.85.exe` = `1Ausgabe\mkv2mp4_v3.85.exe`, SHA-256
+  `443CCC3CD9714EBFD1832B47AF28448724DC57301BC4C4287090B2614BFEE763`, Dateiversion 3.85.0.0,
+  `mp4fpsmod.exe` daneben. Testbuild `dist\test\mkv2mp4_v3.85_test.exe` (Zwischenstand, 16/16 PASS).
 
 ### v3.84 - MKV-IMPORT-FIX-001B: Import- und Analysesicherheit (2026-12-27)
 
