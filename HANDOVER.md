@@ -1,8 +1,8 @@
-# mkv2mp4 – Übergabe / Handover (v3.74 / 23,9-Hz-Bug, 2026-12-26)
+# mkv2mp4 – Übergabe / Handover (v3.89 / MKV-IMPORT-FIX-002, 2026-12-27)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
-`AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.89** (Basis v3.74; Nachträge
+v3.81–v3.89 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
 
 **Nachtrag v3.89 (MKV-IMPORT-FIX-002, 2026-12-27):** Videodateien ohne eigene Audiospur werden
 beim Einlesen als roter Fehlerstatus **„Fehlerhaft – ohne Tonspur“** geführt
@@ -292,7 +292,7 @@ Alles in `src/WpfMain.cs` (eine Datei, ca. 8.300 Zeilen):
 
 The authoritative running status is `AGENT_STATUS.md` (German); project rules are in `AGENTS.md`;
 usage and build instructions are in `README.md` (German/English/Russian). This document describes the
-architecture and decisions as of **v3.74**.
+architecture and decisions as of **v3.74** (base); addenda for v3.81–v3.89 are in the German section.
 
 ### Goal
 

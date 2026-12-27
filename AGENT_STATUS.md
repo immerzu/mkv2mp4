@@ -22,6 +22,32 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
 
+### Bereinigung 2026-12-27 (Stand v3.89, kein neues Release)
+
+- **Entfernt (Arbeitsreste, nicht versioniert):** `%TEMP%\opencode\mkv2mp4_fix` (40 Dateien,
+  1051,5 MB Testdaten), `dist\test\` (40 Dateien: Testbuilds v3.62-v3.88 samt mp4fpsmod-Kopie und
+  Log), `dist\log\` (21 Protokolle), `1Ausgabe\log\` (3 Protokolle). Keine laufenden
+  mkv2mp4-Prozesse; Testskripte hatten ihre `%TEMP%`-Ordner selbst aufgeräumt.
+- **Bewusst bewahrt:** Archiv-EXEs in `dist\` und `1Ausgabe\` (v3.59-v3.89), `dist\mp4fpsmod.exe`
+  und `1Ausgabe\mp4fpsmod.exe`, Beleg-Screenshots `1Ausgabe\MKV-IMPORT-FIX-002-v3.8*.png`,
+  `1Ausgabe\lastdir.txt`, `legacy/`, Audit-/Fix-Dokumente (Historie).
+- **Doku auf v3.89 gebracht:** `HANDOVER.md`-Kopf (war v3.74; Nachträge v3.81-v3.89 waren
+  vorhanden); `AGENTS.md`: ohne-Tonspur-Regel (Was das Programm tut + Harte Regeln), `tests/`,
+  `RELEASE_NOTES.md`, `tools/mp4fpsmod.exe` in der Aufbau-Tabelle, Regressionstest-Aufrufe unter
+  Testläufe, mp4fpsmod in der Umgebung, Klarstellung zu Release-Bodies (nur Angaben, die für die
+  veröffentlichte EXE zutreffen); `RELEASE_NOTES.md`: 23,9-Hz-Bug, MP4-Quelle, Dateien ohne Tonspur,
+  mp4fpsmod (EN/DE/RU); `README.md`: ohne-Tonspur-Bullet (EN/DE/RU), doppelte Post-check-Zeile
+  entfernt, Status-Zeile (letztes Release v3.43 vom 2026-12-02, Entwicklung v3.89 nicht
+  veröffentlicht), mp4fpsmod in den RU-Voraussetzungen.
+- **Veröffentlichungsstand:** unverändert letztes GitHub-Release **v3.43** (2026-12-02; Body passt
+  zu v3.43, kein Nachziehen mit v3.74+-Funktionen, kein neues Release ohne Freigabe).
+  `origin/main` = `b41ff3b` (v3.89) plus diesem Doku-/Bereinigungs-Commit; Online-README entspricht
+  `main` (normalisiert bytegleich).
+- **Prüfungen:** `tests\ImportRegression.ps1` und `tests\SameInstanceRegression.ps1` gegen
+  `dist\mkv2mp4_v3.89.exe`: Exit 0, „Alle Import-Regressionstests erfolgreich" bzw. „Alle
+  Same-Instance-Regressionstests erfolgreich" (20/20 + 9/9 laut v3.89-Abschnitt). Keine
+  Codeänderung durch die Bereinigung, daher kein neuer Build/Testlauf-Zwang; Doku-Diff geprüft.
+
 ### v3.89 - MKV-IMPORT-FIX-002: Fehlende Tonspur erkennen (2026-12-27)
 
 - **Auftrag/Version:** Ursprung sollte v3.88 werden. Der erste v3.88-Build enthielt die

@@ -7,6 +7,9 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
 
 **Download:** https://github.com/immerzu/mkv2mp4/releases/latest
 
+**Status:** Latest published release is **v3.43** (2026-12-02, old feature set). Development in this
+repository has continued since (currently v3.89, not released).
+
 ---
 
 ## English
@@ -22,6 +25,8 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   data bit-identical). Unaffected files stay unchanged.
 - **MP4 as source:** `.mkv` and `.mp4` are loaded. Affected MP4 files are repaired as
   `<Name>_korrigiert.mp4` next to the source (source untouched); unaffected MP4 files are not remuxed.
+- **Video files without an audio track** are marked as "Fehlerhaft – ohne Tonspur" (red error
+  status) and never started; existing target files stay untouched.
 - "Browse …" for the source opens the standard Windows file dialog (Explorer style) with a video
   filter (`.mkv`, `.mp4`) and multi-selection. Selected files are **added** to the list (no duplicates, existing
   entries are kept). The last used folder is stored and preselected next time, even after a restart.
@@ -106,8 +111,6 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   70-100 % target check; both checks report their real packet progress. A single file shows 100 %
   when it is done; the **overall bar** shows the run's progress and is reset to 0 % after the run
   (remaining time empty).
-- Post-check per file: every selected video and audio track individually (codec, packet count,
-  duration); differences are logged, the finished MP4 is kept (the remux is the standard).
 - Post-check per file: every selected video and audio track individually (codec, packet count,
   duration); differences are logged, the finished MP4 is kept (the remux is the standard).
 - The post-check reads each file **once** (all tracks in one ffprobe pass) - important on network
@@ -232,6 +235,8 @@ file and is moved into place only on success.
 - **MP4 als Quelle:** `.mkv` und `.mp4` werden eingelesen. Betroffene MP4-Dateien werden als
   `<Name>_korrigiert.mp4` neben der Quelle repariert (Quelle bleibt unangetastet); unauffällige
   MP4-Dateien werden nicht umgepackt.
+- **Videodateien ohne eigene Tonspur** werden als „Fehlerhaft – ohne Tonspur“ (roter Fehlerstatus)
+  gekennzeichnet und nie gestartet; vorhandene Zieldateien bleiben unangetastet.
 - „Durchsuchen …" bei der Quelle öffnet den Windows-Dateiauswahldialog (Explorer-Stil) mit
   Videodateien-Filter (`.mkv`, `.mp4`) und Mehrfachauswahl. Ausgewählte Dateien werden zur Liste **hinzugefügt** (keine
   Duplikate, bestehende Einträge bleiben). Der zuletzt verwendete Ordner wird gespeichert und
@@ -456,6 +461,8 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 - **MP4 как источник:** читаются `.mkv` и `.mp4`. Затронутые MP4 исправляются в
   `<Имя>_korrigiert.mp4` рядом с исходным файлом (исходник не изменяется); незатронутые MP4
   не перепаковываются.
+- **Видеофайлы без собственной звуковой дорожки** помечаются как «Fehlerhaft – ohne Tonspur»
+  (красный статус ошибки) и никогда не запускаются; существующие целевые файлы не затрагиваются.
 - «Обзор…» открывает стандартный диалог Windows с фильтром видеофайлов (`.mkv`, `.mp4`) и множественным выбором;
   выбранные файлы **добавляются** в список (без дублей, существующие записи сохраняются).
   Последняя папка запоминается.
@@ -576,6 +583,8 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 
 - Windows 10 или 11 с .NET Framework 4.8
 - `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE
+- `mp4fpsmod.exe` рядом с EXE (лежит в `tools\`, копируется сборкой; 64-битная Windows) для
+  исправления временных меток
 - Права администратора не нужны
 
 ### Сборка

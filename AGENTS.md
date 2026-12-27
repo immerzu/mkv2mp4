@@ -54,6 +54,12 @@ unauffällige MP4 ergibt keinen Job (kein sinnloses MP4→MP4-Umpacken).
   scheinbar 23,976; umgekehrt kann eine gerasterte Datei `r_frame_rate=24000/1001` melden). Das
   PTS-Muster entscheidet. Mehr als eine Hauptvideospur → kein Befund/keine Korrektur.
 
+**Videodateien ohne eigene Tonspur (seit v3.89):** Liefert die Spurenanalyse keine eigene Audiospur
+(`Typ=="audio"`, nicht extern), wird die Datei als roter Fehlerstatus „Fehlerhaft – ohne Tonspur“
+geführt (`Job.OhneTonspur`, `Fehler="Ohne Tonspur"`), auch bei vorhandenem Ziel, unauffälliger MP4
+oder 23,9-Hz-Befund. `HatKonvertierbareHauptspur` schließt sie aus allen Startpfaden aus
+(Einreihen, StarteNaechsten, Starten, Autostart); vorhandene Zieldateien bleiben unverändert.
+
 Zusätzlich lassen sich im Spurdialog externe Audiodateien (MKV, MKA, MP4, M4A, MP3, AAC, AC3,
 E-AC3, DTS, FLAC, OPUS, OGG, WAV u. a.) hinzufügen und ihre Tonspuren einzeln übernehmen. Auch
 dort gilt ausschließlich Stream Copy; kein `-shortest`, keine Laufzeitkorrektur. Sprache, Titel,
@@ -78,6 +84,9 @@ werden in MP4 als `handler_name` gespeichert.
 | `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
 | `1Bilder/` | gelieferte Logo-Vorlage |
 | `tools/make-icon.ps1` | skaliert das Logo und schreibt `src/app.ico` |
+| `tools/mp4fpsmod.exe` | mp4fpsmod 0.29 x64 für die Zeitstempel-Korrektur (Doku/Lizenz: `tools/mp4fpsmod_README.txt`, `tools/mp4fpsmod_COPYING.txt`) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur; 20 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
+| `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `dist/` | EXE des Builds; wird nicht versioniert |
 | `1Ausgabe/` | Ablage der Release-EXE; wird nicht versioniert |
 
@@ -117,8 +126,12 @@ Release-Titel ist **nur** `v<version>` (die Release-Liste zeigt ausschließlich 
 Der Body ist die Produktbeschreibung aus `RELEASE_NOTES.md`: **Englisch als Hauptsprache**, danach
 `# Deutsch` und `# Русский` als gleichwertige Abschnitte. Änderungen am Funktionsumfang werden dort
 mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-file
-RELEASE_NOTES.md` nachgezogen. Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen)
-und wird ausschließlich am Release gehandelt.
+RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
+seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
+gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
+Stand 2026-12-27: letztes Release `v3.43` (2026-12-02), lokaler Stand `v3.89` (nicht veröffentlicht).
+Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und wird ausschließlich am
+Release gehandelt.
 
 ## Release-Ablage
 
@@ -170,6 +183,9 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 - **MP4-Quelle nie in-place:** Ziel ist `<Name>_korrigiert.mp4` neben der Quelle; Quellenschutz
   gilt unverändert. Unauffällige MP4 ergibt keinen Job. Vorhandenes `_korrigiert.mp4` wird ohne
   Freigabe nie überschrieben (Status „Vorhanden“ + Rückfrage).
+- **Ohne eigene Tonspur = Fehler (v3.89):** Videodateien ohne eigene Audiospur werden als
+  „Fehlerhaft – ohne Tonspur“ (rot) gekennzeichnet und nie gestartet; vorhandene Zieldateien
+  bleiben unberührt.
 - **Untertitel sind ein Hinweis, kein Abbruch.** Nicht MP4-fähige Untertitel werden nicht in die
   MP4 übernommen; auf Wunsch im Spurdialog einzeln als SRT/ASS/SUP neben der MKV speichern.
   Die Oberfläche zeigt je Datei „Fertig (ohne UT)".
@@ -197,11 +213,17 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 - Dialoge (Überschreiben, Verlust, Spurauswahl) im Skript **beantworten**, sonst blockiert der
   Test und das Fenster bleibt sichtbar. Vor dem Start prüfen: keine alte Test-EXE läuft noch.
 - Testdaten nur in `%TEMP%`, nie in Nutzerordnern; MKV-Quellen unverändert lassen.
+- **Regressionstests** (nach Änderungen an Import, Steuerung, Status oder Titel):
+  `pwsh -NoProfile -File .\tests\ImportRegression.ps1 [-Exe .\dist\mkv2mp4_v<version>.exe]` (20 Fälle)
+  und `pwsh -NoProfile -File .\tests\SameInstanceRegression.ps1 [-Exe …]` (9 Fälle; kompiliert
+  `tests\SameInstanceHarness.cs`). Beide nutzen die gebaute EXE, legen Testdateien nur in `%TEMP%`
+  an und beenden gestartete EXEs selbst. Stand v3.89: 20/20 bzw. 9/9 bestanden.
 
 ## Umgebung
 
 - Windows 10/11 (.NET Framework 4.8 ist vorhanden).
 - `ffmpeg` und `ffprobe` im PATH oder neben der EXE.
+- `mp4fpsmod.exe` (v0.29 x64, 64-Bit-Windows) in `tools\` bzw. neben der EXE (Zeitstempel-Korrektur).
 
 ## Bei Unsicherheit: gezielt online recherchieren (Dauerregel, Nutzeranweisung 2026-12-26)
 
