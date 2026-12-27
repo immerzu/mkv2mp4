@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.82.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.83.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,82 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.83 - MKV-IMPORT-FIX-001A: Importkorrektur und Regressionsschutz (2026-12-27)
+
+- **Ausgang:** v3.82 (`87b20fa`). **A01-Befund:** Die kombinierte Abfrage las `%+#600` Pakete ueber
+  ALLE Spuren. Bei mehreren Audio-/Datenspuren enthielt die Video-PTS-Stichprobe entsprechend
+  weniger Pakete; bei zu wenigen Paketen lieferte `ErmittleZeitBefund` bisher `null`, was die
+  Statusspalte als „OK“ anzeigte. Das war eine Regression der 23,9-Hz-Erkennung gegenueber v3.81
+  (dort gezielte Videospur-Abfrage mit 600 Paketen).
+- **Korrektur A01:**
+  - `ZeitBefund.Geprueft` (dreiwertig: Betroffen / geprueft kein Bug / nicht abschliessend
+    pruefbar). `ErmittleZeitBefund(datei, spuren, roh)` prueft die Video-PTS-Anzahl: Wurden in
+    der kombinierten Abfrage 600 Gesamtpakete erreicht und davon < 600 Video-Pakete ODER < 24
+    Video-Pakete geladen, folgt eine gezielte Nachabfrage nur der Videospur
+    (`-select_streams <idx> -read_intervals %+#600 -show_entries packet=pts`). Schlaegt sie fehl
+    oder bleiben < 24 Video-PTS: `Geprueft=false`.
+  - Statusspalte: „23,9-Hz-Bug“ / „OK“ nur bei `Geprueft=true` / „23,9-Hz ungeprüft“ sonst.
+    Tooltip „23,9-Hz-Prüfung nicht abschließend möglich …“. Bug-Hinweis-Dialog zaehlt nur
+    ausdruecklich gepruefte unauffaellige Dateien als „In Ordnung“, nie ungepruefte.
+  - Beschleunigung bleibt: Einkanalige Video-Dateien (u. a. die NAS-Zieldatei) brauchen keine
+    Nachabfrage; nur Mehrspur-Dateien mit unvollstaendiger Video-Stichprobe zahlen die gezielte
+    Zusatzabfrage.
+- **Vergleichstests v3.81 vs. v3.83 (lokale Fixturen, `-dateien`):**
+  - 12 Dateien: `b_raster2.mp4` (Rasterfehler), `Spaceballs_5min.mp4` (Rasterfehler),
+    `multi_audio_bug.mkv` (Rasterfehler + 3 Audiospuren), `multi_audio_normal.mkv` (sauber,
+    3 Audiospuren), `normal.mkv`, `gut.mp4` (unauffaellige MP4), `clean_24/25/30/50/60.mkv`,
+    `tiny_12frames.mkv` (12 Video-Pakete). v3.81: 11 Jobs, **3 mit 23,9-Hz-Bug**; v3.83:
+    11 Jobs, **3 mit 23,9-Hz-Bug** (b_raster2, multi_audio_bug, Spaceballs_5min).
+  - 10er-Teilmenge ohne Spaceballs: v3.81 Dialog „b_raster2.mp4, multi_audio_bug.mkv“,
+    „In Ordnung: 8“ (zaehlte `tiny_12frames.mkv` faelschlich als OK). v3.83: dieselben 2
+    betroffen, „In Ordnung: 7“; `tiny_12frames.mkv` = **„Wartet · 23,9-Hz ungeprüft“**.
+    `clean_24/25/30/50/60` und `multi_audio_normal` = OK; `gut.mp4` bleibt ohne Job.
+  - `PTS-Nachanalyse Videospur 0: Erfolg=True` im Diagnoseprotokoll fuer die Mehrspur-/langen
+    Dateien; die einspurige NAS-Zieldatei hatte keine Nachabfrage.
+- **Korrektur A02:**
+  - `HinzugefuegtUebernehmen` waehrend laufendem Konvertierungsvorgang: Fehler-Jobs
+    (`Status=Fehler` oder `Spuren=null`) bleiben Fehler, Fehlertext/Hinweis bleiben erhalten,
+    sie werden NICHT auf Wartet gesetzt und NICHT eingereiht. Nicht konvertierbare gueltige
+    Dateien werden Status `Auswahl` (kein Einreihen). Nur konvertierbare, bestaetigte Dateien
+    kommen in die Warteschlange; Analyse-Hinweise werden nicht mehr ueberschrieben.
+  - Neue Sperren `HatKonvertierbareHauptspur` (Hauptvideo muss nicht angehaengt, kompatibel und
+    ausgewaehlt sein) und `KannGestartetWerden` (Spuren vorhanden, Auswahl bestaetigt, nicht
+    Fehler/Fertig/Vorhanden/Abgebrochen/aktiv). `Einreihen` und `StarteNaechsten` pruefen beides
+    defensiv; ohne kompatible Hauptvideospur bleibt ein Job `Auswahl` und wird nie gestartet.
+  - `ErzeugeJob`: beschaedigte MP4 (`spuren==null`) wird als Fehler-Job mit Grund aufgenommen
+    (vorher faelschlich wie „unauffaellige MP4“ verworfen); intakte unauffaellige MP4 bleibt
+    ohne Job. Nicht konvertierbare Dateien erhalten `Auswahl` statt `Vorhanden`; `Vorhanden`
+    nur noch fuer tatsaechlich konvertierbare Dateien.
+  - `Starten`: Ueberschreibabfrage schliesst Fehler-Jobs, Jobs ohne Spuren, unbestaetigte und
+    nicht konvertierbare Jobs aus – auch bei vorhandener Ziel-MP4. Bestehender Quellenschutz
+    unveraendert.
+- **Tests v3.83:**
+  - **Automatisierte Regression `tests\ImportRegression.ps1` gegen Release: 7/7 PASS**
+    (gueltige MKV inkl. Titelversion, beschaedigte MKV, beschaedigte MP4 mit vorhandenem Ziel,
+    beschaedigte MKV mit vorhandenem Ziel, inkompatibler Hauptcodec MPEG-2 mit vorhandenem Ziel,
+    nicht erreichbar, nicht unterstuetzt). Ziele mit Inhalt `ALT-ZIEL` blieben unveraendert,
+    `-autostart` startete keine Konvertierung fehlerhafter/inkompatibler Quellen.
+  - Praktisch mit `-autostart` (Release, minimiert): `broken.mkv` = Fehler, `broken.mp4` =
+    Fehler, `inkompatibel_mpeg2.mkv` = **„Auswahl · 23,9-Hz ungeprüft“**, Fehlerzaehler2,
+    **keine Ueberschreibabfrage**, vorhandene Ziel-Dateien unveraendert (22/31 Bytes), 0 aktiv.
+  - **Tatsaechlicher Explorer-Drag-and-Drop v3.83:** markierte lokale `neu_waehrend_lauf.mkv`
+    per Haupt-Maustaste in das Fenster gezogen -> nach ca. 0,15 s als „Wartet · OK“ in der Liste,
+    Titel „1 Datei eingelesen“; Testfenster danach beendet.
+  - **NAS erneut v3.83:** Zieldatei `The Only Living Boy in New York (2017).mkv` einzeln,
+    ffprobe Exit0 nach **33.031 ms**, 1 neu, Titel 1 Datei / 0 Fehler; keine PTS-Nachabfrage.
+    **Mehrfachimport:** Zieldatei + `The Gallerist (2026).mkv` gemeinsam: Zieldatei Exit0 nach
+    31.010 ms (keine Nachabfrage), Gallerist Exit0 nach 205 ms (PTS-Nachanalyse Erfolg), beide
+    neu, 2 Dateien in der Liste, Titel „2 Dateien eingelesen“, 0 abgewiesen; Gesamt bis
+    Importabschluss 32,177 s inkl. Prozessstart.
+  - **Nicht abgeschlossen/offen:** Fehlerdatei waehrend laufender Konvertierung praktisch
+    hinzufuegen (Code/Guards umgesetzt, praktischer GUI-Test nicht erfolgreich abgeschlossen);
+    praktischer Explorer-Drop ueber NAS in v3.83 (NAS-Import per `-dateien` belegt);
+    manuelle Abnahme durch den Nutzer. Zeitlimit v3.82 geprueft, fuer v3.83 nicht erneut
+    praktisch (gleicher Code/Override).
+- **Build v3.83:** `dist\mkv2mp4_v3.83.exe` = `1Ausgabe\mkv2mp4_v3.83.exe`, SHA-256
+  `85FB765458927AFA44C16092EB10D0FBDCC99943DB6AA707370060958A809F4F`, Dateiversion 3.83.0.0,
+  `mp4fpsmod.exe` daneben.
 
 ### v3.82 - MKV-IMPORT-FIX-001: Zuverlässiger Dateiimport, Fehlererkennung, Versions-Titel (2026-12-27)
 

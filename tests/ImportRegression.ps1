@@ -5,7 +5,7 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.82.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.83.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
@@ -17,8 +17,9 @@ $procs = New-Object System.Collections.Generic.List[Diagnostics.Process]
 $fehler = 0
 
 function Invoke-Fall {
-    param([string]$Name, [string]$Pfad, [string]$Erwartet, [string]$TitelMuster = '')
-    $args = '-dndlog -dateien "' + $Pfad + '"'
+    param([string]$Name, [string]$Pfad, [string]$Erwartet, [string]$TitelMuster = '',
+          [string]$Schalter = '', [string]$ZielDarfNichtEntstehen = '', [string]$ZielMussInhaltHaben = '')
+    $args = '-dndlog ' + $Schalter + ' -dateien "' + $Pfad + '"'
     $p = Start-Process -FilePath $Exe -ArgumentList $args -WindowStyle Minimized -PassThru
     $procs.Add($p)
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -42,6 +43,10 @@ function Invoke-Fall {
     $text = [string]::Join("`n", $zeilen)
     $ok = [bool]$treffer -and [regex]::IsMatch($text, $Erwartet, [Text.RegularExpressions.RegexOptions]::Singleline)
     if ($TitelMuster -and $titel -notmatch $TitelMuster) { $ok = $false }
+    if ($ZielDarfNichtEntstehen -and (Test-Path -LiteralPath $ZielDarfNichtEntstehen)) { $ok = $false }
+    if ($ZielMussInhaltHaben -and (Test-Path -LiteralPath $ZielMussInhaltHaben)) {
+        if ((Get-Content -LiteralPath $ZielMussInhaltHaben -Raw).Trim() -ne 'ALT-ZIEL') { $ok = $false }
+    }
     if ($ok) { Write-Host "PASS $Name ($($sw.ElapsedMilliseconds) ms)" }
     else { $script:fehler++; Write-Host "FAIL $Name (erwartet: $Erwartet; Titel: '$titel')" }
     try { if (-not $p.HasExited) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(3000)) { Stop-Process -Id $p.Id -Force } } } catch { }
@@ -55,11 +60,26 @@ try {
     Set-Content -LiteralPath $kaputt -Value 'kein gueltiges Matroska' -Encoding ASCII
     $txt = Join-Path $dir 'notiz.txt'
     Set-Content -LiteralPath $txt -Value 'keine Videodatei' -Encoding ASCII
+    $kaputtMp4 = Join-Path $dir 'kaputt.mp4'
+    Set-Content -LiteralPath $kaputtMp4 -Value 'kein gueltiges MP4' -Encoding ASCII
+    $kaputtMp4Ziel = Join-Path $dir 'kaputt_korrigiert.mp4'
+    Set-Content -LiteralPath $kaputtMp4Ziel -Value 'ALT-ZIEL' -Encoding ASCII
+    $kaputtMkv2 = Join-Path $dir 'kaputt_mit_ziel.mkv'
+    Set-Content -LiteralPath $kaputtMkv2 -Value 'kein gueltiges Matroska' -Encoding ASCII
+    $kaputtMkv2Ziel = Join-Path $dir 'kaputt_mit_ziel.mp4'
+    Set-Content -LiteralPath $kaputtMkv2Ziel -Value 'ALT-ZIEL' -Encoding ASCII
+    $inkompatibel = Join-Path $dir 'inkompatibel.mkv'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=1' -c:v mpeg2video -q:v 5 -f matroska $inkompatibel
+    $inkompatibelZiel = Join-Path $dir 'inkompatibel.mp4'
+    Set-Content -LiteralPath $inkompatibelZiel -Value 'ALT-ZIEL' -Encoding ASCII
     $version = (Get-Item -LiteralPath $Exe).VersionInfo.FileVersion.Split('.')[0..1] -join '.'
     $titelMuster = [regex]::Escape("v$version")
 
     Invoke-Fall 'gueltige_MKV' $gueltig 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' $titelMuster
     Invoke-Fall 'beschaedigte_MKV' $kaputt 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen'
+    Invoke-Fall 'beschaedigte_MP4' $kaputtMp4 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMp4Ziel
+    Invoke-Fall 'beschaedigte_MKV_vorhandenes_Ziel' $kaputtMkv2 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart' '' $kaputtMkv2Ziel
+    Invoke-Fall 'inkompatibler_Hauptcodec' $inkompatibel 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' (Join-Path $dir 'neu_darf_nicht_entstehen.mp4') $inkompatibelZiel
     Invoke-Fall 'nicht_erreichbar' (Join-Path $dir 'fehlt.mkv') 'Abgewiesen \(nicht erreichbar\).*Import per Zugabe: 1 abgelegt, 0 neu, .*1 abgewiesen'
     Invoke-Fall 'nicht_unterstuetzt' $txt 'Abgewiesen \(Endung\).*Import per Zugabe: 1 abgelegt, 0 neu, .*1 abgewiesen'
 }

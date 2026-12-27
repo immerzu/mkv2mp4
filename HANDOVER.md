@@ -4,6 +4,15 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.83 (MKV-IMPORT-FIX-001A, 2026-12-27):** 23,9-Hz-Erkennung ist dreiwertig
+(`ZeitBefund.Geprueft`): Bei Mehrspurdateien wird die Video-PTS-Stichprobe gezielt nachgeholt, wenn
+die kombinierte 600-Pakete-Abfrage zu wenige Video-Pakete liefert; nicht abschliessend pruefbare
+Dateien zeigen `23,9-Hz ungeprüft` statt `OK` und zaehlen nicht als „In Ordnung“. Fehler-Jobs bleiben
+auch beim Hinzufuegen waehrend eines Laufs Fehler und werden nie eingereiht; `HatKonvertierbareHauptspur`
+und `KannGestartetWerden` sperren Einreihen/Start zusaetzlich. Beschaedigte MP4 wird als Fehler-Job
+gemeldet, nicht wie eine unauffaellige MP4 verworfen; nicht konvertierbare Dateien erscheinen als
+`Auswahl` und gelangen nicht in die Ueberschreibabfrage. Details/Messwerte: `AGENT_STATUS.md` v3.83.
+
 **Nachtrag v3.82 (MKV-IMPORT-FIX-001, 2026-12-27):** Die Analyse einer Datei läuft in **einem**
 kombinierten ffprobe-Aufruf (Spuren, Format, Kapitel, PTS-Stichprobe); Zeitlimit 180 s nur für
 diesen Aufruf. Fehler werden in Zeitüberschreitung / nicht erreichbar / beschädigt (nur bei
