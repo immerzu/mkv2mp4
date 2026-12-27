@@ -4,6 +4,15 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.82 (MKV-IMPORT-FIX-001, 2026-12-27):** Die Analyse einer Datei läuft in **einem**
+kombinierten ffprobe-Aufruf (Spuren, Format, Kapitel, PTS-Stichprobe); Zeitlimit 180 s nur für
+diesen Aufruf. Fehler werden in Zeitüberschreitung / nicht erreichbar / beschädigt (nur bei
+eindeutigem ffprobe-Fehler) / technisch getrennt und mit Dateiname und Grund gemeldet; beschädigte
+Dateien werden Fehler-Jobs und nie konvertiert, lesbare Dateien mit inkompatiblem Codec bleiben
+mit Sperrhinweis in der Liste. Windows-Titelzeile enthält automatisch `– v<AssemblyVersion>`.
+Details/Messwerte: `AGENT_STATUS.md`, Abschnitt v3.82. Regressionstest:
+`tests\ImportRegression.ps1`.
+
 **Nachtrag v3.81 (MKV-DND-FIX-001, 2026-12-27):** Drag & Drop wurde für mehrere markierte Dateien
 gehärtet: `OnDragOver` prüft nur Format/Effekt, `OnDrop` liest Pfade geschützt aus und meldet sofort,
 `DateienHinzufuegenArbeit` verarbeitet jeden Pfad/Datei einzeln mit Fehlerisolierung und übernimmt

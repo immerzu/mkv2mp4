@@ -74,6 +74,11 @@ namespace Mkv2Mp4
         public string Datei { get; set; }
         public int DateiIndex { get; set; }
         public double Dauer { get; set; }        // Laufzeit der Spur in Sekunden (0 = unbekannt)
+        // Rohwerte aus der ersten ffprobe-Abfrage (fuer die 23,9-Hz-Pruefung ohne weitere Probe).
+        public string RFrameRate { get; set; }
+        public string AvgFrameRate { get; set; }
+        public string TimeBase { get; set; }
+        public bool Angehaengt { get; set; }     // Titelbild/Cover (disposition attached_pic), keine Hauptvideospur
         // Zustand der externen Datei bei der Auswahl (Aenderungserkennung vor dem Lauf).
         public long ExternGroesse { get; set; }
         public DateTime ExternMtime { get; set; }
@@ -172,6 +177,10 @@ namespace Mkv2Mp4
             k.Datei = Datei;
             k.DateiIndex = DateiIndex;
             k.Dauer = Dauer;
+            k.RFrameRate = RFrameRate;
+            k.AvgFrameRate = AvgFrameRate;
+            k.TimeBase = TimeBase;
+            k.Angehaengt = Angehaengt;
             k.ExternGroesse = ExternGroesse;
             k.ExternMtime = ExternMtime;
             k.VersatzMs = VersatzMs;
@@ -790,6 +799,44 @@ namespace Mkv2Mp4
         }
         public static string KeinVideo { get { return W("keine Videospur", "no video track"); } }
         public static string ProbeFehlt { get { return W("ffprobe konnte die Datei nicht lesen", "ffprobe could not read the file"); } }
+        public static string AnalyseKeinVideo(string datei)
+        {
+            return W("Keine Hauptvideospur in " + datei + " gefunden (Container gelesen, aber keine verwertbare Videospur).",
+                     "No main video track found in " + datei + " (container readable, but no usable video track).");
+        }
+        public static string AnalyseZeitlimit(string datei, int zeitlimitMs)
+        {
+            int s = Math.Max(1, (zeitlimitMs + 999) / 1000);
+            return W("Analysezeit überschritten (" + s + " s) bei " + datei
+                     + ": Datei nicht lesbar oder Antwort zu langsam; Analyse abgebrochen.",
+                     "Analysis timed out after " + s + " s for " + datei
+                     + ": file unreadable or response too slow; analysis aborted.");
+        }
+        public static string AnalyseBeschaedigt(string datei, string grund)
+        {
+            return W("Datei beschädigt oder kein gültiges Videoformat: " + datei
+                     + (string.IsNullOrEmpty(grund) ? "" : " (ffprobe: " + grund + ")"),
+                     "File damaged or not a valid video format: " + datei
+                     + (string.IsNullOrEmpty(grund) ? "" : " (ffprobe: " + grund + ")"));
+        }
+        public static string AnalyseNichtErreichbar(string datei, string grund)
+        {
+            return W("Datei nicht erreichbar oder nicht lesbar: " + datei
+                     + (string.IsNullOrEmpty(grund) ? "" : " (" + grund + ")"),
+                     "File unreachable or unreadable: " + datei
+                     + (string.IsNullOrEmpty(grund) ? "" : " (" + grund + ")"));
+        }
+        public static string AnalyseTechnischerFehler(string datei, int code, string grund)
+        {
+            return W("Technischer Analysefehler bei " + datei + " (ffprobe-Code " + code + "): "
+                     + (string.IsNullOrEmpty(grund) ? "keine Meldung" : grund),
+                     "Technical analysis error for " + datei + " (ffprobe code " + code + "): "
+                     + (string.IsNullOrEmpty(grund) ? "no message" : grund));
+        }
+        public static string FensterTitel()
+        {
+            return Titel + " – v" + Helfer.ProgrammVersion();
+        }
         public static string FfmpegCode(int code) { return W("ffmpeg endete mit Code ", "ffmpeg exited with code ") + code; }
 
         // Verstaendliche Gruende aus den ffmpeg-Meldungen (nur was die Meldungen hergeben).
@@ -2191,7 +2238,7 @@ $BTNSTYLE$
         private static string XamlBauen()
         {
             return Xaml
-                .Replace("$TITEL$", Texte.Titel)
+                .Replace("$TITEL$", Texte.FensterTitel())
                 .Replace("$APPTITEL$", Texte.Titel)
                 .Replace("$PROTOKOLL$", Texte.Protokoll)
                 .Replace("$QUELLE$", Texte.Quelle)
@@ -2659,9 +2706,19 @@ $BTNSTYLE$
                         string fehler = null;
                         List<Spur> frisch = null;
                         ZeitBefund frischerBefund = null;
-                        try { frisch = Analysiere(f, out fehler, out frischesKapitel, out frischeDauer); }
-                        catch (Exception ex) { frisch = null; fehler = ex.Message; }
-                        if (frisch != null) frischerBefund = ErmittleZeitBefund(f, frisch);
+                        AnalyseRoh roh = null;
+                        try
+                        {
+                            roh = AnalysiereVoll(f, out fehler);
+                            if (roh != null)
+                            {
+                                frisch = roh.Spuren;
+                                frischesKapitel = roh.Kapitel;
+                                frischeDauer = roh.Dauer;
+                            }
+                        }
+                        catch (Exception ex) { frisch = null; roh = null; fehler = ex.Message; }
+                        if (frisch != null) frischerBefund = ErmittleZeitBefund(frisch, roh);
 
                         // Dateizustand nach der Analyse ausserhalb der Cache-Sperre pruefen.
                         long nachGroesse; DateTime nachMtime;
@@ -2760,19 +2817,18 @@ $BTNSTYLE$
             j.QuelleMtimeUtc = mtime;
             j.Dauer = containerDauer;
             j.Befund = befund;
-            if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
 
             if (spuren == null)
             {
-                if (j.Status != JobStatus.Vorhanden)
-                {
-                    j.Status = JobStatus.Fehler;
-                    j.Fehler = analyseFehler;
-                    j.Hinweis = analyseFehler;
-                }
+                // Ein Analysefehler hat Vorrang vor einem bereits vorhandenen Ziel: die Datei
+                // bleibt als Fehler mit Grund sichtbar und wird nie zur Konvertierung freigegeben.
+                j.Status = JobStatus.Fehler;
+                j.Fehler = string.IsNullOrEmpty(analyseFehler) ? Texte.ProbeFehlt : analyseFehler;
+                j.Hinweis = j.Fehler;
             }
             else
             {
+                if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
                 j.Spuren = spuren;
                 j.Kapitel = kapitel;
                 // Bildbasierte Untertitel kann MP4 nicht aufnehmen. Erkannt wird das Track-Flag
@@ -2800,16 +2856,29 @@ $BTNSTYLE$
                 }
                 if (forcedDetails.Length > 0) j.ForcedDetails = forcedDetails.ToString().TrimEnd();
                 bool alleKompatibel = true;
+                StringBuilder nichtKonvertierbar = new StringBuilder();
                 foreach (Spur s in spuren)
                 {
-                    if (!s.Kompatibel && !s.Ignorierbar) alleKompatibel = false;
+                    if (!s.Kompatibel && !s.Ignorierbar)
+                    {
+                        alleKompatibel = false;
+                        if (nichtKonvertierbar.Length > 0) nichtKonvertierbar.Append("; ");
+                        nichtKonvertierbar.Append(s.Bezeichnung).Append(" (").Append(s.Codec).Append("): ")
+                            .Append(s.Grund ?? Texte.InkompatibelText(""));
+                    }
                     if (s.Typ == "subtitle") j.Untertitel++;
                     if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                 }
                 j.AuswahlBestaetigt = alleKompatibel;
+                if (nichtKonvertierbar.Length > 0)
+                    j.Hinweis = Texte.W("Nicht MP4-kompatibel – Konvertierung gesperrt: ",
+                        "Not MP4-compatible – conversion blocked: ") + nichtKonvertierbar.ToString();
             }
             if (befund != null && befund.Betroffen)
-                j.Hinweis = Texte.BugHinweis(befund.P, befund.Q, befund.RasterFps);
+            {
+                string bug = Texte.BugHinweis(befund.P, befund.Q, befund.RasterFps);
+                j.Hinweis = string.IsNullOrEmpty(j.Hinweis) ? bug : j.Hinweis + "\n" + bug;
+            }
             return j;
         }
 
@@ -2959,9 +3028,11 @@ $BTNSTYLE$
                     }
                     if (j == null)
                     {
-                        string grund = !IstQuelldatei(f)
-                            ? "nicht unterstuetzt"
-                            : "nicht lesbar oder nicht erreichbar";
+                        string grund;
+                        if (!IstQuelldatei(f)) grund = "nicht unterstuetzt";
+                        else if (string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase))
+                            grund = "MP4 ohne 23,9-Hz-Rasterfehler - kein Reparaturbedarf";
+                        else grund = "nicht lesbar oder nicht erreichbar";
                         abgewiesen.Add(f + " (" + grund + ")");
                         DndDiagnose.Schreibe("  Abgewiesen (" + grund + "): " + f);
                         continue;
@@ -3033,11 +3104,18 @@ $BTNSTYLE$
                 statusText += Texte.W(" " + ges.Aktualisiert + " aktualisiert.",
                     " " + ges.Aktualisiert + " updated.");
             if (abw > 0)
-                statusText += Texte.W(" " + abw + " Datei(en) abgewiesen.",
-                    " " + abw + " file(s) rejected.");
+            {
+                statusText += Texte.W(" " + abw + " Datei(en) abgewiesen: ", " " + abw + " file(s) rejected: ")
+                    + abgewiesen[0];
+            }
+            Job fehlerJob = null;
+            foreach (Job fj in ges.Hinzu)
+                if (fj != null && fj.Status == JobStatus.Fehler && !string.IsNullOrEmpty(fj.Fehler)) { fehlerJob = fj; break; }
+            if (fehlerJob != null)
+                statusText += Texte.W(" Fehler: ", " Error: ") + fehlerJob.Name + ": " + fehlerJob.Fehler;
             statusText += BugStatusText(ges.Hinzu);
-            Brush farbe = ges.Neu > 0 ? Helfer.TextGrau
-                : (abw > 0 && ges.Aktualisiert == 0 ? Helfer.Rot : Helfer.Grau);
+            Brush farbe = (fehlerJob != null || (abw > 0 && ges.Neu == 0 && ges.Aktualisiert == 0))
+                ? Helfer.Rot : (ges.Neu > 0 ? Helfer.TextGrau : Helfer.Grau);
             SetzeStatus(statusText, farbe);
 
             if (abgewiesen != null)
@@ -3834,7 +3912,7 @@ $BTNSTYLE$
                 if (bj.Befund != null && bj.Befund.Betroffen) bugs++;
             string zaehler = Texte.Zaehler(_anzahlGesamt, _anzahlFertig, bugs);
             _lblZaehler.Text = zaehler;
-            Title = Texte.Titel + " — " + zaehler;
+            Title = Texte.FensterTitel() + " — " + zaehler;
             _lblGesamt.Text = Texte.StatistikGesamt(_anzahlGesamt, Helfer.Groesse(_bytesGesamt));
             _lblFertig.Text = Texte.Statistik(0, _anzahlFertig, 0);
             _lblAktiv.Text = Texte.Statistik(1, z.Aktiv, ParallelAnzahl());
@@ -5821,20 +5899,205 @@ $BTNSTYLE$
             return false;
         }
 
-        // Liest alle Spuren einer Datei und bewertet sie fuer MP4 (zeilenweises ffprobe-Format).
-        // Prueft, ob die Videospur den "23,9-Hz-Bug" hat: Inhalt mit einer Standardrate
-        // (avg_frame_rate, z. B. 23,976 fps), aber Paket-Zeitstempel in einem groeberen Raster
-        // (z. B. 30 fps: Abstaende 33,3/66,7 ms). Grundlage sind eine Header-Abfrage und eine
-        // PTS-Stichprobe der ersten 600 Pakete; die Videodaten selbst werden nicht angefasst.
-        // Rueckgabe null = kein Befund (Datei ist in Ordnung oder nicht eindeutig zuzuordnen).
-        private ZeitBefund ErmittleZeitBefund(string datei, List<Spur> spuren)
+        // Zeitlimit der kombinierten Analyseabfrage (Netzwerk/Dateisystem). Messwert an der
+        // konkreten NAS-Datei: 60,7 s fuer eine kombinierte Abfrage; 180 s = Sicherheitsreserve fuer
+        // langsame Antworten. Nicht global fuer andere Tools/Aufrufe erhoeht.
+        private static readonly int AnalyseZeitlimitMs = ErmittleAnalyseZeitlimit();
+        private static int ErmittleAnalyseZeitlimit()
         {
-            if (spuren == null) return null;
+            int ms;
+            string test = Environment.GetEnvironmentVariable("MKV2MP4_ANALYSE_TIMEOUT_MS");
+            if (!string.IsNullOrEmpty(test) && int.TryParse(test, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out ms) && ms >= 100) return ms;
+            return 180000;
+        }
+
+        // Rohdaten einer ffprobe-Analyse (kombinierte Abfrage: Spuren, Format, Kapitel, PTS-Stichprobe).
+        private sealed class AnalyseRoh
+        {
+            public List<Spur> Spuren;
+            public int Kapitel;
+            public double Dauer;
+            public readonly Dictionary<int, List<long>> PaketPts = new Dictionary<int, List<long>>();
+        }
+
+        // Kombinierte Analyse in EINEM ffprobe-Prozess (spart bei langsamen Netzwerkfreigaben
+        // mehrere Prozessstarts und wiederholtes Lesen des Dateianfangs).
+        private AnalyseRoh AnalysiereVoll(string datei, out string fehler)
+        {
+            fehler = null;
+            string stdout, stderr;
+            string frage = "-show_entries stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,time_base,"
+                + "channels,channel_layout,bit_rate,duration"
+                + ":stream_tags=language,title,handler_name"
+                + ":stream_disposition=default,attached_pic,forced"
+                + ":format=duration:chapter=id:packet=stream_index,pts"
+                + " -read_intervals " + Helfer.Q("%+#600")
+                + " -of compact=p=0:nk=0 " + Helfer.Q(datei);
+            Stopwatch uhr = Stopwatch.StartNew();
+            int code;
+            try
+            {
+                code = Helfer.Run(_ffprobe, "-v error " + frage, AnalyseZeitlimitMs, out stdout, out stderr);
+            }
+            catch (Exception ex)
+            {
+                stdout = ""; stderr = ex.Message; code = -2;
+            }
+            uhr.Stop();
+            DndDiagnose.Schreibe("ffprobe Analyse: " + datei + ": Exit=" + code + ", DauerMs=" + uhr.ElapsedMilliseconds
+                + ", StdoutLen=" + (stdout ?? "").Length + ", Stderr=" + ErsteZeile(stderr));
+            if (code != 0)
+            {
+                fehler = AnalysiereFehlertext(datei, code, stderr, AnalyseZeitlimitMs);
+                Protokoll.Schreibe(ProtokollStufe.Fehler, fehler);
+                return null;
+            }
+
+            AnalyseRoh roh = new AnalyseRoh();
+            List<Spur> spuren = new List<Spur>();
+            Dictionary<string, int> zaehler = new Dictionary<string, int>();
+            Dictionary<int, List<long>> pakete = roh.PaketPts;
+            foreach (string rohZeile in (stdout ?? "").Split('\n'))
+            {
+                string zeile = rohZeile.Trim();
+                if (zeile.Length == 0) continue;
+
+                // Paketzeilen der PTS-Stichprobe: stream_index=<n>|pts=<wert>
+                if (zeile.StartsWith("stream_index=", StringComparison.Ordinal))
+                {
+                    Dictionary<string, string> pf = Felder(zeile);
+                    int si; long pts;
+                    if (int.TryParse(Feld(pf, "stream_index"), NumberStyles.Integer, CultureInfo.InvariantCulture, out si)
+                        && long.TryParse(Feld(pf, "pts"), NumberStyles.Integer, CultureInfo.InvariantCulture, out pts))
+                    {
+                        List<long> liste;
+                        if (!pakete.TryGetValue(si, out liste)) { liste = new List<long>(); pakete[si] = liste; }
+                        liste.Add(pts);
+                    }
+                    continue;
+                }
+                // Kapitelzeilen: id=<n>
+                if (zeile.StartsWith("id=", StringComparison.Ordinal)) { roh.Kapitel++; continue; }
+                // Formatzeile: duration=<sekunden> (ohne Streamindex)
+                if (zeile.StartsWith("duration=", StringComparison.Ordinal))
+                {
+                    double.TryParse(zeile.Substring("duration=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out roh.Dauer);
+                    continue;
+                }
+                if (zeile.IndexOf("index=", StringComparison.Ordinal) < 0) continue;
+                Dictionary<string, string> felder = Felder(zeile);
+
+                string typ = Feld(felder, "codec_type") ?? "data";
+                string codec = Feld(felder, "codec_name") ?? "-";
+                int nr;
+                zaehler.TryGetValue(typ, out nr);
+                zaehler[typ] = nr + 1;
+
+                bool attached = Feld(felder, "disposition:attached_pic") == "1";
+                bool standard = Feld(felder, "disposition:default") == "1";
+                bool forced = Feld(felder, "disposition:forced") == "1";
+                int dateiIndex;
+                int.TryParse(Feld(felder, "index"), out dateiIndex);
+                string grund;
+                Spur s = new Spur();
+                s.Typ = typ;
+                s.TypNr = nr;
+                s.Codec = codec;
+                s.DateiIndex = dateiIndex;
+                s.Angehaengt = attached;
+                s.RFrameRate = Feld(felder, "r_frame_rate");
+                s.AvgFrameRate = Feld(felder, "avg_frame_rate");
+                s.TimeBase = Feld(felder, "time_base");
+                s.Dauer = Zahl(Feld(felder, "duration"));
+                s.SpracheCode = Feld(felder, "tag:language");
+                s.Titel = SpurTitel(felder);
+                s.Standard = standard;
+                s.Forced = forced;
+                s.ForcedVerdacht = !forced && typ == "subtitle" && !string.IsNullOrEmpty(s.Titel)
+                    && (s.Titel.IndexOf("forced", StringComparison.OrdinalIgnoreCase) >= 0
+                        || s.Titel.IndexOf("erzwungen", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool ignorierbar;
+                s.Kompatibel = IstKompatibel(typ, codec, attached, forced, out grund, out ignorierbar);
+                s.Konvertieren = typ == "subtitle" && forced && s.Kompatibel
+                    && !string.Equals(codec, "mov_text", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(codec, "tx3g", StringComparison.OrdinalIgnoreCase);
+                s.Ignorierbar = ignorierbar;
+                s.Grund = grund;
+                s.Ausgewaehlt = s.Kompatibel;
+                s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
+                if (forced && typ == "subtitle") s.Bezeichnung += " (forced)";
+                else if (s.ForcedVerdacht) s.Bezeichnung += " (forced?)";
+                // Bildbasierte Untertitel: einzelne Forced-Einblendungen sind ohne Vollanalyse
+                // nicht abschliessend pruefbar - ausdruecklich kennzeichnen.
+                if (typ == "subtitle" && !s.Kompatibel && IstBildUntertitel(codec))
+                    s.Grund = (s.Grund ?? "") + Texte.GrundBildForcedUnsicher;
+                s.Details = Details(typ, felder);
+                spuren.Add(s);
+            }
+            roh.Spuren = spuren;
+
+            // Lesbar ist eine Datei mit mindestens einer Hauptvideospur - auch wenn deren Codec
+            // nicht MP4-faehig ist; solche Dateien bleiben sichtbar und werden nicht konvertiert.
+            bool hatVideo = false;
+            foreach (Spur s in spuren) if (s.Typ == "video" && !s.Angehaengt) { hatVideo = true; break; }
+            if (!hatVideo)
+            {
+                fehler = Texte.AnalyseKeinVideo(datei);
+                Protokoll.Schreibe(ProtokollStufe.Fehler, fehler);
+                return null;
+            }
+            return roh;
+        }
+
+        // Ordnet eine ffprobe-Fehlermeldung nachweisbar einer verstaendlichen Kategorie zu.
+        // "Beschaedigt" nur bei eindeutigen Container-/Datenfehlern, nie bei unbekannten Fehlern.
+        private static string AnalysiereFehlertext(string datei, int code, string stderr, int zeitlimitMs)
+        {
+            string grund = ErsteZeile(stderr);
+            if (code == -1 && stderr != null && stderr.StartsWith("Zeitlimit", StringComparison.OrdinalIgnoreCase))
+                return Texte.AnalyseZeitlimit(datei, zeitlimitMs);
+            string text = (stderr ?? "").ToLowerInvariant();
+            string[] nichtErreichbar = new string[] {
+                "no such file or directory", "permission denied", "network is unreachable",
+                "host is unreachable", "connection refused", "connection timed out",
+                "input/output error", "too many levels of symbolic links", "bad file descriptor"
+            };
+            foreach (string m in nichtErreichbar)
+                if (text.IndexOf(m, StringComparison.Ordinal) >= 0)
+                    return Texte.AnalyseNichtErreichbar(datei, grund);
+            string[] besch = new string[] {
+                "invalid data found when processing input", "ebml header parsing failed",
+                "invalid ebml", "moov atom not found", "truncating packet"
+            };
+            foreach (string m in besch)
+                if (text.IndexOf(m, StringComparison.Ordinal) >= 0)
+                    return Texte.AnalyseBeschaedigt(datei, grund);
+            return Texte.AnalyseTechnischerFehler(datei, code, grund);
+        }
+
+        // Alte Signatur fuer Dateiinformationen: liefert nur die Spuren.
+        private List<Spur> Analysiere(string datei, out string fehler, out int kapitel, out double containerDauer)
+        {
+            AnalyseRoh roh = AnalysiereVoll(datei, out fehler);
+            if (roh == null) { kapitel = 0; containerDauer = 0; return null; }
+            kapitel = roh.Kapitel;
+            containerDauer = roh.Dauer;
+            return roh.Spuren;
+        }
+
+        // Prueft, ob die Videospur den "23,9-Hz-Bug" hat: Inhalt mit einer Standardrate
+        // (avg_frame_rate, z. B. 23,976 fps), aber Paket-Zeitstempel in einem groeberen Raster.
+        // Nutzt die Rohdaten der kombinierten Analyse (keine weiteren ffprobe-Prozesse).
+        // Rueckgabe null = kein Befund (Datei ist in Ordnung oder nicht eindeutig zuzuordnen).
+        private ZeitBefund ErmittleZeitBefund(List<Spur> spuren, AnalyseRoh roh)
+        {
+            if (spuren == null || roh == null) return null;
             int anzahlVideo = 0;
             Spur video = null;
             foreach (Spur s in spuren)
             {
-                if (s.Typ == "video" && s.Kompatibel)
+                if (s.Typ == "video" && s.Kompatibel && !s.Angehaengt)
                 {
                     anzahlVideo++;
                     if (video == null) video = s;
@@ -5844,37 +6107,19 @@ $BTNSTYLE$
             // dieser Spur neu; weitere Videospuren bleiben unangetastet.
             if (anzahlVideo != 1 || video == null) return null;
 
-            string info;
-            if (!Probe("-v error -select_streams " + video.DateiIndex
-                + " -show_entries stream=r_frame_rate,avg_frame_rate,time_base -of compact=p=0:nk=0 " + Helfer.Q(datei), out info))
-                return null;
-            string zeile = null;
-            foreach (string roh in info.Split('\n'))
-                if (roh.Trim().Length > 0) { zeile = roh.Trim(); break; }
-            if (zeile == null) return null;
-            Dictionary<string, string> f = Felder(zeile);
-            double avg = BruchRate(Feld(f, "avg_frame_rate"));
-            if (avg <= 0) avg = BruchRate(Feld(f, "r_frame_rate"));
+            double avg = BruchRate(video.AvgFrameRate);
+            if (avg <= 0) avg = BruchRate(video.RFrameRate);
             if (avg <= 0) return null;
 
             int[] ziel = StandardRate(avg);
             if (ziel == null) return null;   // avg liegt nicht nahe einer ueblichen Bildrate
 
             long tbNum, tbDen;
-            if (!Bruch(Feld(f, "time_base"), out tbNum, out tbDen) || tbNum <= 0 || tbDen <= 0) return null;
+            if (!Bruch(video.TimeBase, out tbNum, out tbDen) || tbNum <= 0 || tbDen <= 0) return null;
 
-            string rohPts;
-            if (!Probe("-v error -select_streams " + video.DateiIndex
-                + " -read_intervals \"%+#600\" -show_entries packet=pts -of csv=p=0 " + Helfer.Q(datei), out rohPts))
-                return null;
-            List<long> pts = new List<long>();
-            foreach (string roh in rohPts.Split('\n'))
-            {
-                string w = roh.Trim().TrimEnd(',').Trim();
-                if (w.Length == 0) continue;
-                long v;
-                if (long.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) pts.Add(v);
-            }
+            List<long> pts;
+            if (!roh.PaketPts.TryGetValue(video.DateiIndex, out pts) || pts == null) return null;
+            pts = new List<long>(pts);
             if (pts.Count < 24) return null;
             pts.Sort();
             List<long> abstaende = new List<long>();
@@ -5969,97 +6214,6 @@ $BTNSTYLE$
                 if (abw <= besteAbw) { besteAbw = abw; beste = r; }
             }
             return beste;
-        }
-
-        private List<Spur> Analysiere(string datei, out string fehler, out int kapitel, out double containerDauer)
-        {
-            fehler = null;
-            kapitel = 0;
-            containerDauer = 0;
-            string stdout, stderr;
-            if (!Probe("-show_entries stream=index,codec_type,codec_name,width,height,r_frame_rate,channels,channel_layout,bit_rate,duration:stream_tags=language,title,handler_name:stream_disposition=default,attached_pic,forced:format=duration -of compact=p=0:nk=0 " + Helfer.Q(datei), out stdout, out stderr))
-            {
-                string grund = ErsteZeile(stderr);
-                fehler = string.IsNullOrEmpty(grund) ? Texte.ProbeFehlt : Texte.FfprobeFehler(Path.GetFileName(datei), grund);
-                Protokoll.Schreibe(ProtokollStufe.Fehler, fehler
-                    + (string.IsNullOrEmpty(grund) ? "" : "  ffprobe: " + grund));
-                return null;
-            }
-
-            List<Spur> spuren = new List<Spur>();
-            Dictionary<string, int> zaehler = new Dictionary<string, int>();
-            foreach (string roh in stdout.Split('\n'))
-            {
-                string zeile = roh.Trim();
-                if (zeile.Length == 0) continue;
-
-                Dictionary<string, string> felder = Felder(zeile);
-                // Format-Zeile (ohne Streamindex) liefert die Containerdauer in derselben Abfrage.
-                if (!felder.ContainsKey("index"))
-                {
-                    string dauerWert;
-                    if (felder.TryGetValue("duration", out dauerWert))
-                        double.TryParse(dauerWert, NumberStyles.Float, CultureInfo.InvariantCulture, out containerDauer);
-                    continue;
-                }
-
-                string typ = Feld(felder, "codec_type") ?? "data";
-                string codec = Feld(felder, "codec_name") ?? "-";
-                int nr;
-                zaehler.TryGetValue(typ, out nr);
-                zaehler[typ] = nr + 1;
-
-                bool attached = Feld(felder, "disposition:attached_pic") == "1";
-                bool standard = Feld(felder, "disposition:default") == "1";
-                bool forced = Feld(felder, "disposition:forced") == "1";
-                int dateiIndex;
-                int.TryParse(Feld(felder, "index"), out dateiIndex);
-                string grund;
-                Spur s = new Spur();
-                s.Typ = typ;
-                s.TypNr = nr;
-                s.Codec = codec;
-                s.DateiIndex = dateiIndex;
-                s.Dauer = Zahl(Feld(felder, "duration"));
-                s.SpracheCode = Feld(felder, "tag:language");
-                s.Titel = SpurTitel(felder);
-                s.Standard = standard;
-                s.Forced = forced;
-                s.ForcedVerdacht = !forced && typ == "subtitle" && !string.IsNullOrEmpty(s.Titel)
-                    && (s.Titel.IndexOf("forced", StringComparison.OrdinalIgnoreCase) >= 0
-                        || s.Titel.IndexOf("erzwungen", StringComparison.OrdinalIgnoreCase) >= 0);
-                bool ignorierbar;
-                s.Kompatibel = IstKompatibel(typ, codec, attached, forced, out grund, out ignorierbar);
-                s.Konvertieren = typ == "subtitle" && forced && s.Kompatibel
-                    && !string.Equals(codec, "mov_text", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(codec, "tx3g", StringComparison.OrdinalIgnoreCase);
-                s.Ignorierbar = ignorierbar;
-                s.Grund = grund;
-                s.Ausgewaehlt = s.Kompatibel;
-                s.Bezeichnung = Bezeichnung(typ, nr, s.Titel);
-                if (forced && typ == "subtitle") s.Bezeichnung += " (forced)";
-                else if (s.ForcedVerdacht) s.Bezeichnung += " (forced?)";
-                // Bildbasierte Untertitel: einzelne Forced-Einblendungen sind ohne Vollanalyse
-                // nicht abschliessend pruefbar - ausdruecklich kennzeichnen.
-                if (typ == "subtitle" && !s.Kompatibel && IstBildUntertitel(codec))
-                    s.Grund = (s.Grund ?? "") + Texte.GrundBildForcedUnsicher;
-                s.Details = Details(typ, felder);
-                spuren.Add(s);
-            }
-
-            string kapitelText;
-            if (Probe("-show_entries chapter=id -of csv=p=0 " + Helfer.Q(datei), out kapitelText))
-                foreach (string zeile in kapitelText.Split('\n'))
-                    if (zeile.Trim().Length > 0) kapitel++;
-
-            bool hatVideo = false;
-            foreach (Spur s in spuren) if (s.Typ == "video" && s.Kompatibel) { hatVideo = true; break; }
-            if (!hatVideo)
-            {
-                fehler = Texte.KeinVideo;
-                return null;
-            }
-            return spuren;
         }
 
         private static string Feld(Dictionary<string, string> d, string name)

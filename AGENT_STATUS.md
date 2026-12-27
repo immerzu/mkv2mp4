@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.81.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.82.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,74 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.82 - MKV-IMPORT-FIX-001: Zuverlässiger Dateiimport, Fehlererkennung, Versions-Titel (2026-12-27)
+
+- **Ausgang:** v3.81 (`7ff91bd`). **Ziel/beanstandete Datei:** `The Only Living Boy in New York (2017).mkv`
+  auf der NAS-Freigabe (read-only untersucht, Original unverändert).
+- **Messung A01 (ffprobe direkt, alle Aufrufe Exit 0):**
+  - Datei erreichbar: 830.956.144 Bytes (792,5 MiB), Metadaten in 45 ms.
+  - Inhalt: **eine Videospur** h264, 1328x720, 24/1 fps, Dauer 5286,291667 s, mittlere Bitrate
+    1.255.276 bit/s, `time_base=1/90000`; keine Audiospur, keine Kapitel; PTS-Stichprobe 600
+    Pakete gültig (Vielfache von 3750 Ticks, kein groberes Raster als 24 fps). **Nicht beschädigt.**
+  - Einzelaufrufe der alten v3.81-Kette: Streams/Format 37.591 ms, Kapitel 22.348 ms,
+    Zeitkopf 25.820 ms, PTS600 22.103 ms = **107.862 ms Summe** (jeder Einzelaufruf < 60 s,
+    deshalb kein Fehler, aber scheinbar „passiert nichts“). Ursache sind die hohen
+    Netzwerkantwortzeiten pro neuem ffprobe-Prozess, kein Container-/Codecfehler.
+- **Korrektur v3.82:**
+  - `AnalysiereVoll`: **eine kombinierte ffprobe-Abfrage** liefert Spuren, Formatdauer, Kapitel
+    und PTS-Stichprobe (`packet=stream_index,pts`, gefiltert nach Videospur). `Spur` trägt
+    `RFrameRate/AvgFrameRate/TimeBase/Angehaengt`; `ErmittleZeitBefund` arbeitet ohne weitere
+    ffprobe-Prozesse auf diesen Rohdaten. Messung kombinierte Abfrage an der Zieldatei:
+    60,669 s direkt, 54,474 s im Release-Lauf, 71,718 s im Testlauf (Netzwerkschwankung).
+  - **Zeitlimit:** `AnalyseZeitlimitMs` = 180.000 ms nur für die kombinierte Analyseabfrage
+    (Sicherheitsreserve über dem Messwert; keine globale Erhöhung). Testoverride per Umgebung
+    `MKV2MP4_ANALYSE_TIMEOUT_MS` (nur für Tests, Mindestwert 100 ms). Bei Überschreitung:
+    klare Meldung „Analysezeit überschritten …“, Job als Fehler, nie Konvertierung.
+  - **Fehlerkategorien** (`AnalysiereFehlertext`): Zeitlimit; nicht erreichbar/nicht lesbar
+    (No such file/permission/network/I/O); beschädigt **nur** bei eindeutigen ffprobe-
+    Container-/Datenfehlern (Invalid data/EBML/moov/truncating); sonst technischer Analysefehler
+    mit ffprobe-Code. Keine unbelegte Beschädigungsbehauptung. `Auswertung`: Analysefehler hat
+    Vorrang vor Status „Vorhanden“ bei existierender Zieldatei.
+  - **Inkompatible, aber lesbare Dateien:** Hauptvideospur wird auch bei nicht MP4-fähigem Codec
+    als lesbar akzeptiert und in der Liste dargestellt; `AuswahlBestaetigt=false`, Tooltip
+    „Nicht MP4-kompatibel – Konvertierung gesperrt: …“, Start reiht sie nicht zur Konvertierung
+    ein. Leere/keine Hauptvideospur bleibt Fehler „Keine Hauptvideospur …“.
+  - **Sichtbare Fehlermeldung:** Importstatus nennt Anzahl und ersten abgewiesenen Pfad mit Grund
+    sowie ersten Fehler-Job mit Dateiname und Fehlertext; Protokoll je Pfad. Fehlerisolierung
+    pro Datei und sofortige Einzelübernahme aus v3.81 bleiben erhalten.
+  - **Titelzeile:** `Texte.FensterTitel()` = `Titel + " – v" + Helfer.ProgrammVersion()` (aus
+    Assembly-Version, keine zweite Versionsnummer). Hauptfenster initial und nach jedem
+    `StatistikAktualisieren`: `MKV → MP4 Converter – v3.82` (mit bisherigem Zähleranhang).
+    Übrige Oberfläche unverändert.
+- **Tests v3.82 (Testbuild + Release):**
+  - Release `dist\mkv2mp4_v3.82.exe`, Testfall Zieldatei einzeln per `-dateien`: Exit0,
+    54.474 ms, 16.806 Bytes Stdout, `Uebernommen (neu=1)`, Liste: Datei 792,5 MB,
+    Status „Wartet · OK“, Fehler 0. Screenshot: `1Ausgabe\MKV-IMPORT-FIX-001-v3.82.png`
+    (Titelzeile `MKV → MP4 Converter – v3.82 — 1 Datei eingelesen - 0 MP4-Dateien umgewandelt`).
+  - Testbuild v3.81→v3.82 Zieldatei einzeln: 71.718 ms, Exit0, neu1.
+  - Zeitlimit-Test (Override 100 ms, Zieldatei): ffprobe Exit -1 nach 123 ms, Meldung
+    „Zeitlimit 100 ms überschritten - Prozess beendet.“ → Kategorie Analysezeit, Job als Fehler
+    aufgenommen, nicht konvertierbar.
+  - Beschädigte lokale `kaputt.mkv` (Text statt Matroska): ffprobe Exit1 nach 32–46 ms,
+    „EBML header parsing failed … Invalid data found“ → Kategorie beschädigt, Fehler-Job mit
+    Grund, Liste zeigt „Fehler“, Fehlerzähler1.
+  - Nicht erreichbare Datei (`fehlt.mkv`, lokaler Pfad): sofort abgewiesen „nicht erreichbar“,
+    Status/Protokoll, 0 neue Jobs. `notiz.txt`: abgewiesen Endung.
+  - Automatisierte Regression `tests\ImportRegression.ps1` gegen Release: **4/4 PASS**
+    (gültige MKV inkl. Titelversion, beschädigte MKV, nicht erreichbar, nicht unterstützt),
+    ExitCode 0.
+  - Release mit Zieldatei **gemeinsam mit `The Gallerist (2026).mkv`** (`-dateien "Ziel;Gallerist"`):
+    Zieldatei Exit0 nach 44.446 ms, Gallerist Exit0 nach 178 ms, beide neu, Import
+    „2 abgelegt, 2 neu, 0 abgewiesen“, 0 Fehler.
+  - **Offen/nicht für v3.82 wiederholt:** praktischer Explorer-Drag & Drop mit der Hand
+    (v3.81 getestet; OnDrop/DateienHinzufuegen unverändert, v3.82 per `-dateien`),
+    Fehlerdatei während laufender Konvertierung, Fehler bei bereits vorhandener MP4-Zieldatei
+    praktisch, manuelle Abnahme durch den Nutzer.
+- **Build v3.82:** `dist\mkv2mp4_v3.82.exe` = `1Ausgabe\mkv2mp4_v3.82.exe`, SHA-256
+  `F1D1909D6D4D199707C52D9A7DC8E7F020152F85A1F3428B26271961D2CE5F78`, Dateiversion 3.82.0.0,
+  `mp4fpsmod.exe` daneben. Testbuild `dist\test\mkv2mp4_v3.82_test.exe`, SHA-256
+  `1A634F12DA423EB2D2259F6B70DDC5E3A0D76C7757E3EF390D1C8F08C1A983E6`.
 
 ### v3.81 - MKV-DND-FIX-001: Zuverlässiges Drag & Drop (2026-12-27)
 

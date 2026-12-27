@@ -31,7 +31,7 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   the source field (local, mapped drive or UNC/NAS). Each valid file is added to the list as soon as
   its analysis finishes; rejected paths are reported with a reason in the status line and log. Each
   file keeps its own folder; folders are read including subfolders. Optional diagnostics: `-dndlog`.
-- Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list.
+- Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list. The Windows title bar starts with the app version from the assembly, e.g. `MKV → MP4 Converter – v3.82`.
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
 - Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
   folder. Links (junctions/symlinks) are not followed.
@@ -243,7 +243,7 @@ file and is moved into place only on success.
   gültige Datei erscheint sofort nach ihrer Analyse in der Liste; abgewiesene Pfade werden mit Grund
   in Statuszeile und Protokoll gemeldet. Jede Datei behält ihren eigenen Ordner; Ordner werden
   einschließlich Unterordnern gelesen. Optionales Diagnoseprotokoll: `-dndlog` (`log\dnd_diagnose.log`).
-- Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug".
+- Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug". Die Windows-Titelzeile beginnt mit der App-Version aus der Assembly, z. B. `MKV → MP4 Converter – v3.82`. Analysefehler (Zeitüberschreitung, nicht erreichbar, beschädigt, technischer Fehler) werden mit Dateiname und Grund in Status/Protokoll gemeldet; beschädigte Dateien erscheinen als Fehler-Job und werden nie konvertiert.
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4
   bleibt in ihrem Quellordner. Verknüpfungen (Junction/Symlink) werden nicht verfolgt.
