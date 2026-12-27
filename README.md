@@ -27,8 +27,10 @@ when seeking in Kodi. One MP4 next to every MKV, portable Windows EXE.
   entries are kept). The last used folder is stored and preselected next time, even after a restart.
 - Every MP4 sits **next to its own MKV** (same name, .mp4 extension) — even when files from several
   folders are in the list together. The target field shows this fixed location.
-- Drag a folder or file anywhere onto the window — including the source field. Each file keeps its
-  own folder; folders are read including subfolders.
+- Drag one or more marked files or a folder anywhere onto the window — including the file list and
+  the source field (local, mapped drive or UNC/NAS). Each valid file is added to the list as soon as
+  its analysis finishes; rejected paths are reported with a reason in the status line and log. Each
+  file keeps its own folder; folders are read including subfolders. Optional diagnostics: `-dndlog`.
 - Counter in title bar and header: "x files loaded - y MP4 files converted", plus "· n with 23.9 Hz bug" when affected files are in the list.
 - Automatic scan after choosing a folder, plus a manual "Rescan" button.
 - Subfolders are **always scanned recursively** (no depth limit); every MP4 stays in its source
@@ -236,8 +238,11 @@ file and is moved into place only on success.
   beim nächsten Öffnen vorausgewählt, auch nach einem Neustart.
 - Jede MP4 liegt **neben ihrer eigenen MKV** (gleicher Name, Endung .mp4) — auch wenn Dateien aus
   mehreren Ordnern gemeinsam in der Liste stehen. Das Ziel-Feld zeigt diesen festen Speicherort an.
-- Ordner oder Datei per Drag und Drop irgendwo ins Fenster ziehen — auch auf die Quellzeile.
-  Jede Datei behält dabei ihren eigenen Ordner; Ordner werden einschließlich Unterordnern gelesen.
+- Eine oder mehrere markierte Dateien oder einen Ordner per Drag und Drop irgendwo ins Fenster
+  ziehen — auch in die Dateiliste und auf die Quellzeile (lokal, Netzlaufwerk oder UNC/NAS). Jede
+  gültige Datei erscheint sofort nach ihrer Analyse in der Liste; abgewiesene Pfade werden mit Grund
+  in Statuszeile und Protokoll gemeldet. Jede Datei behält ihren eigenen Ordner; Ordner werden
+  einschließlich Unterordnern gelesen. Optionales Diagnoseprotokoll: `-dndlog` (`log\dnd_diagnose.log`).
 - Zähler in Titelleiste und Kopfzeile: „x Dateien eingelesen - y MP4-Dateien umgewandelt", bei betroffenen Dateien ergänzt um „· n mit 23,9-Hz-Bug".
 - Automatisches Einlesen nach der Ordnerauswahl, „Neu einlesen" auf Knopfdruck.
 - Unterordner werden **immer vollständig rekursiv** durchsucht (keine Tiefenbegrenzung); jede MP4

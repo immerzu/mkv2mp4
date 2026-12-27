@@ -4,6 +4,13 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.81 (MKV-DND-FIX-001, 2026-12-27):** Drag & Drop wurde für mehrere markierte Dateien
+gehärtet: `OnDragOver` prüft nur Format/Effekt, `OnDrop` liest Pfade geschützt aus und meldet sofort,
+`DateienHinzufuegenArbeit` verarbeitet jeden Pfad/Datei einzeln mit Fehlerisolierung und übernimmt
+jede Datei sofort nach der Analyse in die Liste; Abweisungen und Zählwerte stehen in Status und
+Protokoll. Kein Topmost, keine Sicherheitszonen-/Registry-Änderung. Details, Testbelege und offene
+NAS-Tests: `AGENT_STATUS.md`, Abschnitt v3.81.
+
 ## Deutsch
 
 ### Ziel

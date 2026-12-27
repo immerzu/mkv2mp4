@@ -2331,6 +2331,7 @@ $BTNSTYLE$
             AllowDrop = true;
             PreviewDragOver += OnDragOver;
             PreviewDrop += OnDrop;
+            DndDiagnose.Schreibe("Fenster bereit: AllowDrop=" + AllowDrop);
             // Der Overlay-Hinweis am Spuren-Button verschwindet bei der naechsten echten
             // Mausbewegung. Die kurze Sperre verhindert, dass ein vom Popup erzeugtes
             // Move-Ereignis den Hinweis sofort wieder schliesst.
@@ -2471,25 +2472,60 @@ $BTNSTYLE$
 
         // ------------------------------------------------------------ Drag und Drop
 
+        private int _dndDragOverAnzahl;
+        private DateTime _dndDragOverLetztesLog = DateTime.MinValue;
+
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            e.Effects = DragDropEffects.None;
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-            {
-                string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (pfade != null && pfade.Length > 0)
-                    e.Effects = DragDropEffects.Copy;
-            }
+            // Nur Format und erlaubten Effekt pruefen; Dateipfade erst beim echten Drop auslesen.
+            bool hatDateien = e.Data.GetDataPresent(DataFormats.FileDrop);
+            e.Effects = hatDateien ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
+            _dndDragOverAnzahl++;
+            if (DndDiagnose.Aktiv
+                && (_dndDragOverAnzahl == 1 || (DateTime.UtcNow - _dndDragOverLetztesLog).TotalMilliseconds >= 500))
+            {
+                _dndDragOverLetztesLog = DateTime.UtcNow;
+                DndDiagnose.Schreibe("DragOver Nr. " + _dndDragOverAnzahl + ": FileDrop=" + hatDateien
+                    + ", Effects=" + e.Effects + ", Erlaubt=" + e.AllowedEffects);
+            }
         }
 
         private void OnDrop(object sender, DragEventArgs e)
         {
             e.Handled = true;
             if (_schliessenBegonnen) return;
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-            string[] pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
-            if (pfade == null || pfade.Length == 0) return;
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                DndDiagnose.Schreibe("OnDrop ohne FileDrop-Format");
+                return;
+            }
+            string[] pfade = null;
+            try
+            {
+                pfade = e.Data.GetData(DataFormats.FileDrop) as string[];
+            }
+            catch (Exception ex)
+            {
+                // Fehler beim Auslesen des OLE-Datenobjekts sichtbar machen, nicht still verwerfen.
+                DndDiagnose.Schreibe("OnDrop GetData Fehler: " + ex);
+                Protokoll.Schreibe(ProtokollStufe.Fehler, "Drag & Drop: Dateipfade nicht lesbar: " + ex.Message);
+                SetzeStatus(Texte.W("Drag & Drop fehlgeschlagen: Dateipfade nicht lesbar.",
+                    "Drag & drop failed: could not read file paths."), Helfer.Rot);
+                return;
+            }
+            if (pfade == null || pfade.Length == 0)
+            {
+                DndDiagnose.Schreibe("OnDrop: FileDrop leer");
+                return;
+            }
+            _dndDragOverAnzahl = 0;
+            DndDiagnose.Schreibe("OnDrop: " + pfade.Length + " Pfad(e), Effects=" + e.Effects
+                + ", Allowed=" + e.AllowedEffects);
+            foreach (string p in pfade) DndDiagnose.Schreibe("  Drop-Pfad: " + p);
+            Protokoll.Schreibe(ProtokollStufe.Info, "Drag & Drop angenommen: " + pfade.Length + " Pfad(e)");
+            SetzeStatus(Texte.W(pfade.Length + " Datei(en)/Ordner werden geprüft \u2026",
+                pfade.Length + " file(s)/folder(s) being checked \u2026"), Helfer.TextGrau);
 
             // Keine Dateisystemzugriffe im UI-Thread: Klassifikation, rekursive Ordnersuche und
             // Analyse laufen vollstaendig im Hintergrund (DateienHinzufuegen).
@@ -2795,34 +2831,59 @@ $BTNSTYLE$
 
             int id = _einleseId;
             CancellationToken token = _scanCts.Token;
+            DndDiagnose.Schreibe("DateienHinzufuegen: " + pfade.Length + " Pfad(e), id=" + id
+                + ", TokenAbgebrochen=" + token.IsCancellationRequested);
             Task.Run(new Action(delegate { DateienHinzufuegenArbeit(pfade, ausDrop, id, token); }));
         }
 
+        // Ergebnis einer Uebernahme in die sichtbare Liste (UI-Thread).
+        private sealed class UebernahmeErgebnis
+        {
+            public readonly List<Job> Hinzu = new List<Job>();
+            public int Neu;
+            public int Aktualisiert;
+            public int Unveraendert;
+        }
+
         // Hintergrundarbeit fuer DateienHinzufuegen: klassifiziert Pfade, durchsucht Ordner mit
-        // Abbruchpruefung, analysiert ausschliesslich exakte .mkv-Dateien und uebernimmt nur im
+        // Abbruchpruefung, analysiert ausschliesslich exakte .mkv/.mp4-Dateien und uebernimmt nur im
         // noch gueltigen Einlesevorgang (gleiche ID, nicht abgebrochen, nicht geschlossen).
+        // Jede Datei wird einzeln analysisert, einzeln sofort in die Liste uebernommen und ein
+        // Fehler einer Datei verwirft die uebrigen gueltigen Dateien nicht.
         private void DateienHinzufuegenArbeit(string[] pfade, bool ausDrop, int id, CancellationToken token)
         {
             try
             {
+                DndDiagnose.Schreibe("Arbeit Start: " + pfade.Length + " Pfad(e), id=" + id + ", Drop=" + ausDrop);
                 token.ThrowIfCancellationRequested();
-                if (id != _einleseId) return;
+                if (id != _einleseId) { DndDiagnose.Schreibe("Arbeit verworfen: id " + id + " != " + _einleseId); return; }
 
                 List<string> dateien = new List<string>();
                 List<string> ordner = new List<string>();
+                List<string> abgewiesen = new List<string>();
                 foreach (string p in pfade)
                 {
                     if (token.IsCancellationRequested || id != _einleseId) return;
-                    if (string.IsNullOrEmpty(p)) continue;
-                    if (Directory.Exists(p)) ordner.Add(p);
-                    else if (File.Exists(p)) dateien.Add(p);
+                    if (string.IsNullOrEmpty(p)) { abgewiesen.Add("(leerer Pfad)"); continue; }
+                    bool istOrdner = false, istDatei = false;
+                    try { istOrdner = Directory.Exists(p); } catch { }
+                    if (istOrdner) { ordner.Add(p); DndDiagnose.Schreibe("  Ordner: " + p); continue; }
+                    try { istDatei = File.Exists(p); } catch { }
+                    if (istDatei) { dateien.Add(p); DndDiagnose.Schreibe("  Datei: " + p); continue; }
+                    abgewiesen.Add(p + " (nicht gefunden oder nicht erreichbar)");
+                    DndDiagnose.Schreibe("  Abgewiesen (nicht erreichbar): " + p);
                 }
 
                 List<string> gefunden = new List<string>();
                 HashSet<string> gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string f in dateien)
                 {
-                    if (!IstQuelldatei(f)) continue;
+                    if (!IstQuelldatei(f))
+                    {
+                        abgewiesen.Add(f + " (nicht unterstuetzt: " + (Path.GetExtension(f) ?? "") + ")");
+                        DndDiagnose.Schreibe("  Abgewiesen (Endung): " + f);
+                        continue;
+                    }
                     string key = Helfer.PfadSchluessel(f);
                     if (gesehen.Add(key)) gefunden.Add(f);
                 }
@@ -2846,6 +2907,7 @@ $BTNSTYLE$
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
                     {
+                        abgewiesen.Add(o + " (Ordner nicht lesbar: " + ex.Message + ")");
                         Protokoll.Schreibe(ProtokollStufe.Warnung, "Ordner nicht lesbar: " + o + ": " + ex.Message);
                     }
                 }
@@ -2856,32 +2918,92 @@ $BTNSTYLE$
                     if (ordner.Count > 0) quelleAnzeige = ordner[0];
                     else if (dateien.Count > 0)
                     {
-                        string q = Path.GetDirectoryName(dateien[0]);
-                        if (!string.IsNullOrEmpty(q)) quelleAnzeige = q;
+                        try { quelleAnzeige = Path.GetDirectoryName(dateien[0]); } catch { }
                     }
                 }
-                if (dateien.Count == 0 && ordner.Count == 0) return;
+                if (!string.IsNullOrEmpty(quelleAnzeige))
+                {
+                    AufUi(delegate
+                    {
+                        if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                        _txtQuelle.Text = quelleAnzeige;
+                    });
+                }
+                if (dateien.Count == 0 && ordner.Count == 0)
+                {
+                    // Nichts verwertbar: Grund sichtbar machen statt still zu verwerfen.
+                    if (abgewiesen.Count > 0)
+                    {
+                        AufUi(delegate
+                        {
+                            if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                            ImportAbschluss(new UebernahmeErgebnis(), abgewiesen, ausDrop, pfade.Length);
+                        });
+                    }
+                    return;
+                }
 
-                List<Job> erzeugt = new List<Job>();
+                UebernahmeErgebnis gesamt = new UebernahmeErgebnis();
                 foreach (string f in gefunden)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (id != _einleseId) return;
-                    Job j = ErzeugeJob(f);
-                    if (j != null) erzeugt.Add(j);
+                    if (id != _einleseId) { DndDiagnose.Schreibe("Arbeit verworfen vor " + f); return; }
+                    Job j = null;
+                    try { j = ErzeugeJob(f); }
+                    catch (Exception ex)
+                    {
+                        // Eine fehlerhafte Datei darf die uebrigen Dateien des Drops nicht verwerfen.
+                        abgewiesen.Add(f + " (" + ex.Message + ")");
+                        DndDiagnose.Schreibe("  Analyse-Ausnahme: " + f + ": " + ex.Message);
+                        continue;
+                    }
+                    if (j == null)
+                    {
+                        string grund = !IstQuelldatei(f)
+                            ? "nicht unterstuetzt"
+                            : "nicht lesbar oder nicht erreichbar";
+                        abgewiesen.Add(f + " (" + grund + ")");
+                        DndDiagnose.Schreibe("  Abgewiesen (" + grund + "): " + f);
+                        continue;
+                    }
+                    if (token.IsCancellationRequested || id != _einleseId) return;
+
+                    // Sofort nach der Analyse genau diese Datei in die Liste uebernehmen, damit
+                    // bei langsamen Netzwerkzugriffen nicht alle Dateien bis zum Batch-Ende warten.
+                    UebernahmeErgebnis einzeln = null;
+                    List<Job> eine = new List<Job>();
+                    eine.Add(j);
+                    AufUi(delegate
+                    {
+                        if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
+                        einzeln = HinzugefuegtUebernehmen(eine, id, false, false);
+                    });
+                    if (token.IsCancellationRequested || id != _einleseId) return;
+                    if (einzeln != null)
+                    {
+                        gesamt.Hinzu.AddRange(einzeln.Hinzu);
+                        gesamt.Neu += einzeln.Neu;
+                        gesamt.Aktualisiert += einzeln.Aktualisiert;
+                        gesamt.Unveraendert += einzeln.Unveraendert;
+                        DndDiagnose.Schreibe("  Uebernommen: " + f + " (neu=" + einzeln.Neu
+                            + ", aktualisiert=" + einzeln.Aktualisiert + ", unveraendert=" + einzeln.Unveraendert + ")");
+                    }
                 }
                 if (token.IsCancellationRequested || id != _einleseId) return;
 
                 AufUi(delegate
                 {
                     if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
-                    if (ausDrop && !string.IsNullOrEmpty(quelleAnzeige)) _txtQuelle.Text = quelleAnzeige;
-                    HinzugefuegtUebernehmen(erzeugt, id);
+                    ImportAbschluss(gesamt, abgewiesen, ausDrop, pfade.Length);
                 });
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                DndDiagnose.Schreibe("Arbeit abgebrochen (id=" + id + ")");
+            }
             catch (Exception ex)
             {
+                DndDiagnose.Schreibe("Arbeit Fehler (id=" + id + "): " + ex);
                 if (token.IsCancellationRequested || id != _einleseId) return;
                 AufUi(delegate
                 {
@@ -2890,6 +3012,45 @@ $BTNSTYLE$
                     Protokoll.Schreibe(ProtokollStufe.Fehler, "Hinzufuegen fehlgeschlagen: " + ex.Message);
                 });
             }
+        }
+
+        // Schliesst einen Drop bzw. eine Zugabe ab: eine Statuszeile fuer den gesamten Vorgang,
+        // Protokoll der abgewiesenen Pfade und einmalig der Hinweis-Dialog fuer den 23,9-Hz-Bug.
+        private void ImportAbschluss(UebernahmeErgebnis ges, List<string> abgewiesen, bool ausDrop, int abgelegt)
+        {
+            int abw = abgewiesen != null ? abgewiesen.Count : 0;
+            string statusText;
+            if (ges.Neu > 0) statusText = Texte.Hinzugefuegt(ges.Neu);
+            else if (ges.Aktualisiert > 0) statusText = Texte.W("Datei geändert und neu analysiert.", "File changed and re-analyzed.");
+            else if (ges.Unveraendert > 0)
+                statusText = Texte.W(ges.Unveraendert + " Datei(en) bereits in der Liste.",
+                    ges.Unveraendert + " file(s) already in the list.");
+            else statusText = Texte.NichtsHinzugefuegt;
+            if (ges.Neu > 0 && ges.Unveraendert > 0)
+                statusText += Texte.W(" " + ges.Unveraendert + " bereits vorhanden.",
+                    " " + ges.Unveraendert + " already present.");
+            if (ges.Neu > 0 && ges.Aktualisiert > 0)
+                statusText += Texte.W(" " + ges.Aktualisiert + " aktualisiert.",
+                    " " + ges.Aktualisiert + " updated.");
+            if (abw > 0)
+                statusText += Texte.W(" " + abw + " Datei(en) abgewiesen.",
+                    " " + abw + " file(s) rejected.");
+            statusText += BugStatusText(ges.Hinzu);
+            Brush farbe = ges.Neu > 0 ? Helfer.TextGrau
+                : (abw > 0 && ges.Aktualisiert == 0 ? Helfer.Rot : Helfer.Grau);
+            SetzeStatus(statusText, farbe);
+
+            if (abgewiesen != null)
+            {
+                foreach (string a in abgewiesen)
+                    Protokoll.Schreibe(ProtokollStufe.Warnung, "Abgewiesen: " + a);
+            }
+            string summe = "Import " + (ausDrop ? "per Drag & Drop" : "per Zugabe") + ": " + abgelegt
+                + " abgelegt, " + ges.Neu + " neu, " + ges.Aktualisiert + " aktualisiert, "
+                + ges.Unveraendert + " bereits vorhanden, " + abw + " abgewiesen";
+            Protokoll.Schreibe(abw > 0 && ges.Neu == 0 && ges.Aktualisiert == 0 ? ProtokollStufe.Warnung : ProtokollStufe.Info, summe);
+            DndDiagnose.Schreibe(summe);
+            BugHinweisDialog(ges.Hinzu);
         }
 
         // Fuehrt eine UI-Aktion aus der Hintergrundarbeit aus. Nur ein abgebrochener/shutdown-bedingter
@@ -2911,13 +3072,17 @@ $BTNSTYLE$
         }
 
         // Uebernimmt die im Hintergrund analysierten Dateien in die Liste (UI-Thread).
-        private void HinzugefuegtUebernehmen(List<Job> erzeugt, int id)
+        // dialogAnzeigen/statusAnzeigen sind fuer die Einzeluebernahme waehrend eines Drops
+        // abgeschaltet; dort erfolgen Status und Dialog einmal im ImportAbschluss.
+        private UebernahmeErgebnis HinzugefuegtUebernehmen(List<Job> erzeugt, int id,
+            bool dialogAnzeigen = true, bool statusAnzeigen = true)
         {
-            if (_schliessenBegonnen) return;
-            if (id != _einleseId) return;
+            if (_schliessenBegonnen) return null;
+            if (id != _einleseId) return null;
+            UebernahmeErgebnis ergebnis = new UebernahmeErgebnis();
             int neu = 0;
             int aktualisiert = 0;
-            List<Job> hinzu = new List<Job>();
+            List<Job> hinzu = ergebnis.Hinzu;
             foreach (Job j in erzeugt)
             {
                 if (j == null || string.IsNullOrEmpty(j.Quelle)) continue;
@@ -2947,6 +3112,8 @@ $BTNSTYLE$
                     if (!geaendert || altAktiv)
                     {
                         if (_einleseLaeuft) _zusatzJobs[key] = j;
+                        ergebnis.Unveraendert++;
+                        DndDiagnose.Schreibe("  Bereits vorhanden: " + j.Quelle);
                         continue;
                     }
                     WarteschlangeEntfernen(alt);
@@ -3013,19 +3180,27 @@ $BTNSTYLE$
             _anzahlGesamt = _alleJobs.Count;
             _lblMkvKopf.Text = Texte.MitAnzahl(Texte.MkvKopf, _anzahlGesamt);
             StatistikAktualisieren();
-            string statusText = neu > 0 ? Texte.Hinzugefuegt(neu)
-                : aktualisiert > 0 ? Texte.W("Datei geändert und neu analysiert.", "File changed and re-analyzed.")
-                : Texte.NichtsHinzugefuegt;
-            statusText += BugStatusText(hinzu);
-            SetzeStatus(statusText, neu > 0 ? Helfer.TextGrau : Helfer.Grau);
+            ergebnis.Neu = neu;
+            ergebnis.Aktualisiert = aktualisiert;
+            if (statusAnzeigen)
+            {
+                string statusText = neu > 0 ? Texte.Hinzugefuegt(neu)
+                    : aktualisiert > 0 ? Texte.W("Datei geändert und neu analysiert.", "File changed and re-analyzed.")
+                    : ergebnis.Unveraendert > 0
+                        ? Texte.W(ergebnis.Unveraendert + " Datei(en) bereits in der Liste.", ergebnis.Unveraendert + " file(s) already in the list.")
+                        : Texte.NichtsHinzugefuegt;
+                statusText += BugStatusText(hinzu);
+                SetzeStatus(statusText, neu > 0 ? Helfer.TextGrau : Helfer.Grau);
+            }
             if (neu > 0)
                 Protokoll.Schreibe(ProtokollStufe.Info, neu + " Datei(en) hinzugefuegt (" + _anzahlGesamt + " im Lauf)");
             if (aktualisiert > 0)
                 Protokoll.Schreibe(ProtokollStufe.Warnung, aktualisiert + " geänderte Datei(en) neu analysiert und ersetzt");
-            BugHinweisDialog(hinzu);
+            if (dialogAnzeigen) BugHinweisDialog(hinzu);
             if (_laeuft && !_pausiert) StarteNaechsten();
             _pruefungStopp = false;
             AudioPruefungEinreihen(hinzu);
+            return ergebnis;
         }
 
         // Entf in der fokussierten Dateiliste: markierte, nicht laufende Dateien aus der Liste
@@ -8776,6 +8951,33 @@ $BTNSTYLE$
         }
     }
 
+    // Optionales Diagnoseprotokoll fuer Drag & Drop, nur mit Kommandozeile -dndlog aktiv.
+    // Schreibt sofort (nicht erst nach einem Lauf) nach log\dnd_diagnose.log im Programmordner.
+    internal static class DndDiagnose
+    {
+        public static volatile bool Aktiv;
+        private static readonly object Sperre = new object();
+
+        public static void Schreibe(string text)
+        {
+            if (!Aktiv || string.IsNullOrEmpty(text)) return;
+            try
+            {
+                string basis = Helfer.ProgrammOrdner();
+                if (string.IsNullOrEmpty(basis)) return;
+                string ordner = Path.Combine(basis, "log");
+                lock (Sperre)
+                {
+                    Directory.CreateDirectory(ordner);
+                    string zeile = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                        + " [" + Process.GetCurrentProcess().Id + "] " + text + Environment.NewLine;
+                    File.AppendAllText(Path.Combine(ordner, "dnd_diagnose.log"), zeile, new UTF8Encoding(false));
+                }
+            }
+            catch { }
+        }
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -8795,6 +8997,7 @@ $BTNSTYLE$
                 else if (string.Equals(args[i], "-alle", StringComparison.OrdinalIgnoreCase)) alleSpuren = true;
                 else if (string.Equals(args[i], "-dateien", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) dateienArg = args[++i];
                 else if (string.Equals(args[i], "-sprache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) Texte.Setze(args[++i]);
+                else if (string.Equals(args[i], "-dndlog", StringComparison.OrdinalIgnoreCase)) DndDiagnose.Aktiv = true;
             }
 
             try

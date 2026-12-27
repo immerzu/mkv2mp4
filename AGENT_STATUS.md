@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-26, v3.78.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.81.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -22,7 +22,60 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
 
-### v3.74 — 23,9-Hz-Bug: Erkennung, Hinweis, Korrektur per mp4fpsmod; MP4 als Quelle (Auftrag 2026-12-26)
+### v3.81 - MKV-DND-FIX-001: Zuverlässiges Drag & Drop (2026-12-27)
+
+- **Ausgang:** v3.78 (`255f9e3`). Die uncommitteten Zwischenbauten v3.79/v3.80 (Topmost-Experimente)
+  sind verworfen; v3.81 enthält **keine** Topmost-Manipulation. Ein Diff-Backup der uncommitteten
+  v3.80 lag unter `%TEMP%\mkv2mp4_v380_uncommitted_backup.patch` (temporär, nicht im Repo).
+- **Diagnose `-dndlog`:** optionales Sofortprotokoll `log\dnd_diagnose.log` neben der EXE
+  (`DndDiagnose`), protokolliert DragOver/OnDrop/Pfade/Arbeit/Übernahme mit Zeitstempeln. Ohne
+  `-dndlog` keine Datei. Keine Registry-/Zonen-/Sicherheitsänderungen.
+- **Befunde (Testbuild v3.81, echte Explorer-Drops per SendInput, Maus linkshändig → primäre
+  Zieh-Taste rechts):**
+  - Lokal 1 Datei: 1 Pfad angenommen, 1 neu, Zeit ca. 0,2 s nach Drop.
+  - Lokal 3 markierte Dateien: 3 Pfade angenommen, 3 neu, sofort einzeln in der Liste; nach
+    ca. 2,6 s Gesamtstand 4.
+  - Mischung 3 (`kaputt.mkv`, `lokal_drei.mkv`, `notiz.txt`): 2 neu (`kaputt.mkv` als Fehler-Job
+    mit Grund, `lokal_drei.mkv` gültig), 1 abgewiesen (`notiz.txt`, nicht unterstützte Endung),
+    Status/Protokoll melden die Abweisung; keine stillen Verluste.
+  - Wiederholungs-Drop derselben 3: 0 neu, 1 aktualisiert (Fehler-Job erneut analysiert),
+    1 bereits vorhanden, 1 abgewiesen; Liste bleibt bei 6.
+  - NAS `\\NAS\NAS-Share\VU_avi`, 3 markiert (`The Gallerist (2026).mkv`,
+    `The Only Living Boy in New York (2017).mkv`, `Gregs Tagebuch … (2026).mkv`): OnDrop erhielt
+    alle 3 UNC-Pfade; `The Gallerist` war nach ca. 1,2 s in der Liste, die weitere Analyse des
+    zweiten großen NAS-Files zog sich (ffprobe-Prozesse mit langen Wartezeiten). Der Testprozess
+    wurde vor Abschluss vom Nutzer geschlossen; **NASTest mit genau 2 Dateien, 10 Dateien und
+    mehrere Drops hintereinander sind für v3.81 offen**. Für v3.78 war ein automatisierter
+    Mehrfach-Drop derselben zwei NAS-Dateien erfolgreich (2 Dateien eingelesen).
+  - **Windows-Sicherheitsdialog:** Bei einem Drag vom UNC-Pfad (3 Dateien inkl. `Gregs Tagebuch …`)
+    zeigte der Explorer (pid 22456, „Windows-Sicherheit“) die Attachment-Manager-Warnung
+    „Durch diese Dateien entstehen möglicherweise Risiken …“. Das ist eine Windows-Abfrage der
+    Sicherheitszone für UNC-IP-Pfade, keine App-Eigenheit; keine automatische Bestätigung, keine
+    Umgehung eingebaut. Ob sie bei den zwei Dateien des Nutzers erscheint, ist nicht abschließend
+    geklärt.
+  - Frühere Deutungen (maximierter Explorer, Dauer-Topmost, „muss ins Textfeld“) waren nicht
+    tragfähig und sind verworfen.
+- **Code v3.81:**
+  - `OnDragOver`: nur Format-/Effektprüfung (`GetDataPresent(FileDrop)` → Copy), kein `GetData`
+    und keine Dateisystemzugriffe pro DragOver.
+  - `OnDrop`: `GetData` in try/catch; leere/ungültige Daten sichtbar melden; sofort Protokoll
+    „Drag & Drop angenommen: n Pfad(e)“ und Status „n Datei(en)/Ordner werden geprüft …“; Übergabe
+    an `DateienHinzufuegen` (Hintergrund).
+  - `DateienHinzufuegenArbeit`: klassifiziert jeden Pfad (Ordner/Datei/nicht erreichbar/nicht
+    unterstützt), analysiert jede gültige Datei einzeln mit try/catch, übernimmt sie sofort nach
+    der Analyse per UI-Dispatcher in die Liste (`HinzugefuegtUebernehmen` einzeln, ohne Einzel-
+    Status/Dialog), sammelt Zähler und zeigt am Ende einmal `ImportAbschluss` (Status mit neu,
+    aktualisiert, bereits vorhanden, abgewiesen; Protokoll je Abweisung; ein einmaliger
+    Bug-Hinweis-Dialog). Netzwerk/ffprobe bleiben außerhalb des UI-Threads; `_einleseId`,
+    `_scanCts`, Analyse-Cache, Quellenschutz und Abbruch unverändert erhalten.
+- **Build v3.81:** `dist\mkv2mp4_v3.81.exe` = `1Ausgabe\mkv2mp4_v3.81.exe`, SHA-256
+  `ACDA19A1464BC2B64EB1A0C420B8DDF25F1EEDAB85BD09C1D969CCB987CC585C`, `mp4fpsmod.exe` daneben.
+  Testbuild `dist\test\mkv2mp4_v3.81_test.exe` (SHA-256 `C91FFE529B5432B5A371E20C1028A2115FE9C2942014A3EFDA8BCB311C21AFCA`).
+- **Offen:** Manuelle Abnahme durch den Nutzer; vollständige NAS-Matrix (2, 10, gemischt, mehrere
+  Drops, nach Abbruch, verschiedene Fensterbereiche) für v3.81; Klärung/Umfang des Windows-
+  Sicherheitsdialogs bei UNC-Drops. Kein Erfolg behauptet für nicht geprüfte Szenarien.
+
+### v3.74 - 23,9-Hz-Bug: Erkennung, Hinweis, Korrektur per mp4fpsmod; MP4 als Quelle (Auftrag 2026-12-26)
 
 **Anlass:** Spaceballs (1987).mp4 (Kodi/Fire-TV-Cube; Testdatei = lokale Kopie, identisch mit der
 NAS-Datei): 23,976 fps Inhalt, aber PTS im 30-fps-Raster (33,3/66,7 ms);
