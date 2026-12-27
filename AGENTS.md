@@ -129,7 +129,7 @@ mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-
 RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
 seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
 gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
-Stand 2026-12-27: letztes Release `v3.43` (2026-12-02), lokaler Stand `v3.89` (nicht veröffentlicht).
+Stand 2026-12-27: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.89`.
 Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und wird ausschließlich am
 Release gehandelt.
 

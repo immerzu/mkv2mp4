@@ -22,7 +22,7 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
 
-### Bereinigung 2026-12-27 (Stand v3.89, kein neues Release)
+### Bereinigung 2026-12-27 (Stand v3.89; kein Release durch die Bereinigung)
 
 - **Entfernt (Arbeitsreste, nicht versioniert):** `%TEMP%\opencode\mkv2mp4_fix` (40 Dateien,
   1051,5 MB Testdaten), `dist\test\` (40 Dateien: Testbuilds v3.62-v3.88 samt mp4fpsmod-Kopie und
@@ -44,16 +44,19 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   Testläufe, mp4fpsmod in der Umgebung, Klarstellung zu Release-Bodies (nur Angaben, die für die
   veröffentlichte EXE zutreffen); `RELEASE_NOTES.md`: 23,9-Hz-Bug, MP4-Quelle, Dateien ohne Tonspur,
   mp4fpsmod (EN/DE/RU); `README.md`: ohne-Tonspur-Bullet (EN/DE/RU), doppelte Post-check-Zeile
-  entfernt, Status-Zeile (letztes Release v3.43 vom 2026-12-02, Entwicklung v3.89 nicht
-  veröffentlicht), mp4fpsmod in den RU-Voraussetzungen. Zusätzlich beim Abschluss: `README.md`
+  entfernt, Status-Zeile (seinerzeit letztes Release v3.43 vom 2026-12-02, Entwicklung v3.89
+  nicht veröffentlicht; inzwischen v3.89 veröffentlicht), mp4fpsmod in den RU-Voraussetzungen.
+  Zusätzlich beim Abschluss: `README.md`
   Titelbeispiele v3.89, Quellen MKV/MP4, „nicht still überschrieben“ (EN/DE), Aufbau-Tabelle um
   `tests/` und `RELEASE_NOTES.md` ergänzt; `HANDOVER.md` Stand-Überschriften als Basis v3.74 mit
   Nachträgen; `RELEASE_NOTES.md` Statuswerte „OK (nur nach Prüfung)/ungeprüft/Bug“ und
   Überschreiben-Rückfrage (EN/DE/RU).
-- **Veröffentlichungsstand:** unverändert letztes GitHub-Release **v3.43** (2026-12-02; Body passt
-  zu v3.43, kein Nachziehen mit v3.74+-Funktionen, kein neues Release ohne Freigabe). Keine Wiki,
-  keine offenen Issues, 0 Actions-Workflows; GitHub-Repo-Beschreibung auf den aktuellen
-  Funktionsumfang korrigiert (vorher nur „mkv2mp4“). `origin/main` = `HEAD` (nach Push geprüft).
+- **Veröffentlichungsstand:** Auf Freigabe des Nutzers GitHub-Release **v3.89** angelegt
+  (2026-12-27): Titel `v3.89`, Body `RELEASE_NOTES.md`, Asset `mkv2mp4_v3.89.exe` (848896 Bytes,
+  SHA-256 `99BF3C7ED370ED8C5E1200C955A291EE957FB4CFCB7D65E439E5A0139DBCD028`), Tag `v3.89` zeigt
+  auf `608001e` (`main`). Vorheriges Release war v3.43 (unverändert). Keine Wiki, keine offenen
+  Issues, 0 Actions-Workflows; GitHub-Repo-Beschreibung auf den aktuellen Funktionsumfang
+  korrigiert (vorher nur „mkv2mp4“). `origin/main` = `HEAD` (nach Push geprüft).
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.

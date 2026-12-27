@@ -7,8 +7,7 @@ when seeking in Kodi. One MP4 next to every source, portable Windows EXE.
 
 **Download:** https://github.com/immerzu/mkv2mp4/releases/latest
 
-**Status:** Latest published release is **v3.43** (2026-12-02, old feature set). Development in this
-repository has continued since (currently v3.89, not released).
+**Status:** Latest published release is **v3.89** (2026-12-27).
 
 ---
 
