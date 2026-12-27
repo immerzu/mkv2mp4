@@ -4,6 +4,16 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.84 (MKV-IMPORT-FIX-001B, 2026-12-27):** Ungeprüfte MP4-Dateien werden sichtbar als
+`Auswahl · 23,9-Hz ungeprüft` aufgenommen und sind von allen Konvertierungspfaden ausgeschlossen;
+nur nachweislich unauffällige MP4 wird übersprungen. Die Paketzählung erfasst jedes gelesene Paket
+(auch `pts=N/A`), die gezielte PTS-Nachanalyse nutzt das 180-s-Importlimit, und ungeprüfte
+Ergebnisse werden weder gecacht noch beim erneuten Import als aktuell behalten. Konvertierbarkeit
+wird vor Status-/Warteschlangenänderungen geprüft; Fehler-Jobs bleiben Fehler und werden nie
+eingereiht, laufende Konvertierungsfehler bleiben wiederholbar. `-autostart` wirkt jetzt auch mit
+`-dateien`; `-ueberschreiben`/`-behalten` gelten in Reihenfolge (letzte Option gewinnt).
+Details/Messwerte: `AGENT_STATUS.md` v3.84; automatisierte Regression `tests\ImportRegression.ps1`.
+
 **Nachtrag v3.83 (MKV-IMPORT-FIX-001A, 2026-12-27):** 23,9-Hz-Erkennung ist dreiwertig
 (`ZeitBefund.Geprueft`): Bei Mehrspurdateien wird die Video-PTS-Stichprobe gezielt nachgeholt, wenn
 die kombinierte 600-Pakete-Abfrage zu wenige Video-Pakete liefert; nicht abschliessend pruefbare

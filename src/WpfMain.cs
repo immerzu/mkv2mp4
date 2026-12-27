@@ -330,6 +330,7 @@ namespace Mkv2Mp4
         public static string OkKurz { get { return "OK"; } }
         public static string UngeprueftKurz { get { return W("23,9-Hz ungeprüft", "23.9 Hz unchecked"); } }
         public static string ZeitNichtPruefbar { get { return W("23,9-Hz-Prüfung nicht abschließend möglich (zu wenige Video-Zeitstempel oder fehlende Metadaten) – kein OK-Nachweis.", "23.9 Hz check could not be completed (too few video timestamps or missing metadata) – not verified OK."); } }
+        public static string Mp4NichtBestaetigt { get { return W("MP4 ohne bestätigten 23,9-Hz-Rasterfehler – keine Konvertierung/Reparatur freigegeben.", "MP4 without confirmed 23.9 Hz grid defect – conversion/repair not approved."); } }
         public static string BugDialogTitel { get { return W("23,9-Hz-Bug erkannt", "23.9 Hz bug detected"); } }
         public static string BugDialogText(List<string> namen, int inOrdnung)
         {
@@ -962,6 +963,12 @@ namespace Mkv2Mp4
         // true = Stichprobe war ausreichend und die Pruefung ist abgeschlossen (Betroffen oder
         // nachweislich kein Rasterfehler). false = nicht abschliessend pruefbar, nie als "OK" zeigen.
         public bool Geprueft { get; set; }
+        // Unterscheidbarer technischer Pruefstatus fuer Protokoll/Diagnose:
+        // betroffen, geprueft_ok, zu_wenige_video_pts, nachanalyse_zeitlimit,
+        // nachanalyse_fehler, keine_kompatible_hauptvideospur, mehrere_hauptvideospuren,
+        // metadaten_rundenrate_fehlt, metadaten_timebase_fehlt, kein_eindeutiges_raster,
+        // muster_nicht_eindeutig.
+        public string PruefCode { get; set; }
         public int P { get; set; }
         public int Q { get; set; }
         public double AvgFps { get; set; }
@@ -2232,6 +2239,9 @@ $BTNSTYLE$
         private bool _laeuft;
         private string _startQuelle;
         private bool _autostart;
+        // Einmalige CLI-Freigabe: -autostart zusammen mit -dateien startet nach dem Import des
+        // Startstapels (auch nach dem Hinweis-Dialog), nicht bei spaeteren manuellen Zugaben.
+        private bool _autostartDateienAusstehend;
         private bool? _ueberschreiben;
         private string[] _startDateien;
         private bool _alleSpuren;
@@ -2279,6 +2289,7 @@ $BTNSTYLE$
             _ueberschreiben = ueberschreiben;
             _alleSpuren = alleSpuren;
             _startDateien = dateien;
+            _autostartDateienAusstehend = autostart && dateien != null && dateien.Length > 0;
 
             _ffmpeg = Helfer.FindTool("ffmpeg");
             _ffprobe = Helfer.FindTool("ffprobe");
@@ -2724,7 +2735,14 @@ $BTNSTYLE$
                             }
                         }
                         catch (Exception ex) { frisch = null; roh = null; fehler = ex.Message; }
-                        if (frisch != null) frischerBefund = ErmittleZeitBefund(f, frisch, roh);
+                        if (frisch != null)
+                        {
+                            frischerBefund = ErmittleZeitBefund(f, frisch, roh);
+                            DndDiagnose.Schreibe("Zeitpruefung: " + f + ": Geprueft="
+                                + (frischerBefund != null && frischerBefund.Geprueft)
+                                + ", Betroffen=" + (frischerBefund != null && frischerBefund.Betroffen)
+                                + ", Code=" + (frischerBefund != null ? frischerBefund.PruefCode : "null"));
+                        }
 
                         // Dateizustand nach der Analyse ausserhalb der Cache-Sperre pruefen.
                         long nachGroesse; DateTime nachMtime;
@@ -2757,7 +2775,11 @@ $BTNSTYLE$
                         List<Spur> ergebnisSpuren = KopieListe(frisch);
                         lock (_analyseCacheLock)
                         {
-                            if (versuchErfolg)
+                            // Nur vollstaendig gepruefte Analysen cachen. Eine voruebergehend
+                            // fehlgeschlagene PTS-Nachanalyse (ungeprueft) darf den erneuten
+                            // Import derselben unveraenderten Datei nicht dauerhaft blockieren.
+                            bool cacheFaehig = versuchErfolg && frischerBefund != null && frischerBefund.Geprueft;
+                            if (cacheFaehig)
                             {
                                 AnalyseCacheEintrag neu = new AnalyseCacheEintrag();
                                 neu.Groesse = versuchGroesse;
@@ -2812,9 +2834,10 @@ $BTNSTYLE$
             // MP4-Quellen werden nur zur Reparatur eines erkannten Rasterfehlers aufgenommen.
             // Eine unauffaellige MP4 ergibt keinen neuen Job (die Quelle bleibt unangetastet).
             bool istMp4 = string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase);
-            // Nur eine lesbare, unauffaellige MP4 ergibt keinen Job. Eine Analysefehler-MP4
-            // (spuren == null) wird dagegen als Fehler-Job mit Grund gemeldet.
-            if (istMp4 && spuren != null && (befund == null || !befund.Betroffen)) return null;
+            // Nur eine nachweislich geprüfte, unauffaellige MP4 ergibt keinen Job. Eine ungeprüfte
+            // oder Analysefehler-MP4 wird sichtbar aufgenommen (gekennzeichnet bzw. Fehler-Job),
+            // damit sie weder still verschwindet noch faelschlich als fehlerfrei gilt.
+            if (istMp4 && spuren != null && befund != null && befund.Geprueft && !befund.Betroffen) return null;
 
             Job j = new Job();
             j.Quelle = f;
@@ -2876,14 +2899,15 @@ $BTNSTYLE$
                     if (s.Typ == "subtitle") j.Untertitel++;
                     if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                 }
-                j.AuswahlBestaetigt = alleKompatibel;
+                bool mp4ReparaturBestaetigt = !istMp4 || (befund != null && befund.Betroffen);
+                j.AuswahlBestaetigt = alleKompatibel && mp4ReparaturBestaetigt;
                 if (nichtKonvertierbar.Length > 0)
                     j.Hinweis = Texte.W("Nicht MP4-kompatibel – Konvertierung gesperrt: ",
                         "Not MP4-compatible – conversion blocked: ") + nichtKonvertierbar.ToString();
                 // Vorhanden hat nur fuer tatsaechlich konvertierbare Dateien Vorrang. Nicht
                 // konvertierbare (z. B. inkompatibler Hauptvideocodec) bleiben als Auswahl
                 // sichtbar und gelangen nie in eine Ueberschreibabfrage oder Konvertierung.
-                if (!alleKompatibel || !HatKonvertierbareHauptspur(j))
+                if (!j.AuswahlBestaetigt || !HatKonvertierbareHauptspur(j))
                     j.Status = JobStatus.Auswahl;
                 else if (File.Exists(j.Ziel)) { j.Status = JobStatus.Vorhanden; j.Prozent = 0; }
             }
@@ -2896,6 +2920,8 @@ $BTNSTYLE$
             {
                 j.Hinweis = string.IsNullOrEmpty(j.Hinweis)
                     ? Texte.ZeitNichtPruefbar : j.Hinweis + "\n" + Texte.ZeitNichtPruefbar;
+                if (istMp4)
+                    j.Hinweis += "\n" + Texte.Mp4NichtBestaetigt;
             }
             return j;
         }
@@ -3084,6 +3110,11 @@ $BTNSTYLE$
                 {
                     if (_schliessenBegonnen || token.IsCancellationRequested || id != _einleseId) return;
                     ImportAbschluss(gesamt, abgewiesen, ausDrop, pfade.Length);
+                    if (_autostartDateienAusstehend)
+                    {
+                        _autostartDateienAusstehend = false;
+                        if (!_laeuft && _jobs.Count > 0) Starten();
+                    }
                 });
             }
             catch (OperationCanceledException)
@@ -3203,7 +3234,11 @@ $BTNSTYLE$
                     // nicht als gueltiger Bestand: ein erneuter Versuch aktualisiert sie, auch
                     // wenn Groesse und Aenderungszeit der Datei unveraendert sind.
                     bool altFehler = alt.Status == JobStatus.Fehler || alt.Spuren == null;
-                    bool geaendert = altFehler || alt.Groesse != j.Groesse || alt.QuelleMtimeUtc != j.QuelleMtimeUtc;
+                    // Ungepruefte Analysen sind kein gueltiger Cache-Ersatz: ein erneuter Import
+                    // derselben unveraenderten Datei darf sie durch ein geprueftes Ergebnis ersetzen.
+                    bool altUngeprueft = alt.Befund == null || !alt.Befund.Geprueft;
+                    bool geaendert = altFehler || altUngeprueft
+                        || alt.Groesse != j.Groesse || alt.QuelleMtimeUtc != j.QuelleMtimeUtc;
                     bool altAktiv = alt.Status == JobStatus.Aktiv || alt.Status == JobStatus.Pruefung;
                     if (!geaendert || altAktiv)
                     {
@@ -3274,10 +3309,11 @@ $BTNSTYLE$
                 else if (_laeuft)
                 {
                     // Laufender Auftrag bleibt unberuehrt: neue konvertierbare Datei wartet.
-                    j.Status = JobStatus.Wartet;
+                    // Erst Einreihen (prueft Konvertierbarkeit), dann Status setzen; ein
+                    // abgewiesener Job darf nie dauerhaft als "Wartet" stehen bleiben.
                     j.Prozent = 0;
-                    // Hinweis aus der Analyse (23,9-Hz-Bug oder ungeprueft) erhalten.
-                    Einreihen(j);
+                    if (Einreihen(j)) j.Status = JobStatus.Wartet;
+                    else j.Status = JobStatus.Auswahl;
                 }
             }
             // Kumulativ: die Gesamtzahl ist die Zahl aller Dateien des Laufs (auch der bereits
@@ -3650,6 +3686,9 @@ $BTNSTYLE$
                 + "  Quelle: " + j.Quelle + "  Ziel: " + j.Ziel);
             if (j.Befund != null && j.Befund.Betroffen)
                 Protokoll.Schreibe(ProtokollStufe.Warnung, Texte.BugProtokoll(j.Name, j.Befund.P, j.Befund.Q, j.Befund.AvgFps, j.Befund.RasterFps));
+            else if (j.Befund != null && !j.Befund.Geprueft)
+                Protokoll.Schreibe(ProtokollStufe.Warnung, "23,9-Hz-Prüfung ungeprüft: " + j.Name
+                    + " (Code " + (j.Befund.PruefCode ?? "unbekannt") + ")");
             if (j.Spuren == null || j.Spuren.Count == 0)
             {
                 Protokoll.Schreibe(ProtokollStufe.Fehler, "Analyse fehlgeschlagen: " + j.Name + ": " + (j.Fehler ?? "-"));
@@ -4323,6 +4362,14 @@ $BTNSTYLE$
                     j.Ueberschreiben = true;
                     j.UeberschreibLauf = _laufId + 1;   // der Lauf, der jetzt beginnt
                 }
+                // Konvertierbarkeit VOR jeder Status-/Fehler-/Warteschlangenaenderung pruefen.
+                // Laufzeit-Fehler mit vollstaendigen Spuren bleiben beim Start wiederholbar;
+                // Analysefehler (Spuren==null) wurden oben bereits uebersprungen.
+                if (!IstInhaltlichKonvertierbar(j))
+                {
+                    if (j.Status != JobStatus.Fehler) j.Status = JobStatus.Auswahl;
+                    continue;
+                }
                 // Bildbasierte Forced-Untertitel werden zentral in ForcedPruefen behandelt.
                 j.Status = JobStatus.Wartet;
                 j.Prozent = 0;
@@ -4345,7 +4392,8 @@ $BTNSTYLE$
                     if (s.Typ == "subtitle") j.Untertitel++;
                     if (s.Typ == "video" && s.TypNr > 0) j.WeitereVideo++;
                 }
-                Einreihen(j);
+                if (Einreihen(j)) j.Status = JobStatus.Wartet;
+                else j.Status = JobStatus.Auswahl;
             }
             if (_warteschlange.Count == 0)
             {
@@ -4405,20 +4453,31 @@ $BTNSTYLE$
         private static bool HatKonvertierbareHauptspur(Job j)
         {
             if (j == null || j.Spuren == null) return false;
+            // MP4-Quellen werden ausschliesslich zur Reparatur eines nachgewiesenen
+            // 23,9-Hz-Rasterfehlers konvertiert. Ungepruefte MP4 ist nie freigegeben.
+            bool istMp4 = string.Equals(Path.GetExtension(j.Quelle ?? ""), ".mp4", StringComparison.OrdinalIgnoreCase);
+            if (istMp4 && (j.Befund == null || !j.Befund.Betroffen)) return false;
             foreach (Spur s in j.Spuren)
                 if (s.Typ == "video" && !s.Angehaengt && s.Kompatibel && s.Ausgewaehlt) return true;
             return false;
+        }
+
+        // Inhaltliche Konvertierbarkeit ohne Statuspruefung: Spuren vorhanden, Auswahl bestaetigt,
+        // konvertierbare Hauptvideospur (bzw. bestaetigter MP4-Reparaturbedarf).
+        private static bool IstInhaltlichKonvertierbar(Job j)
+        {
+            return j != null && j.Spuren != null && j.AuswahlBestaetigt && HatKonvertierbareHauptspur(j);
         }
 
         // Zusaetzliche Sicherung fuer Einreihen und Scheduler: Analysefehler, nicht bestaetigte
         // Auswahlen und Dateien ohne konvertierbare Hauptvideospur sind nie startbar.
         private static bool KannGestartetWerden(Job j)
         {
-            if (j == null || j.Spuren == null || !j.AuswahlBestaetigt) return false;
+            if (!IstInhaltlichKonvertierbar(j)) return false;
             if (j.Status == JobStatus.Fehler || j.Status == JobStatus.Fertig
                 || j.Status == JobStatus.Vorhanden || j.Status == JobStatus.Abgebrochen
                 || j.Status == JobStatus.Aktiv || j.Status == JobStatus.Pruefung) return false;
-            return HatKonvertierbareHauptspur(j);
+            return true;
         }
 
         // Einreihen mit Duplikatschutz: jeder Job ist hoechstens einmal in der Warteschlange
@@ -4471,9 +4530,17 @@ $BTNSTYLE$
                     job = null;
                     continue;
                 }
-                // Quellenschutz: ein gesperrter Job wird nie gestartet.
+                // Quellenschutz: ein gesperrter Job wird nie gestartet und bleibt nicht als
+                // "Wartet" stehen; vorhandener Fehlergrund bleibt unangetastet.
                 if (!string.IsNullOrEmpty(job.Sperre))
                 {
+                    if (job.Status == JobStatus.Wartet || job.Status == JobStatus.Bereit
+                        || job.Status == JobStatus.Auswahl)
+                    {
+                        job.Status = JobStatus.Fehler;
+                        job.Fehler = job.Sperre;
+                        job.Hinweis = job.Sperre;
+                    }
                     job = null;
                     continue;
                 }
@@ -6030,6 +6097,9 @@ $BTNSTYLE$
                 // Paketzeilen der PTS-Stichprobe: stream_index=<n>|pts=<wert>
                 if (zeile.StartsWith("stream_index=", StringComparison.Ordinal))
                 {
+                    // Jedes gelesene Paket zaehlt fuer das 600er-Limit, auch wenn sein PTS fehlt
+                    // oder ungueltig ist (z. B. "pts=N/A"): sonst wirkt die Stichprobe groesser.
+                    roh.GesamtPakete++;
                     Dictionary<string, string> pf = Felder(zeile);
                     int si; long pts;
                     if (int.TryParse(Feld(pf, "stream_index"), NumberStyles.Integer, CultureInfo.InvariantCulture, out si)
@@ -6038,7 +6108,6 @@ $BTNSTYLE$
                         List<long> liste;
                         if (!pakete.TryGetValue(si, out liste)) { liste = new List<long>(); pakete[si] = liste; }
                         liste.Add(pts);
-                        roh.GesamtPakete++;
                     }
                     continue;
                 }
@@ -6157,11 +6226,13 @@ $BTNSTYLE$
         // 600 Pakete der kombinierten Abfrage ueber mehrere Spuren verteilt sind oder am Dateianfang
         // zu wenige Video-Pakete liegen), wird gezielt NUR die Videospur nachbefragt.
         // Rueckgabe: Geprueft=false bedeutet nicht abschliessend pruefbar (nie "OK").
+        // PruefCode unterscheidet die technischen Gruende dafuer im Protokoll.
         private ZeitBefund ErmittleZeitBefund(string datei, List<Spur> spuren, AnalyseRoh roh)
         {
             ZeitBefund offen = new ZeitBefund();
             offen.Geprueft = false;
             offen.Betroffen = false;
+            offen.PruefCode = "interner_fehler";
             if (spuren == null || roh == null) return offen;
             int anzahlVideo = 0;
             Spur video = null;
@@ -6175,36 +6246,50 @@ $BTNSTYLE$
             }
             // Nur Dateien mit genau einer Hauptvideospur: Die Korrektur schreibt die Zeitstempel
             // dieser Spur neu; weitere Videospuren bleiben unangetastet.
-            if (anzahlVideo != 1 || video == null) return offen;
+            if (anzahlVideo != 1 || video == null)
+            {
+                offen.PruefCode = anzahlVideo == 0 ? "keine_kompatible_hauptvideospur" : "mehrere_hauptvideospuren";
+                return offen;
+            }
 
             double avg = BruchRate(video.AvgFrameRate);
             if (avg <= 0) avg = BruchRate(video.RFrameRate);
-            if (avg <= 0) return offen;
+            if (avg <= 0) { offen.PruefCode = "metadaten_rundenrate_fehlt"; return offen; }
 
             long tbNum, tbDen;
-            if (!Bruch(video.TimeBase, out tbNum, out tbDen) || tbNum <= 0 || tbDen <= 0) return offen;
+            if (!Bruch(video.TimeBase, out tbNum, out tbDen) || tbNum <= 0 || tbDen <= 0)
+            { offen.PruefCode = "metadaten_timebase_fehlt"; return offen; }
 
             List<long> pts;
             if (!roh.PaketPts.TryGetValue(video.DateiIndex, out pts) || pts == null) pts = new List<long>();
             else pts = new List<long>(pts);
 
-            // Die kombinierte Abfrage las hoechstens 600 Pakete ueber ALLE Spuren. Wurde dieses
-            // Limit erreicht und sind davon weniger als 600 Video-Pakete enthalten, ist die
-            // Video-Stichprobe unvollstaendig. Ebenso bei insgesamt zu wenigen Paketen (< 24).
+            // Die kombinierte Abfrage las hoechstens 600 Pakete ueber ALLE Spuren (alle gelesenen
+            // Pakete zaehlen, auch wenn einzelne kein gueltiges PTS haben). Wurde das Limit
+            // erreicht und sind davon < 600 Video-Pakete enthalten, ist die Video-Stichprobe
+            // unvollstaendig. Ebenso bei insgesamt < 24 Video-PTS.
             bool unvollstaendig = (roh.GesamtPakete >= 600 && pts.Count < 600) || pts.Count < 24;
             if (unvollstaendig)
             {
-                string rohPts = null;
-                bool erfolg = false;
+                string rohPts = "", rohErr = "";
+                int exit = -2;
+                Stopwatch uhr = Stopwatch.StartNew();
                 try
                 {
-                    erfolg = Probe("-v error -select_streams " + video.DateiIndex
+                    exit = Helfer.Run(_ffprobe, "-v error -select_streams " + video.DateiIndex
                         + " -read_intervals \"%+#600\" -show_entries packet=pts -of csv=p=0 "
-                        + Helfer.Q(datei), out rohPts);
+                        + Helfer.Q(datei), AnalyseZeitlimitMs, out rohPts, out rohErr);
                 }
-                catch { erfolg = false; }
-                DndDiagnose.Schreibe("PTS-Nachanalyse Videospur " + video.DateiIndex + ": Erfolg=" + erfolg);
-                if (!erfolg) return offen;
+                catch (Exception ex) { rohErr = ex.Message; exit = -2; }
+                uhr.Stop();
+                DndDiagnose.Schreibe("PTS-Nachanalyse Videospur " + video.DateiIndex + ": Exit=" + exit
+                    + ", DauerMs=" + uhr.ElapsedMilliseconds + ", Stderr=" + ErsteZeile(rohErr));
+                if (exit != 0)
+                {
+                    offen.PruefCode = (exit == -1 && (rohErr ?? "").StartsWith("Zeitlimit", StringComparison.OrdinalIgnoreCase))
+                        ? "nachanalyse_zeitlimit" : "nachanalyse_fehler";
+                    return offen;
+                }
                 List<long> gezielt = new List<long>();
                 foreach (string rohZeile in (rohPts ?? "").Split('\n'))
                 {
@@ -6215,14 +6300,13 @@ $BTNSTYLE$
                 }
                 pts = gezielt;
             }
-            if (pts.Count < 24) return offen;
+            if (pts.Count < 24) { offen.PruefCode = "zu_wenige_video_pts"; return offen; }
 
-            int[] ziel = StandardRate(avg);
             pts.Sort();
             List<long> abstaende = new List<long>();
             for (int i = 1; i < pts.Count; i++)
                 if (pts[i] > pts[i - 1]) abstaende.Add(pts[i] - pts[i - 1]);
-            if (abstaende.Count < 20) return offen;
+            if (abstaende.Count < 20) { offen.PruefCode = "zu_wenige_video_pts"; return offen; }
 
             // Feinraster: kleinster Abstand, der mindestens 10 % der Stichprobe ausmacht
             // (einzelne Ausreisser duerfen das Raster nicht bestimmen).
@@ -6239,17 +6323,24 @@ $BTNSTYLE$
             long raster = 0;
             foreach (long w in werte)
                 if (haeufig[w] >= mindest) { raster = w; break; }
-            if (raster <= 0) { ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg; return ohne; }
+            if (raster <= 0)
+            {
+                offen.PruefCode = "kein_eindeutiges_raster"; offen.AvgFps = avg; return offen;
+            }
 
             double rasterFps = (double)tbDen / ((double)raster * tbNum);
             if (rasterFps < avg * 1.05)
             {
                 // Kein groeberes Raster als der Inhalt: ausreichend geprueft, kein Bug.
-                ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg; return ohne;
+                ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg;
+                ohne.PruefCode = "geprueft_ok"; return ohne;
             }
+            int[] ziel = StandardRate(avg);
             if (ziel == null)
             {
-                ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg; return ohne;
+                // Inhalt hat keine uebliche Bildrate (Regel nicht anwendbar), Stichprobe war komplett.
+                ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg;
+                ohne.PruefCode = "geprueft_ok"; return ohne;
             }
 
             // Alle Abstaende muessen (bis auf Rundung, z. B. Millisekunden bei MKV) ganzzahlige
@@ -6262,12 +6353,13 @@ $BTNSTYLE$
             }
             if (passend < abstaende.Count * 0.98)
             {
-                ZeitBefund ohne = new ZeitBefund(); ohne.Geprueft = true; ohne.AvgFps = avg; return ohne;
+                offen.PruefCode = "muster_nicht_eindeutig"; offen.AvgFps = avg; return offen;
             }
 
             ZeitBefund b = new ZeitBefund();
             b.Geprueft = true;
             b.Betroffen = true;
+            b.PruefCode = "betroffen";
             b.P = ziel[0];
             b.Q = ziel[1];
             b.AvgFps = avg;

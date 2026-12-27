@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.83.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.84.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,91 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.84 - MKV-IMPORT-FIX-001B: Import- und Analysesicherheit (2026-12-27)
+
+- **Ausgang:** v3.83 (`4f6fb26`). **Rot in v3.83 / Korrektur in v3.84:**
+  - **B06 (ungeprüfte MP4):** v3.83 verwarf eine MP4 mit `Geprueft=false` wie eine unauffaellige
+    MP4 (`spuren!=null && !Betroffen -> return null`). v3.84 ueberspringt nur noch **nachweislich
+    geprueft unauffaellige** MP4 (`Geprueft=true && !Betroffen`). Ungepruefte MP4 wird als
+    `Auswahl · 23,9-Hz ungeprüft` sichtbar aufgenommen; Tooltip nennt zusaetzlich „MP4 ohne
+    bestätigten 23,9-Hz-Rasterfehler – keine Konvertierung/Reparatur freigegeben“.
+    `HatKonvertierbareHauptspur` verlangt bei MP4-Quellen `Befund.Betroffen==true`; `AuswahlBestaetigt`
+    bleibt bei ungepruefter MP4 false. Damit ist sie aus `Einreihen`, `StarteNaechsten`, `Starten`
+    und `-alle` ausgeschlossen (auch `-autostart -alle` startet keine Konvertierung).
+  - **B07 (Paketzählung):** v3.83 erhoehte `GesamtPakete` nur bei gueltigem `stream_index` UND
+    gueltigem PTS. v3.84 zaehlt jedes Paket mit `stream_index=` sofort; fehlende/ungueltige PTS
+    (`pts=N/A`) erhoehen das 600er-Limit, liefern aber keinen PTS-Wert. Die Unvollstaendigkeits-
+    pruefung (`Gesamt>=600 && VideoPts<600` oder `<24`) greift dadurch korrekt.
+  - **B08 (Zeitlimit Nachanalyse):** Die gezielte PTS-Nachanalyse nutzte in v3.83 `Probe` mit
+    60 s. v3.84 ruft `Helfer.Run` direkt mit `AnalyseZeitlimitMs` (180 s) auf. Ergebnis/Exit/Dauer/
+    Stderr werden im Diagnoseprotokoll festgehalten, getrennt nach `nachanalyse_zeitlimit` und
+    `nachanalyse_fehler`; zusaetzlich Codes `zu_wenige_video_pts`, `keine_kompatible_hauptvideospur`,
+    `mehrere_hauptvideospuren`, `metadaten_rundenrate_fehlt`, `metadaten_timebase_fehlt`,
+    `kein_eindeutiges_raster`, `muster_nicht_eindeutig`, `geprueft_ok`, `betroffen`. Ungepruefte
+    Dateien werden im Protokoll mit Code als Warnung gefuehrt, nie als OK.
+  - **B09 (Cache/Wiederimport):** v3.83 cached auch Analysen mit `Geprueft=false`; ein einmaliger
+    Nachanalysefehler blieb dadurch fuer dieselbe Datei im Prozess dauerhaft. v3.84 cached nur
+    `versuchErfolg && Befund.Geprueft`; ungepruefte Ergebnisse werden nicht in `_analyseCache`
+    uebernommen. `HinzugefuegtUebernehmen` behandelt `altUngeprueft` wie ersetzbar: erneuter
+    Import derselben unveraenderten Datei ersetzt den ungeprueften Job durch das neue Ergebnis
+    (auch Status `Auswahl`). Schneller Pfad (ein ffprobe-Aufruf ohne Nachanalyse bei genuegend
+    Video-PTS) bleibt erhalten.
+  - **B10 (Konvertierbarkeit vor Status):** `IstInhaltlichKonvertierbar` + `KannGestartetWerden`
+    (Spuren vorhanden, Auswahl bestaetigt, Hauptvideospur kompatibel/ausgewaehlt, bei MP4
+    bestaetigter Rasterfehler). `Starten` prueft Inhaltlichkeit **vor** Status-/Fehler-Reset;
+    `HinzugefuegtUebernehmen` reiht erst ein und setzt `Wartet` nur bei Erfolg, sonst `Auswahl`.
+    Laufzeit-Konvertierungsfehler mit vollstaendigen Spuren bleiben beim naechsten Start
+    wiederholbar; Analysefehler (`Spuren==null`) nie. `StarteNaechsten` setzt gesperrte Jobs nicht
+    mehr auf `Wartet`, sondern laesst Fehlergrund/Status konsistent.
+  - **B11 (CLI):** `-autostart` zusammen mit `-dateien` startete in v3.83 nicht (nur `-quelle`).
+    v3.84: einmalige Freigabe `_autostartDateienAusstehend`; nach Importabschluss des
+    Startstapels (und ggf. Hinweis-Dialog) wird `Starten()` aufgerufen, nicht bei spaeteren
+    manuellen Zugaben. `-ueberschreiben`/`-behalten` bleiben reihenfolgebasiert (letzte Option
+    gewinnt) und wurden in beiden Reihenfolgen geprueft; `-alle` bestaetigt nur kompatible
+    Spuren, umgeht aber nie die Hauptspur-/MP4-Sperren.
+- **Tests v3.84:**
+  - **Automatisierte Regression `tests\ImportRegression.ps1` gegen Release: 13/13 PASS.**
+    Enthalten: gueltige MKV inkl. Titelversion; beschaedigte MKV; beschaedigte MP4 mit/ohne Ziel;
+    beschaedigte MKV mit Ziel; inkompatibler MPEG-2-Hauptcodec mit Ziel + `-autostart` (kein
+    Prozessstart, Ziel unveraendert); nicht erreichbar; nicht unterstuetzt; ungepruefte MP4 mit
+    wenigen Video-PTS + `-autostart -alle` (Status Auswahl, keine `_korrigiert.mp4`); echte
+    Konvertierung `konvertieren.mkv -> konvertieren.mp4` per `-autostart -dateien` (Ausgabe
+    erzeugt); `-ueberschreiben` ersetzt `ALT-ZIEL`; `-behalten` behaelt `ALT-ZIEL`;
+    `-ueberschreiben -behalten` behaelt; `-behalten -ueberschreiben` ersetzt.
+  - **Ungepruefte MP4 praktisch:** `tiny_12frames.mp4` (0,5 s, 12 Frames) → Liste: 1 Datei,
+    Status **`Auswahl · 23,9-Hz ungeprüft`**; `clean_24.mp4` (2 s, geprueft unauffaellig) wurde
+    abgewiesen/ohne Job wie vorgesehen.
+  - **Fehlende PTS / Nachanalysefehler / Wiederimport (Fake-ffprobe-Proxy):** kombinierte Abfrage
+    mit 600 Paketzeilen, davon 30 gueltige Video-PTS und 570 `pts=N/A` → `PTS-Nachanalyse`
+    wurde ausgeloest (nur mit korrekter Paketzaehlung). Mit Marker schlug Nachanalyse mit Exit1
+    fehl → `Geprueft=False, Code=nachanalyse_fehler`; derselbe unveraenderte Probe-Import ohne
+    Marker → `Geprueft=True, Code=geprueft_ok`, kein dauerhafter Cache-Eintrag des Fehlers.
+  - **Rastererkennung v3.84 (12 lokale Fixturen):** `b_raster2.mp4`, `Spaceballs_5min.mp4`,
+    `multi_audio_bug.mkv` = 3 mit 23,9-Hz-Bug; `multi_audio_normal.mkv`, `normal.mkv`,
+    `clean_24/25/30/50/60.mkv` = OK; `gut.mp4` ohne Job; `tiny_12frames.mkv` ungeprueft.
+    Dialog nannte genau die drei betroffenen Dateien, „In Ordnung: 7“ (11 Jobs gesamt).
+    Gegenueber v3.81 (3 betroffen) keine Regression; v3.81 zaehlte `tiny_12frames.mkv`
+    faelschlich als OK.
+  - **NAS v3.84 (Release, `-dateien`, minimiert):**
+    - Einzeln Zieldatei: ffprobe Exit0 nach **57.068 s**, `Zeitpruefung Geprueft=True Code=geprueft_ok`,
+      1 neu, keine PTS-Nachabfrage, Titel 1 Datei/0 Fehler; Gesamt 58.024 s inkl. Prozessstart.
+    - Mehrfach Zieldatei + `The Gallerist (2026).mkv`: Zieldatei Exit0 nach **26.314 s** (keine
+      Nachabfrage), Gallerist Exit0 nach 335 ms + PTS-Nachanalyse 393 ms (beide `geprueft_ok`),
+      2 neu, Titel „2 Dateien eingelesen“; Gesamt 27.798 s.
+    - **Geschwindigkeitsvergleich v3.83:** Einzeln v3.83 33.031 s, v3.84 57.068 s (hoehere
+      NAS-Antwortzeit in diesem Lauf; identischer Code-Pfad mit genau einem ffprobe-Aufruf und
+      ohne Nachabfrage). Mehrfach v3.83 Ziel 31.010 s / gesamt 32.177 s, v3.84 Ziel 26.314 s /
+      gesamt 27.798 s (schneller). Keine strukturelle Verlangsamung durch v3.84; Netzwerkzeiten
+      schwanken (bisher gemessen 26–72 s fuer dieselbe Zieldatei).
+  - **Praktisch / offen:** Fehlerhafte Datei waehrend laufender Konvertierung per Drag & Drop
+    sowie echter Explorer-Drag ueber NAS fuer v3.84 wurden wegen Abbruchs des GUI-Tests durch den
+    Nutzer nicht abgeschlossen; kein Erfolg behauptet. Die automatisierte Konvertierung, der
+    lokale Explorer-Drag (v3.83) und der NAS-Import per `-dateien` belegen die jeweiligen Pfade.
+    Manuelle Abnahme durch den Nutzer offen.
+- **Build v3.84:** `dist\mkv2mp4_v3.84.exe` = `1Ausgabe\mkv2mp4_v3.84.exe`, SHA-256
+  `C20A9B3C29633C41EF334FC51F5A2682F2A455A8D3EC31B072222D0F084C1D0B`, Dateiversion 3.84.0.0,
+  `mp4fpsmod.exe` daneben. Testbuild `dist\test\mkv2mp4_v3.84_test.exe` (Zwischenstand).
 
 ### v3.83 - MKV-IMPORT-FIX-001A: Importkorrektur und Regressionsschutz (2026-12-27)
 
