@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.89.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.90.0.0 (TS-Quellen, nicht veröffentlicht). **Harness:** OpenCode.
 
 ### Ziel
 
@@ -60,6 +60,47 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.90 - MKV-FORMAT-001: TS-Videodateien als Quelle (2026-12-27, nicht veröffentlicht)
+
+- **Änderung (kleinster Eingriff):** `IstQuelldatei` akzeptiert neben `.mkv` und `.mp4` auch `.ts`
+  (case-insensitiv); damit gilt das für Dateiauswahl, Drag & Drop, Ordnerimport, `-dateien`,
+  `-quelle` und `-autostart`. Datei-Filter `MkvFilter`, Kopfzeile `MkvKopf` und `KeineMkv` nennen TS.
+  Ziel für `.ts` ist `<Name>.mp4` neben der Quelle (`ZielPfad`, wie MKV). Analyse (ein ffprobe-Aufruf),
+  Kompatibilitätsprüfung, 23,9-Hz-Prüfung, Fehlerbehandlung, Quellenschutz und Remux (`-analyzeduration
+  30M -probesize 20M -fflags +discardcorrupt`, `-c copy`, `-map_metadata 0 -map_chapters 0`) waren
+  bereits formatneutral und wurden nicht geändert. Keine Oberflächen-/Layoutänderung außer den Texten.
+- **Was mit TS-Daten passiert:** `timed_id3` (data) ist `Ignorierbar` und wird nicht in die MP4
+  gemappt (Hinweis „Datenspuren nicht übernommen“). Video H.264 und Audio AAC-LC werden kopiert.
+  Nicht MP4-fähige Codecs (z. B. MPEG-2-Video) bleiben als `Auswahl` gesperrt, Dateien ohne eigene
+  Tonspur rot „Fehlerhaft – ohne Tonspur“. `.m2ts`/`.mts` bleiben abgewiesen.
+- **Tests:** `tests\ImportRegression.ps1` um 10 TS-Fälle erweitert (gültige TS klein/groß, Konvertierung
+  per `-autostart`, Paketgleichheit ohne Datenspur, ohne Tonspur, inkompatibler Hauptcodec, beschädigt,
+  `-behalten`, `.m2ts` abgewiesen, Ordnerimport mit TS+MKV). Stand v3.90: **30/30** Import- und **9/9**
+  Same-Instance-Fälle bestanden (Release-EXE). Gegenprobe v3.89: 9 der neuen Fälle schlagen fehl.
+- **Praktisch geprüft (nur die vom Nutzer freigegebenen Dateien):** `E:\Downloads\!rar\The Well (2024).ts`
+  und `E:\Downloads\!rar\Malnazidos (2020).ts`; getestet mit bytegleichen Kopien (SHA-256) in `%TEMP%`,
+  Originale unverändert. Beide: MPEG-TS, H.264 High 1280x720, 24/1 fps, AAC-LC stereo (The Well 44,1 kHz,
+  Malnazidos 48 kHz), timed_id3. Konvertierung mit Release-EXE: „Fertig: 1, Fehler: 0“.
+  - The Well: 132485 Videopakete -> 132485, 237741 Audio -> 237741, Dauer 5520,292 s -> 5520,335 s,
+    A/V-Startversatz -83,3 ms -> -83,3 ms (Δ 0,0 ms). Malnazidos: 147847 -> 147847, 288778 -> 288778,
+    6160,555 s -> 6160,597 s, Versatz 0,0 ms -> 0,0 ms.
+  - Ziel-MP4: 1280x720, 24/1 fps, AAC unverändert, nur Video+Audio (Datenspur nicht übernommen).
+  - Dekodier-MD5 (ffmpeg `-f md5`): erste 6000 Videobilder und erste 300 s Audio bei beiden gleich.
+    Eine vollständige Dekodierung über die gesamte Laufzeit wurde nicht abgeschlossen (auf
+    Nutzerwunsch gestoppt); ganzzahlige Paketgleichheit gilt für die gesamte Datei.
+- **Synthetische TS-Fälle (in `%TEMP%` erzeugt):** 0,9 s Audio-Verzögerung (Versatz 876,8 ms -> 876,8 ms),
+  30 fps und 23,976 fps: Paketzahlen, Rate, Auflösung, Versatz und Dekodier-MD5 (Video 6000 Bilder,
+  Audio 300 s) gleich. Nicht praktisch geprüft: TS mit 23,9-Hz-Rasterfehler (kein Fixture erzeugt;
+  die bestehende 23,9-Hz-Erkennung/-Korrektur ist formatneutral und bleibt unverändert).
+- **Build:** `dist\mkv2mp4_v3.90.exe` = `1Ausgabe\mkv2mp4_v3.90.exe`, Dateiversion 3.90.0.0,
+  SHA-256 `9B0C43D34CCF2E630C392BFBF7B2BAAA31E68DDE58826D493220FE0970DE691D`.
+- **Offen:** Commit/Push, GitHub-Release v3.90 nur auf ausdrückliche Freigabe. Die NAS
+  (`\\192.168.1.21\NAS-Share`) war ab 14:54:25 nicht mehr nutzbar (WLAN-Wechsel zeitgleich); vom
+  Nutzer freigegeben waren nur die zwei Dateien unter `E:\Downloads\!rar\`. Die übrigen neun
+  TS-Dateien der NAS sind daher nicht mit der neuen EXE geprüft; ihr früherer `ffprobe`-Befund
+  (alle MPEG-TS, H.264 High 720p, AAC-LC, timed_id3; 24/1 fps außer The Medium 30/1 und Bridget Jones
+  24000/1001) ist nur eine Vorabanalyse.
 
 ### v3.89 - MKV-IMPORT-FIX-002: Fehlende Tonspur erkennen (2026-12-27)
 

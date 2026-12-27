@@ -1,8 +1,19 @@
-# mkv2mp4 – Übergabe / Handover (v3.89 / MKV-IMPORT-FIX-002, 2026-12-27)
+# mkv2mp4 – Übergabe / Handover (v3.90 / MKV-FORMAT-001, 2026-12-27)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.89** (Basis v3.74; Nachträge
-v3.81–v3.89 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.90** (Basis v3.74; Nachträge
+v3.81–v3.90 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.90 (MKV-FORMAT-001, 2026-12-27):** `.ts` (MPEG-Transportstrom) ist auf allen
+Einlesewegen Quelle wie `.mkv`; einzige Codeänderung dafür ist `IstQuelldatei` (plus Textanpassungen
+`MkvKopf`, `MkvFilter`, `KeineMkv`). Ziel ist `<Name>.mp4` neben der Quelle. Der bestehende,
+formatneutrale Weg (ein ffprobe-Aufruf, `IstKompatibel`, Zeitprüfung, `StarteFfmpeg` mit
+`-analyzeduration 30M -probesize 20M -fflags +discardcorrupt -c copy`, Paketprüfung, Quellenschutz)
+wird unverändert genutzt. `timed_id3` ist eine ignorierbare Datenspur und wird nicht gemappt.
+Inkompatible Codecs und Dateien ohne Tonspur bleiben Fehler mit Grund; `.m2ts`/`.mts` werden nicht
+akzeptiert. Praktisch geprüft mit `The Well (2024).ts` und `Malnazidos (2020).ts` (H.264+AAC):
+Paketzahlen, Rate, Auflösung, A/V-Versatz und Dekodier-MD5 gleich; Regression 30/30 + 9/9;
+Release-EXE v3.90 (SHA-256 `9B0C43D3…0DE691D`), nicht veröffentlicht.
 
 **Nachtrag v3.89 (MKV-IMPORT-FIX-002, 2026-12-27):** Videodateien ohne eigene Audiospur werden
 beim Einlesen als roter Fehlerstatus **„Fehlerhaft – ohne Tonspur“** geführt

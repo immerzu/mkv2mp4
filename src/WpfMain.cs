@@ -229,7 +229,7 @@ namespace Mkv2Mp4
         public static string Unterordner { get { return W("Unterordner", "Subfolders"); } }
         public static string Parallel { get { return W("Parallele Prozesse:", "Parallel jobs:"); } }
         public static string NeuEinlesen { get { return W("Neu einlesen", "Rescan"); } }
-        public static string MkvKopf { get { return Header("Quelldateien (MKV/MP4)", "Source files (MKV/MP4)"); } }
+        public static string MkvKopf { get { return Header("Quelldateien (MKV/MP4/TS)", "Source files (MKV/MP4/TS)"); } }
         public static string Mp4Kopf { get { return Header("MP4 – Zieldateien", "MP4 – output files"); } }
         public static string SpalteName { get { return W("Dateiname", "File name"); } }
         public static string SpalteGroesse { get { return W("Größe", "Size"); } }
@@ -248,7 +248,7 @@ namespace Mkv2Mp4
 
         public static string OrdnerWaehlen { get { return W("Ordner wählen", "Choose folder"); } }
         public static string DateienWaehlen { get { return W("Videodateien auswählen", "Select video files"); } }
-        public static string MkvFilter { get { return W("Videodateien (*.mkv;*.mp4)|*.mkv;*.mp4|Alle Dateien (*.*)|*.*", "Video files (*.mkv;*.mp4)|*.mkv;*.mp4|All files (*.*)|*.*"); } }
+        public static string MkvFilter { get { return W("Videodateien (*.mkv;*.mp4;*.ts)|*.mkv;*.mp4;*.ts|Alle Dateien (*.*)|*.*", "Video files (*.mkv;*.mp4;*.ts)|*.mkv;*.mp4;*.ts|All files (*.*)|*.*"); } }
         public static string Hinzugefuegt(int n) { return De ? n + " Datei(en) hinzugefügt." : n + " file(s) added."; }
         public static string NichtsHinzugefuegt { get { return W("Keine neuen Dateien hinzugefügt.", "No new files added."); } }
 
@@ -261,7 +261,7 @@ namespace Mkv2Mp4
 
         public static string QuellordnerFehlt { get { return W("Quellordner nicht erreichbar.", "Source folder not reachable."); } }
         public static string EinleseFehler(string msg) { return W("Fehler beim Einlesen: ", "Scan error: ") + msg; }
-        public static string KeineMkv { get { return W("Keine MKV-/MP4-Dateien gefunden.", "No MKV/MP4 files found."); } }
+        public static string KeineMkv { get { return W("Keine MKV-/MP4-/TS-Dateien gefunden.", "No MKV/MP4/TS files found."); } }
         public static string Eingelesen(int n) { return De ? n + " Datei(en) eingelesen." : n + " file(s) loaded."; }
         public static string EinlesenLaeuft { get { return W("Einlesen laeuft - bitte warten ...", "Scanning - please wait ..."); } }
 
@@ -2646,13 +2646,15 @@ $BTNSTYLE$
             return Path.ChangeExtension(quelle, ".mp4");
         }
 
-        // Verbindliche Endungspruefung fuer alle Einlesepfade (exakt .mkv oder .mp4, Gross/Klein egal).
+        // Verbindliche Endungspruefung fuer alle Einlesepfade (exakt .mkv, .mp4 oder .ts, Gross/Klein egal).
+        // TS (MPEG-Transportstrom) wird wie MKV behandelt: Ziel ist <Name>.mp4 neben der Quelle.
         private static bool IstQuelldatei(string pfad)
         {
             if (string.IsNullOrEmpty(pfad)) return false;
             string endung = Path.GetExtension(pfad);
             return string.Equals(endung, ".mkv", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(endung, ".mp4", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(endung, ".mp4", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(endung, ".ts", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static List<Spur> KopieListe(List<Spur> quellen)

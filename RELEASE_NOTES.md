@@ -13,6 +13,12 @@ in players and on TV devices.
   affected files, the status column shows "OK" (only after a completed check), "23.9 Hz unchecked" or "23.9 Hz bug". While remuxing, their timestamps
   are corrected to the exact rate with `mp4fpsmod` (stream copy, no re-encoding, video data
   bit-identical, original A/V offset kept); progress is shown during correction.
+- **TS (MPEG transport stream) as source:** `.ts` files are accepted on every import path (file
+  selection, drag and drop, folder import, command line) and remuxed to `<Name>.mp4` next to the
+  source - stream copy, no re-encoding; packet counts, frame rate, resolution and the audio/video
+  offset stay unchanged. Data streams such as `timed_id3` are not copied (notice only); incompatible
+  codecs (e.g. MPEG-2 video) are reported with the reason; TS files without their own audio track
+  are shown red as "Fehlerhaft – ohne Tonspur". `.m2ts`/`.mts` are not accepted.
 - **MP4 as source:** `.mkv` and `.mp4` files are accepted. Affected MP4 files are repaired as
   `<Name>_korrigiert.mp4` next to the source (the source is never changed); unaffected MP4 files
   are not remuxed again.
@@ -84,6 +90,13 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   Umpacken werden ihre Zeitstempel mit `mp4fpsmod` auf die exakte Rate korrigiert (Stream Copy,
   kein Neukodieren, Videodaten bitgleich, ursprünglicher A/V-Versatz bleibt); der Fortschritt wird
   während der Korrektur angezeigt.
+- **TS (MPEG-Transportstrom) als Quelle:** `.ts`-Dateien werden auf allen Einlesewegen akzeptiert
+  (Dateiauswahl, Drag & Drop, Ordnerimport, Kommandozeile) und als `<Name>.mp4` neben der Quelle
+  umgepackt – Stream Copy, kein Neukodieren; Paketzahlen, Bildrate, Auflösung und der
+  Audio-/Video-Versatz bleiben unverändert. Datenspuren wie `timed_id3` werden nicht übernommen (nur
+  Hinweis); inkompatible Codecs (z. B. MPEG-2-Video) werden mit Grund gemeldet; TS-Dateien ohne
+  eigene Tonspur erscheinen rot als „Fehlerhaft – ohne Tonspur“. `.m2ts`/`.mts` werden nicht
+  akzeptiert.
 - **MP4 als Quelle:** `.mkv` und `.mp4` werden eingelesen. Betroffene MP4-Dateien werden als
   `<Name>_korrigiert.mp4` neben der Quelle repariert (die Quelle bleibt unverändert); unauffällige
   MP4-Dateien werden nicht erneut umgepackt.
@@ -157,6 +170,13 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
   завершённой проверки), «23,9 Гц не проверено» или «Ошибка 23,9 Гц». При перепаковке их метки исправляются с помощью `mp4fpsmod` на точную частоту
   (Stream Copy, без перекодирования, видеоданные не изменяются, исходное смещение A/V
   сохраняется); во время исправления показывается прогресс.
+- **TS (транспортный поток MPEG) как источник:** файлы `.ts` принимаются на всех путях импорта
+  (выбор файлов, перетаскивание, импорт папки, командная строка) и перепаковываются в
+  `<Имя>.mp4` рядом с исходным файлом — Stream Copy, без перекодирования; число пакетов, частота
+  кадров, разрешение и смещение аудио/видео не изменяются. Дорожки данных (например, `timed_id3`)
+  не переносятся (только уведомление); несовместимые кодеки (например, MPEG-2 видео) сообщаются с
+  причиной; TS-файлы без собственной звуковой дорожки отображаются красным как
+  «Fehlerhaft – ohne Tonspur». `.m2ts`/`.mts` не принимаются.
 - **MP4 как источник:** читаются `.mkv` и `.mp4`. Затронутые MP4 исправляются в
   `<Имя>_korrigiert.mp4` рядом с исходным файлом (исходник не изменяется); незатронутые MP4
   повторно не перепаковываются.

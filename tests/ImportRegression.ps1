@@ -5,7 +5,7 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.89.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.90.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
@@ -166,6 +166,32 @@ try {
     Copy-Item -LiteralPath $gueltig -Destination $behalten2
     $behalten2Ziel = Join-Path $dir 'behalten2.mp4'
     Set-Content -LiteralPath $behalten2Ziel -Value 'ALT-ZIEL' -Encoding ASCII
+    # MPEG-Transportstrom (.ts): wie MKV, Ziel <Name>.mp4 neben der Quelle
+    $tsGueltig = Join-Path $dir 'gueltig.ts'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=3' -f lavfi -i 'sine=frequency=440:duration=3' -c:v libx264 -pix_fmt yuv420p -g 12 -c:a aac -shortest -f mpegts $tsGueltig
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tsGueltig)) { throw 'Test-TS konnte nicht erzeugt werden.' }
+    $tsKonvertieren = Join-Path $dir 'ts_konvertieren.ts'
+    Copy-Item -LiteralPath $tsGueltig -Destination $tsKonvertieren
+    $tsGross = Join-Path $dir 'GROSS.TS'
+    Copy-Item -LiteralPath $tsGueltig -Destination $tsGross
+    $tsBehalten = Join-Path $dir 'ts_behalten.ts'
+    Copy-Item -LiteralPath $tsGueltig -Destination $tsBehalten
+    $tsBehaltenZiel = Join-Path $dir 'ts_behalten.mp4'
+    Set-Content -LiteralPath $tsBehaltenZiel -Value 'ALT-ZIEL' -Encoding ASCII
+    $tsOhneTon = Join-Path $dir 'ts_ohne_ton.ts'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -c:v libx264 -pix_fmt yuv420p -f mpegts $tsOhneTon
+    $tsInkompatibel = Join-Path $dir 'ts_inkompatibel.ts'
+    & $ffmpeg -y -v error -f lavfi -i 'testsrc=size=160x120:rate=24:duration=2' -f lavfi -i 'sine=frequency=440:duration=2' -c:v mpeg2video -q:v 5 -c:a aac -shortest -f mpegts $tsInkompatibel
+    $tsKaputt = Join-Path $dir 'ts_kaputt.ts'
+    Set-Content -LiteralPath $tsKaputt -Value 'kein gueltiger Transportstrom' -Encoding ASCII
+    $m2ts = Join-Path $dir 'film.m2ts'
+    Copy-Item -LiteralPath $tsGueltig -Destination $m2ts
+    $tsOrdner = Join-Path $dir 'ts_ordner'
+    New-Item -ItemType Directory -Path (Join-Path $tsOrdner 'unter') -Force | Out-Null
+    Copy-Item -LiteralPath $tsGueltig -Destination (Join-Path $tsOrdner 'a.ts')
+    Copy-Item -LiteralPath $gueltig -Destination (Join-Path $tsOrdner 'unter\b.mkv')
+    Copy-Item -LiteralPath $tsGueltig -Destination (Join-Path $tsOrdner 'unter\c.TS')
+    Set-Content -LiteralPath (Join-Path $tsOrdner 'notiz.txt') -Value 'x' -Encoding ASCII
     $version = (Get-Item -LiteralPath $Exe).VersionInfo.FileVersion.Split('.')[0..1] -join '.'
     $titelMuster = [regex]::Escape("v$version")
 
@@ -190,6 +216,27 @@ try {
     $ueberschreiben2Ziel = Join-Path $dir 'ueberschreiben2.mp4'
     Set-Content -LiteralPath $ueberschreiben2Ziel -Value 'ALT-ZIEL' -Encoding ASCII
     Invoke-Fall 'cli_behalten_dann_ueberschreiben' $ueberschreiben2 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten -ueberschreiben' '' '' $ueberschreiben2Ziel '' 0 -UiMuss 'MP4-Datei umgewandelt'
+
+    # TS-Quellen (v3.90): alle Einlesewege nutzen dieselbe Endungspruefung.
+    Invoke-Fall 'gueltige_TS' $tsGueltig 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' $titelMuster -UiMuss 'Wartet .{1,3} OK'
+    Invoke-Fall 'gueltige_TS_Grossbuchstaben' $tsGross 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' -UiMuss 'Wartet .{1,3} OK'
+    $tsZiel = Join-Path $dir 'ts_konvertieren.mp4'
+    Invoke-Fall 'konvertierung_TS_autostart' $tsKonvertieren 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' '' '' '' $tsZiel 0 -UiMuss 'MP4-Datei umgewandelt'
+    $tsOk = $false
+    if (Test-Path -LiteralPath $tsZiel) {
+        $q = & $ffprobe -v error -count_packets -show_entries stream=codec_type,codec_name,nb_read_packets -of csv=p=0 $tsGueltig 2>$null | Where-Object { $_ -match 'video|audio' } | Sort-Object
+        $z = & $ffprobe -v error -count_packets -show_entries stream=codec_type,codec_name,nb_read_packets -of csv=p=0 $tsZiel 2>$null | Where-Object { $_ -match 'video|audio' } | Sort-Object
+        $zAlle = @(& $ffprobe -v error -show_entries stream=codec_type -of csv=p=0 $tsZiel 2>$null)
+        $tsOk = ((($q -join ';') -eq ($z -join ';')) -and ($zAlle.Count -eq 2) -and ($z.Count -eq 2))
+    }
+    if ($tsOk) { Write-Host 'PASS ts_ziel_paketgleich_ohne_datenspur' }
+    else { $script:fehler++; Write-Host "FAIL ts_ziel_paketgleich_ohne_datenspur (Quelle: $($q -join ';'); Ziel: $($z -join ';'))" }
+    Invoke-Fall 'ohne_Tonspur_TS' $tsOhneTon 'Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' '' '-autostart -alle' (Join-Path $dir 'ts_ohne_ton.mp4') '' '' '' 1500 -UiMuss 'Fehlerhaft .{1,3} ohne Tonspur' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'inkompatibler_Hauptcodec_TS' $tsInkompatibel 'ffprobe Analyse: .*Exit=0,.*Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart' (Join-Path $dir 'ts_inkompatibel.mp4') -UiMuss 'Auswahl' -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'beschaedigte_TS' $tsKaputt 'ffprobe Analyse: .*Exit=1,.*Import per Zugabe: 1 abgelegt, 1 neu, .*0 abgewiesen' -UiMuss 'Fehler: 1'
+    Invoke-Fall 'cli_behalten_TS' $tsBehalten 'Import per Zugabe: 1 abgelegt, 1 neu' '' '-autostart -behalten' '' $tsBehaltenZiel '' '' 1200 -UiDarfNicht 'MP4-Datei umgewandelt'
+    Invoke-Fall 'm2ts_weiterhin_nicht_unterstuetzt' $m2ts 'Abgewiesen \(Endung\).*Import per Zugabe: 1 abgelegt, 0 neu, .*1 abgewiesen'
+    Invoke-Fall 'ordnerimport_TS_MKV_TS_gross' $tsOrdner 'Import per Zugabe: 1 abgelegt, 3 neu, .*0 abgewiesen' -UiMuss 'Quelldateien \(MKV/MP4/TS\).{0,6}3'
 
     # Fake-ffprobe: kombinierter Aufruf liefert 600 Pakete (30 gueltige Video-PTS + 570 pts=N/A),
     # gezielte Nachanalyse liefert 300 Video-PTS oder (mit Marker) Exit 1.

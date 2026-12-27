@@ -4,13 +4,22 @@
 
 ## Was das Programm tut
 
-MKV-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`). **Kein Neukodieren** — Bitrate,
+MKV- und TS-Dateien verlustfrei in MP4 umpacken (Remux, `-c copy`). **Kein Neukodieren** — Bitrate,
 Auflösung und Bildrate müssen unverändert bleiben. Grund: Ruckler beim Spulen in Kodi.
 
-**Quellen sind `.mkv` und `.mp4`** (Groß/Klein egal; Dateiauswahl, Drag & Drop, Ordner). Bei
+**Quellen sind `.mkv`, `.mp4` und `.ts`** (Groß/Klein egal; Dateiauswahl, Drag & Drop, Ordner,
+Kommandozeile; alle Einlesewege nutzen `IstQuelldatei`). Bei
 MP4-Quellen wird nur repariert, was den Zeitstempel-Rasterfehler hat; das Ziel ist
 `<Name>_korrigiert.mp4` neben der Quelle, die Quelle selbst wird nie überschrieben. Eine
 unauffällige MP4 ergibt keinen Job (kein sinnloses MP4→MP4-Umpacken).
+
+**TS-Quellen (seit v3.90):** `.ts` (MPEG-Transportstrom) ist auf allen Einlesewegen eine Quelle wie
+`.mkv`; das Ziel ist `<Name>.mp4` neben der Quelle, die Quelle bleibt unangetastet. Es gilt
+ausschließlich Stream Copy (kein Neukodieren); Paketzahlen, Bildrate, Auflösung und der
+Audio-/Video-Versatz (Startdifferenz) bleiben erhalten. Datenspuren wie `timed_id3` werden nicht
+übernommen (Hinweis, kein Abbruch). Nicht MP4-fähige Codecs (z. B. MPEG-2-Video, MP2) und Dateien
+ohne eigene Tonspur werden mit Grund als Fehler geführt und nie gestartet. `.m2ts`/`.mts` bleiben
+außerhalb des Umfangs.
 
 **23,9-Hz-Bug (Zeitstempel-Rasterfehler), seit v3.74:** Inhalt mit einer üblichen Bildrate
 (`avg_frame_rate`, z. B. 23,976 fps), dessen Paket-Zeitstempel in einem gröberen Raster liegen
@@ -85,7 +94,7 @@ werden in MP4 als `handler_name` gespeichert.
 | `1Bilder/` | gelieferte Logo-Vorlage |
 | `tools/make-icon.ps1` | skaliert das Logo und schreibt `src/app.ico` |
 | `tools/mp4fpsmod.exe` | mp4fpsmod 0.29 x64 für die Zeitstempel-Korrektur (Doku/Lizenz: `tools/mp4fpsmod_README.txt`, `tools/mp4fpsmod_COPYING.txt`) |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur; 20 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur, TS; 30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
 | `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `dist/` | EXE des Builds; wird nicht versioniert |
 | `1Ausgabe/` | Ablage der Release-EXE; wird nicht versioniert |
@@ -129,7 +138,8 @@ mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-
 RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
 seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
 gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
-Stand 2026-12-27: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.89`.
+Stand 2026-12-27: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.90`
+(TS-Unterstützung, noch nicht veröffentlicht).
 Die EXE liegt nur lokal in `dist/` (per `.gitignore` ausgeschlossen) und wird ausschließlich am
 Release gehandelt.
 
@@ -214,10 +224,10 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   Test und das Fenster bleibt sichtbar. Vor dem Start prüfen: keine alte Test-EXE läuft noch.
 - Testdaten nur in `%TEMP%`, nie in Nutzerordnern; MKV-Quellen unverändert lassen.
 - **Regressionstests** (nach Änderungen an Import, Steuerung, Status oder Titel):
-  `pwsh -NoProfile -File .\tests\ImportRegression.ps1 [-Exe .\dist\mkv2mp4_v<version>.exe]` (20 Fälle)
+  `pwsh -NoProfile -File .\tests\ImportRegression.ps1 [-Exe .\dist\mkv2mp4_v<version>.exe]` (30 Fälle)
   und `pwsh -NoProfile -File .\tests\SameInstanceRegression.ps1 [-Exe …]` (9 Fälle; kompiliert
   `tests\SameInstanceHarness.cs`). Beide nutzen die gebaute EXE, legen Testdateien nur in `%TEMP%`
-  an und beenden gestartete EXEs selbst. Stand v3.89: 20/20 bzw. 9/9 bestanden.
+  an und beenden gestartete EXEs selbst. Stand v3.90: 30/30 bzw. 9/9 bestanden.
 
 ## Umgebung
 

@@ -7,7 +7,7 @@ when seeking in Kodi. One MP4 next to every source, portable Windows EXE.
 
 **Download:** https://github.com/immerzu/mkv2mp4/releases/latest
 
-**Status:** Latest published release is **v3.89** (2026-12-27).
+**Status:** Latest published release is **v3.89** (2026-12-27). Development continues with v3.90 (TS source support), not yet released.
 
 ---
 
@@ -22,6 +22,12 @@ when seeking in Kodi. One MP4 next to every source, portable Windows EXE.
   the affected files, the counter shows "· n with 23.9 Hz bug"; while remuxing their timestamps are
   corrected automatically to the exact rate with `mp4fpsmod` (stream copy, no re-encoding, video
   data bit-identical). Unaffected files stay unchanged.
+- **TS (MPEG transport stream) as source:** `.ts` files are accepted on every import path (file
+  selection, drag and drop, folder import, command line) and remuxed to `<Name>.mp4` next to the source
+  - stream copy, no re-encoding; packets, frame rate, resolution and the audio/video offset stay
+  unchanged. Data tracks such as `timed_id3` are not copied (notice only); incompatible codecs
+  (e.g. MPEG-2 video) are reported with the reason; TS files without their own audio track are red
+  "Fehlerhaft – ohne Tonspur". `.m2ts`/`.mts` are not supported.
 - **MP4 as source:** `.mkv` and `.mp4` are loaded. Affected MP4 files are repaired as
   `<Name>_korrigiert.mp4` next to the source (source untouched); unaffected MP4 files are not remuxed.
 - **Video files without an audio track** are marked as "Fehlerhaft – ohne Tonspur" (red error
@@ -216,7 +222,7 @@ file and is moved into place only on success.
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | generated on every build |
 | `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
-| `tests/` | regression tests: `ImportRegression.ps1` (20 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance) |
+| `tests/` | regression tests: `ImportRegression.ps1` (30 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance) |
 | `RELEASE_NOTES.md` | product description (EN/DE/RU) for GitHub releases |
 | `legacy/` | earlier PowerShell and WinForms versions (unused) |
 
@@ -233,6 +239,12 @@ file and is moved into place only on success.
   Die Statuszeile nennt die betroffenen Dateien, der Zähler zeigt „· n mit 23,9-Hz-Bug“; beim
   Umpacken werden ihre Zeitstempel automatisch mit `mp4fpsmod` auf die exakte Rate korrigiert
   (Stream Copy, kein Neukodieren, Videodaten unverändert). Nicht betroffene Dateien bleiben unverändert.
+- **TS (MPEG-Transportstrom) als Quelle:** `.ts`-Dateien werden auf allen Einlesewegen akzeptiert
+  (Dateiauswahl, Drag & Drop, Ordnerimport, Kommandozeile) und als `<Name>.mp4` neben der Quelle
+  umgepackt - Stream Copy, kein Neukodieren; Pakete, Bildrate, Auflösung und der Audio-/Video-Versatz
+  bleiben unverändert. Datenspuren wie `timed_id3` werden nicht übernommen (nur Hinweis); inkompatible
+  Codecs (z. B. MPEG-2-Video) werden mit Grund gemeldet; TS-Dateien ohne eigene Tonspur erscheinen rot
+  als „Fehlerhaft – ohne Tonspur“. `.m2ts`/`.mts` werden nicht unterstützt.
 - **MP4 als Quelle:** `.mkv` und `.mp4` werden eingelesen. Betroffene MP4-Dateien werden als
   `<Name>_korrigiert.mp4` neben der Quelle repariert (Quelle bleibt unangetastet); unauffällige
   MP4-Dateien werden nicht umgepackt.
@@ -443,7 +455,7 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (20 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
 | `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
 
@@ -461,6 +473,13 @@ Datei, die erst nach Erfolg atomar verschoben wird.
   23,9 Гц». При перепаковке метки автоматически исправляются на точную частоту с помощью
   `mp4fpsmod` (Stream Copy, без перекодирования, видеоданные не изменяются). Незатронутые файлы
   не изменяются.
+- **TS (транспортный поток MPEG) как источник:** файлы `.ts` принимаются на всех путях импорта
+  (выбор файлов, перетаскивание, импорт папки, командная строка) и перепаковываются в
+  `<Имя>.mp4` рядом с исходным файлом — Stream Copy, без перекодирования; пакеты, частота кадров,
+  разрешение и смещение аудио/видео не изменяются. Дорожки данных (например, `timed_id3`) не
+  переносятся (только уведомление); несовместимые кодеки (например, MPEG-2 видео) сообщаются с
+  причиной; TS-файлы без собственной звуковой дорожки отображаются красным как
+  «Fehlerhaft – ohne Tonspur». `.m2ts`/`.mts` не поддерживаются.
 - **MP4 как источник:** читаются `.mkv` и `.mp4`. Затронутые MP4 исправляются в
   `<Имя>_korrigiert.mp4` рядом с исходным файлом (исходник не изменяется); незатронутые MP4
   не перепаковываются.
