@@ -4,6 +4,16 @@ Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Be
 Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.74**; ältere Versionsabschnitte in
 `AGENT_STATUS.md` sind historisch.
 
+**Nachtrag v3.86 (MKV-IMPORT-FIX-001D, 2026-12-27):** `ErzeugeJob` meldet mit
+`out mp4NachweislichUnauffaellig` eindeutig, ob eine MP4 positiv als abgeschlossen unauffällig
+geprüft wurde; nur dann entfernt der Import einen veralteten Listeneintrag. Nicht erreichbare
+Dateien, Fehler und Abbrüche entfernen nie einen Eintrag; Cache-Treffer werden erneut gegen
+Dateigröße/mtime geprüft. `-autostart` startet über `Job.StartimportZugehoerig` und
+`Starten(nurStartimport:true)` ausschließlich die Jobs des Startimports; gleichzeitige manuelle
+Zugaben und bei fehlgeschlagenem Startimport bleiben unangetastet. Deterministische Tests in
+derselben Instanz: `tests\SameInstanceRegression.ps1` + `tests\SameInstanceHarness.cs` (5/5),
+externe Regression 16/16.
+
 **Nachtrag v3.85 (MKV-IMPORT-FIX-001C, 2026-12-27):** Wird eine zuvor ungeprüfte MP4 beim
 erneuten Import nachweislich unauffällig, entfernt `VeraltetenEintragEntfernen` den veralteten
 Listeneintrag (nie die Datei); bestätigte Spurauswahl und manuelle Spur-Einstellungen/externe

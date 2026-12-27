@@ -5,7 +5,7 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.85.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.86.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }
@@ -87,7 +87,7 @@ function Invoke-Fall {
         try { $p.Refresh(); $titel = $p.MainWindowTitle } catch { }
     }
     $uiText = ''
-    if ($UiMuss -or $UiDarfNicht) { $uiText = [string]::Join("`n", (Get-UiTexts $p.Id)) }
+    if ($UiMuss -or $UiDarfNicht) { $uiArr = @(Get-UiTexts $p.Id); $uiText = [string]::Join("`n", $uiArr) }
     $ok = [bool]$treffer -and [regex]::IsMatch($text, $Erwartet, [Text.RegularExpressions.RegexOptions]::Singleline)
     if ($TitelMuster -and $titel -notmatch $TitelMuster) { $ok = $false }
     if ($UiMuss -and -not [regex]::IsMatch($uiText, $UiMuss, [Text.RegularExpressions.RegexOptions]::Singleline)) { $ok = $false }

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.85.0.0. **Harness:** OpenCode.
+**Stand:** 2026-12-27, v3.86.0.0. **Harness:** OpenCode.
 
 ### Ziel
 
@@ -21,6 +21,71 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - „Start" setzt nach Abbruch oder Fehler alle offenen Dateien fort (kein Neu-Einlesen).
 - Build: `build.ps1` → `dist\mkv2mp4_v<version>.exe`; `dist/` ist nicht versioniert
   (Release-Asset).
+
+### v3.86 - MKV-IMPORT-FIX-001D: Abschließende Sicherheitskorrekturen (2026-12-27)
+
+- **Ausgang:** v3.85 (`e446014`). Nur B09/B12/B13, keine Oberflaechen- oder Probed-Aenderungen.
+- **B09/A01 eindeutiges Analyseergebnis:**
+  - Rot v3.85: `ErzeugeJob` lieferte fuer „nachweislich unauffaellige MP4“ und fuer fruehe
+    Fehlschlaege (z. B. Datei zwischen Klassifikation und Analyse nicht mehr erreichbar,
+    `DateiZustand` false) beide `null`. Der Aufrufer wertete jedes `null` bei `.mp4` als
+    unauffaellig und konnte dadurch einen bestehenden Eintrag faelschlich entfernen.
+  - Gruen v3.86: `ErzeugeJob(f, out bool mp4NachweislichUnauffaellig)`. Das Flag ist nur am
+    positiv abgeschlossenen Zweig `spuren!=null && Befund.Geprueft && !Betroffen` true.
+    Nicht erreichbar/verschwunden/Abbruch/Fehler liefern `null, false`. Bereinigung alter
+    Eintraege (`VeraltetenEintragEntfernen`, nur Liste) ausschliesslich bei Flag true; sonst
+    Abweisung „MP4 nicht lesbar oder Analyse nicht abgeschlossen – kein Nachweis unauffaellig“
+    und vorhandener Job bleibt unangetastet.
+  - Cache-Treffer werden vor Verwendung erneut per `DateiZustand` gegen Groesse/mtime geprueft;
+    bei Aenderung wird der Cache verworfen und neu analysiert, bei voruebergehendem
+    Zugriffsfehler gibt es keinen Job (kein alter Befund, keine Bereinigung).
+- **B12/A02 Autostart vollstaendig begrenzt:**
+  - Neues Job-Flag `StartimportZugehoerig`, gesetzt nur fuer Jobs des jeweiligen Startimports
+    (`-autostart -dateien` im selben Task, `-autostart -quelle` in `EinlesenUebernehmen`).
+  - `Starten(bool nurStartimport=false)`: Zaehlung offener Auswahlen, Ueberschreibermittlung
+    und Einreihung beruecksichtigen bei `true` ausschliesslich markierte Jobs. Gleichzeitig
+    manuell hinzugefuegte Dateien bleiben `Wartet` und werden nicht mitgestartet. Sind keine
+    startbaren Startimport-Jobs vorhanden, wird kein Status ueberschrieben und nichts gestartet.
+  - Manuelle Zugaben waehrend eines bereits laufenden Auftrags nutzen weiterhin den normalen
+    `_laeuft`-Zweig in `HinzugefuegtUebernehmen` und werden wie bisher eingereiht.
+  - Die Freigabe ist lokales Argument des Start-Tasks; Abbruch/Fehler/leere Liste verwerfen sie.
+- **B13/A03 deterministische Tests:**
+  - `tests\ImportRegression.ps1` Default-EXE v3.86; 16 externe Faelle unveraendert plus UI-Status,
+    ffprobe-Gueltigkeit und Fake-ffprobe.
+  - **Neu `tests\SameInstanceHarness.cs` + `tests\SameInstanceRegression.ps1`:** kompiliert
+    einen STA-Reflection-Treiber, laedt die echte EXE, erzeugt `MainWindow` und ruft die
+    produktiven privaten `DateienHinzufuegen`/`Starten`-Pfade in **derselben Instanz** auf
+    (Dispatcher gepumpt, keine Desktop-/Maus-Automation). Szenarien:
+    `unchecked_cleanup`, `unreachable_keep`, `failed_then_success_settings`,
+    `autostart_manual`, `autostart_failed_manual`.
+- **Tests v3.86 (Release `dist\mkv2mp4_v3.86.exe`):**
+  - **`ImportRegression.ps1`: 16/16 PASS**, ExitCode 0.
+  - **`SameInstanceRegression.ps1`: 5/5 PASS**, ExitCode 0:
+    - `unchecked_cleanup`: ungepruefte MP4 -> zweite Analyse `cleanpts` -> alter Eintrag entfernt,
+      Quelldatei bleibt.
+    - `unreachable_keep`: ungepruefte MP4 -> Datei vor zweitem Import geloescht -> Eintrag bleibt
+      `Auswahl`, keine falsche Bereinigung.
+    - `failed_then_success_settings`: Nachanalysefehler -> `Geprueft=False`, Code
+      `nachanalyse_fehler`, nicht im Cache; bestaetigte Auswahl + Audio-Titel „MeinTon“/Sprache
+      `deu`/Abwahl gesetzt; erfolgreicher Wiederimport -> `Geprueft=True`, Cache enthaelt
+      gepruefte Analyse, keine Doppelung, manuelle Einstellungen erhalten.
+    - `autostart_manual`: Startimport `start.mkv` (`startNachImport=true`) plus gleichzeitig
+      manuelle `manual.mkv` -> nur `start.mp4` erzeugt, `manual.mp4` fehlt, `manual.mkv` bleibt
+      `Wartet`.
+    - `autostart_failed_manual`: vollstaendig abgewiesener Startimport (`bad.txt`) plus manuelle
+      `manual2.mkv` -> keine Konvertierung der manuellen Datei, bleibt `Wartet`.
+  - **Rot-Nachweis v3.85 mit neuem Harness:** `autostart_manual` FAIL („manuelle Datei NICHT
+    automatisch konvertiert“ – v3.85 konvertierte sie mit). `unchecked_cleanup`,
+    `unreachable_keep` (Klassifikationspfad), `failed_then_success_settings` und
+    `autostart_failed_manual` waren dort gruen; der mehrdeutige `null`-Pfad in `ErzeugeJob`
+    ist durch die neue out-Signatur und die zusaetzliche Cache-Zustandspruefung abgesichert.
+  - **Rastererkennung v3.86 (12 Fixturen):** 11 Jobs, 3 mit 23,9-Hz-Bug, unveraendert.
+  - **Nicht durchgefuehrt:** praktische Desktop-Drags (nicht Teil dieses Auftrags; v3.84/v3.85
+    bereits als offen dokumentiert). Keine neuen GUI-Automationsversuche.
+- **Build v3.86:** `dist\mkv2mp4_v3.86.exe` = `1Ausgabe\mkv2mp4_v3.86.exe`, SHA-256
+  `DAB7A5E830140AB08B9A11E2D5BF0F369BDE74703CCEBFFD01AED374F35B7B27`, Dateiversion 3.86.0.0,
+  `mp4fpsmod.exe` daneben. Testbuild `dist\test\mkv2mp4_v3.86_test.exe` (Zwischenstand,
+  beide Suites gruen).
 
 ### v3.85 - MKV-IMPORT-FIX-001C: Abschließende Importabsicherung (2026-12-27)
 

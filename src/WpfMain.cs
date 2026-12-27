@@ -1025,6 +1025,10 @@ namespace Mkv2Mp4
         // Befund der Zeitstempel-Rasterpruefung (null = nicht geprueft/kein Befund).
         public ZeitBefund Befund { get; set; }
         public bool AuswahlBestaetigt { get; set; }
+        // Gehoert dieser Job zum urspruenglichen CLI-Startimport (-autostart)? Nur diese Jobs
+        // duerfen durch dessen Abschluss automatisch gestartet werden, nie gleichzeitig manuell
+        // hinzugefuegte Dateien.
+        public bool StartimportZugehoerig { get; set; }
         public int Kapitel { get; set; }
         public string UtHinweis { get; set; }   // Ergebnis der Untertitel-Extraktion
         public int UtExportOk { get; set; }     // erfolgreich separat exportierte Untertitel
@@ -2624,8 +2628,12 @@ $BTNSTYLE$
             return kopie;
         }
 
-        private Job ErzeugeJob(string f)
+        // out mp4NachweislichUnauffaellig ist NUR true, wenn die Datei tatsaechlich vollstaendig
+        // analysiert wurde und die 23,9-Hz-Pruefung abgeschlossen unauffaellig ergab. Nicht
+        // erreichbare/verschwundene Dateien, Analysefehler und Abbrueche liefern null mit false.
+        private Job ErzeugeJob(string f, out bool mp4NachweislichUnauffaellig)
         {
+            mp4NachweislichUnauffaellig = false;
             if (!IstQuelldatei(f)) return null;
             long groesse; DateTime mtime;
             if (!Helfer.DateiZustand(f, out groesse, out mtime)) return null;
@@ -2667,7 +2675,18 @@ $BTNSTYLE$
                         _analyseInFlight[cacheKey] = lauf;
                     }
                 }
-                if (erfolg) break;   // Cache-Treffer (nur erfolgreiche Analysen)
+                if (erfolg)
+                {
+                    // Cache-Treffer nur verwenden, wenn die Datei unveraendert erreichbar ist.
+                    // Ein voruebergehender Netzwerkfehler darf weder alten Cache als gueltig
+                    // ausgeben noch einen vorhandenen Job entfernen.
+                    long cacheGroesse; DateTime cacheMtime;
+                    if (!Helfer.DateiZustand(f, out cacheGroesse, out cacheMtime)) return null;
+                    if (cacheGroesse == groesse && cacheMtime == mtime) break;
+                    groesse = cacheGroesse; mtime = cacheMtime;
+                    kapitel = 0; containerDauer = 0; spuren = null; befund = null; erfolg = false;
+                    continue;
+                }
 
                 if (wartelauf != null)
                 {
@@ -2833,7 +2852,11 @@ $BTNSTYLE$
             // Nur eine nachweislich geprüfte, unauffaellige MP4 ergibt keinen Job. Eine ungeprüfte
             // oder Analysefehler-MP4 wird sichtbar aufgenommen (gekennzeichnet bzw. Fehler-Job),
             // damit sie weder still verschwindet noch faelschlich als fehlerfrei gilt.
-            if (istMp4 && spuren != null && befund != null && befund.Geprueft && !befund.Betroffen) return null;
+            if (istMp4 && spuren != null && befund != null && befund.Geprueft && !befund.Betroffen)
+            {
+                mp4NachweislichUnauffaellig = true;
+                return null;
+            }
 
             Job j = new Job();
             j.Quelle = f;
@@ -3060,7 +3083,8 @@ $BTNSTYLE$
                     token.ThrowIfCancellationRequested();
                     if (id != _einleseId) { DndDiagnose.Schreibe("Arbeit verworfen vor " + f); return; }
                     Job j = null;
-                    try { j = ErzeugeJob(f); }
+                    bool mp4NachweislichUnauffaellig = false;
+                    try { j = ErzeugeJob(f, out mp4NachweislichUnauffaellig); }
                     catch (Exception ex)
                     {
                         // Eine fehlerhafte Datei darf die uebrigen Dateien des Drops nicht verwerfen.
@@ -3072,12 +3096,12 @@ $BTNSTYLE$
                     {
                         string grund;
                         if (!IstQuelldatei(f)) grund = "nicht unterstuetzt";
-                        else if (string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase))
+                        else if (string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase)
+                            && mp4NachweislichUnauffaellig)
                         {
                             grund = "MP4 ohne 23,9-Hz-Rasterfehler - kein Reparaturbedarf";
-                            // Wurde dieselbe MP4 zuvor ungeprueft aufgenommen und ist jetzt
-                            // nachweislich unauffaellig, den veralteten Listeneintrag bereinigen
-                            // (nur Liste, niemals die Quelldatei).
+                            // Nur nach positivem Nachweis einer abgeschlossenen, unauffaelligen
+                            // Analyse den veralteten Listeneintrag bereinigen (nie die Datei).
                             bool entfernt = false;
                             AufUi(delegate
                             {
@@ -3092,12 +3116,15 @@ $BTNSTYLE$
                                 continue;
                             }
                         }
+                        else if (string.Equals(Path.GetExtension(f), ".mp4", StringComparison.OrdinalIgnoreCase))
+                            grund = "MP4 nicht lesbar oder Analyse nicht abgeschlossen - kein Nachweis unauffaellig";
                         else grund = "nicht lesbar oder nicht erreichbar";
                         abgewiesen.Add(f + " (" + grund + ")");
                         DndDiagnose.Schreibe("  Abgewiesen (" + grund + "): " + f);
                         continue;
                     }
                     if (token.IsCancellationRequested || id != _einleseId) return;
+                    if (startNachImport) j.StartimportZugehoerig = true;
 
                     // Sofort nach der Analyse genau diese Datei in die Liste uebernehmen, damit
                     // bei langsamen Netzwerkzugriffen nicht alle Dateien bis zum Batch-Ende warten.
@@ -3129,7 +3156,13 @@ $BTNSTYLE$
                     // Die Autostart-Freigabe ist ausschliesslich an genau diesen Startimport
                     // gebunden (lokales Flag). Manuelle parallele Zugaben oder spaetere Importe
                     // koennen sie weder erhalten noch ausloesen; bei Abbruch/Fehler verfaellt sie.
-                    if (startNachImport && !_laeuft && _jobs.Count > 0) Starten();
+                    if (startNachImport && !_laeuft)
+                    {
+                        bool hatStart = false;
+                        foreach (Job sj in _jobs)
+                            if (sj != null && sj.StartimportZugehoerig) { hatStart = true; break; }
+                        if (hatStart) Starten(true);
+                    }
                 });
             }
             catch (OperationCanceledException)
@@ -3608,7 +3641,8 @@ $BTNSTYLE$
                 {
                     if (token.IsCancellationRequested || id != _einleseId) return;
                     if (!IstQuelldatei(f)) continue;
-                    Job j = ErzeugeJob(f);
+                    bool ignoriertUnauffaellig;
+                    Job j = ErzeugeJob(f, out ignoriertUnauffaellig);
                     if (j == null) continue;
                     jobs.Add(j);
                     ProtokollDatei(j);
@@ -3688,6 +3722,7 @@ $BTNSTYLE$
                 if (j == null || string.IsNullOrEmpty(j.Quelle) || !IstQuelldatei(j.Quelle)) continue;
                 string key = Helfer.PfadSchluessel(j.Quelle);
                 if (!gesehen.Add(key)) continue;
+                if (startNachEinlesen) j.StartimportZugehoerig = true;
                 _jobs.Add(j);
                 _alleJobs.Add(j);
                 _bytesGesamt += j.Groesse;
@@ -3715,7 +3750,13 @@ $BTNSTYLE$
             if (mitMeldung) StatusPruefen();
             // Vor jeder weiteren Handlung: Hinweis, welche Dateien den 23,9-Hz-Bug haben.
             BugHinweisDialog(_jobs);
-            if (startNachEinlesen && _jobs.Count > 0) Starten();
+            if (startNachEinlesen)
+            {
+                bool hatStart = false;
+                foreach (Job sj in _jobs)
+                    if (sj != null && sj.StartimportZugehoerig) { hatStart = true; break; }
+                if (hatStart) Starten(true);
+            }
         }
 
         // Eine eingelesene Datei mit Ziel und Spuren protokollieren.
@@ -4278,7 +4319,7 @@ $BTNSTYLE$
             return anzahl;
         }
 
-        private void Starten()
+        private void Starten(bool nurStartimport = false)
         {
             if (_schliessenBegonnen) return;
             if (_laeuft || _jobs.Count == 0) return;
@@ -4313,6 +4354,7 @@ $BTNSTYLE$
             List<Job> vorhanden = new List<Job>();
             foreach (Job j in _jobs)
             {
+                if (nurStartimport && !j.StartimportZugehoerig) continue;
                 if (j.Status == JobStatus.Fertig) continue;
                 if (!string.IsNullOrEmpty(j.Sperre)) continue;
                 // Analysefehler (Spuren==null) und nicht konvertierbare Jobs nie in die
@@ -4397,6 +4439,7 @@ $BTNSTYLE$
             int offen = 0;
             foreach (Job j in _jobs)
             {
+                if (nurStartimport && !j.StartimportZugehoerig) continue;
                 if (j.Spuren == null || j.AuswahlBestaetigt) continue;
                 if (j.Status == JobStatus.Fertig || j.Status == JobStatus.Fehler) continue;
                 j.Status = JobStatus.Auswahl;
@@ -4405,6 +4448,9 @@ $BTNSTYLE$
 
             foreach (Job j in _jobs)
             {
+                // Autostart des Startimports darf ausschliesslich dessen eigene Jobs starten;
+                // gleichzeitig manuell hinzugefuegte Dateien bleiben unangetastet in der Liste.
+                if (nurStartimport && !j.StartimportZugehoerig) continue;
                 if (j.Status == JobStatus.Fertig) continue;
                 if (j.Spuren == null) continue;
                 // Noch wirksame Quellenreservierung aus einem Spurdialog (z.B. waehrend einer
@@ -4488,6 +4534,13 @@ $BTNSTYLE$
             }
             if (_warteschlange.Count == 0)
             {
+                if (nurStartimport)
+                {
+                    // Kein startbarer Job aus dem Startimport: manuelle Dateien nicht anfassen,
+                    // keine Erfolgsmeldung setzen, keine Freigabe uebrig lassen.
+                    StatistikAktualisieren();
+                    return;
+                }
                 if (konflikte > 0)
                 {
                     _stRechts.Text = Texte.QuellkonfliktKurz(konflikte);
