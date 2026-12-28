@@ -1,0 +1,31 @@
+mkv2mp4 v3.91 – Portable Auslieferung
+=====================================
+
+Entpacken, mkv2mp4_v3.91.exe starten – fertig.
+Keine Installation, keine Registry, keine Administratorrechte, kein Internet und kein FFmpeg in PATH nötig.
+
+Enthaltene Dateien
+------------------
+  mkv2mp4_v3.91.exe    Das Programm (WPF, .NET Framework 4.8; unter Windows 10/11 vorhanden)
+  ffmpeg.exe           FFmpeg 9.1-full_build (GPLv3) – Analyse und verlustfreies Umpacken
+  ffprobe.exe          FFmpeg 9.1-full_build (GPLv3) – Spurerkennung
+  mp4fpsmod.exe        mp4fpsmod 0.29 – Zeitstempel-Korrektur (23,9-Hz-Bug)
+  LIESMICH.txt         diese Datei
+  LIZENZEN\            Lizenztexte, Quellcodehinweise, Build-Konfiguration
+
+Verhalten
+---------
+- Die EXE sucht ihre Hilfsprogramme zuerst im eigenen Ordner. Liegen ffmpeg.exe, ffprobe.exe und
+  mp4fpsmod.exe neben der EXE, werden immer diese verwendet – auch wenn woanders ein FFmpeg installiert ist.
+- Der gesamte Ordner ist frei verschiebbar und darf beliebig umbenannt werden.
+- Alles, was das Programm zur Laufzeit ablegt, bleibt im Programmordner: lastdir.txt (zuletzt
+  gewählter Ordner) und log\ (Protokolle, höchstens 20 Dateien). Der Ordner muss beschreibbar sein.
+- Als Quellen dienen .mkv, .mp4 und .ts; Ausgabe ist <Name>.mp4 neben der Quelle. Video und Audio
+  werden ausschließlich kopiert (Stream Copy), nie neu kodiert.
+
+Lizenzen und Quellcode
+----------------------
+- mkv2mp4: https://github.com/immerzu/mkv2mp4
+- FFmpeg 9.1 (GPLv3): Quellcode siehe LIZENZEN\FFmpeg\QUELLCODE.txt
+- mp4fpsmod 0.29: LIZENZEN\mp4fpsmod\COPYING.txt und README.txt
+Details: LIZENZEN\QUELLCODE.txt

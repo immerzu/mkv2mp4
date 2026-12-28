@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-27, v3.90.0.0 (TS-Quellen, nicht veröffentlicht). **Harness:** OpenCode.
+**Stand:** 2026-12-28, v3.91.0.0 (portable Auslieferung, nicht veröffentlicht). **Harness:** OpenCode.
 
 ### Ziel
 
@@ -60,6 +60,62 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.91 - MKV-PORTABLE-FIX-001: Vollstaendige portable Auslieferung (2026-12-28, nicht veröffentlicht)
+
+- **Auftrag/Version:** 3.91 auf Ausgangscommit `8f023d14` (v3.90). Keine Aenderung an `src/WpfMain.cs`,
+  Oberflaeche oder Konvertierungslogik; `Helfer.FindTool` bevorzugte bereits das EXE-Verzeichnis vor
+  PATH. Hilfsprogramme sind nicht in die EXE eingebettet.
+- **Build (`build.ps1`):** Release-Build erzeugt zusaetzlich `1Ausgabe\mkv2mp4_v3.91_portable.zip`.
+  ZIP-Inhalt: `mkv2mp4_v3.91\` mit `mkv2mp4_v3.91.exe`, `ffmpeg.exe`, `ffprobe.exe`, `mp4fpsmod.exe`,
+  `LIESMICH.txt`, `LIZENZEN\...` (16 Dateien). **Vor jeder Aenderung** prueft der Build die Ziele
+  (dist-EXE, 1Ausgabe-EXE, ZIP) und die portablen Pflichtkomponenten: erwartete SHA-256 von
+  ffmpeg/ffprobe/mp4fpsmod (in `build.ps1` festgeschrieben) und alle Lizenz-/Hinweisdateien.
+  Danach Staging in `dist\.portable-*` und ZIP-Validierung (jede Staging-Datei vorhanden, gleiche
+  Groesse, gleiche Anzahl); erst dann atomare Moves; bei Fehler werden neu angelegte Ziele entfernt.
+  Fehlende/falsche Komponenten brechen vor dem Kompilieren ab. `-Test` baut weiter nur nach
+  `dist\test\..._test.exe` und erzeugt kein ZIP.
+- **Tools (Versionen/SHA-256):** `ffmpeg.exe` und `ffprobe.exe` = FFmpeg 9.1-full_build-www.gyan.dev
+  (GPLv3, 64-Bit statisch, gcc 16.2.0; Build-Commit 74e4393595, Tag n9.1), SHA-256
+  `3AB4A9C404504EBFF6662D6A48661DB952F88EE7FB7D5949A711CAD7A763B2CF` bzw.
+  `FF181A5B52664AAE7A9F673C3A718440706B33511E8A3E38064FF4F21F1A7BED`; `mp4fpsmod.exe` 0.29 x64
+  `1B7707FE196429D228A177B6EC2BB6385D6E36FF5D4896D7C696E50A53D02B53`. Die grossen Binaries liegen
+  lokal in `tools\bin\` (`.gitignore`, nicht im Repo); Bezug: WinGet `Gyan.FFmpeg` 9.1 bzw.
+  https://www.gyan.dev/ffmpeg/builds/.
+- **Lizenzen/Hinweise:** `Lizenzen\` im Repo, als `LIZENZEN\` im ZIP: `FFmpeg\COPYING.GPLv3.txt`,
+  `COPYING.LGPLv3.txt`, `COPYING.GPLv2.txt`, `COPYING.LGPLv2.1.txt`, `LICENSE.md`, `LICENSE-Gyan.txt`,
+  `README-9.1-full_build-gyan.txt`, `FFmpeg\QUELLCODE.txt` (Commit-URL/Archiv, Build-Konfiguration,
+  SHA-256), `mp4fpsmod\COPYING.txt` + `README.txt`, `QUELLCODE.txt` (Uebersicht inkl. mkv2mp4-Repo).
+  GPLv3 verlangt Quellcode-/Angebots-Hinweise; bereitgestellt werden exakte Quell-URLs und
+  Build-Konfiguration, der Quellcode selbst ist nicht im ZIP. (Keine Rechtsberatung.)
+- **Build-Ergebnis:** `dist\mkv2mp4_v3.91.exe` = `1Ausgabe\mkv2mp4_v3.91.exe`, Dateiversion 3.91.0.0,
+  848896 Bytes, SHA-256 `C748CCCD6F22D41CB845E9B8FBC7FA395CFBD1DBC814E02588ED877C198766B8`.
+  `1Ausgabe\mkv2mp4_v3.91_portable.zip`: 186767424 Bytes (178,12 MB), SHA-256
+  `0DEA0F601E7D230C9550C732C9B29794079ED55FD3508F058FF8636CCEFE3C51`.
+- **Regressionstests (Release-EXE v3.91):** `ImportRegression.ps1` 30/30 bestanden,
+  `SameInstanceRegression.ps1` 9/9 bestanden (Default-Exe in beiden auf v3.91 gesetzt).
+- **Praktischer Test der portablen ZIP:** `tests\PortableRegression.ps1` gegen
+  `1Ausgabe\mkv2mp4_v3.91_portable.zip`: **22/22 PASS**. Ablauf: Entpacken in `%TEMP%`, Dateiliste
+  und SHA-256 von ffmpeg/ffprobe/mp4fpsmod, Dateiversion 3.91.0.0; MKV→MP4 und TS→MP4 mit minimalem
+  PATH `%WINDIR%\System32;%WINDIR%` (kein FFmpeg in PATH), Paketzahlen Video/Audio gleich, bei TS
+  zusaetzlich Datenstrom (timed_id3) nicht im Ziel; 23,9-Hz-Rasterkorrektur fuer MKV (ffmpeg-Remux +
+  mp4fpsmod) und fuer MP4-Quelle (`_korrigiert.mp4` direkt via mp4fpsmod, Quelle bytegleich): Ziel
+  24/1 (Fixture-avg 24,043 liegt naeher an 24 als an 24000/1001), PTS-Abstand 1000 in time_base
+  1/24000, DTS monoton und <= PTS; unpassender PATH (`where.exe` als ffmpeg/ffprobe/mp4fpsmod) wird
+  nicht benutzt; Ordner verschoben/umbenannt und danach erneut konvertiert; keine
+  `.mkv2mp4-part`-Reste. Der Test bestaetigt zusaetzlich, dass der modale Hinweisdialog
+  „23,9-Hz-Bug erkannt“ auch bei `-autostart` erscheint (per UIA OK gedrueckt).
+  Ein physisch frisches Windows-Image/VM stand nicht zur Verfuegung (keine Adminrechte, Windows
+  Sandbox nicht installiert); der Nachweis ist die isolierte Prozessumgebung ohne FFmpeg im PATH.
+- **Negativtests des Build-Schutzes (temporaer Version 3.92, danach zurueckgesetzt):**
+  (1) Pflichtdatei fehlt (`Lizenzen\FFmpeg\LICENSE.md` kurzzeitig entfernt) und
+  (2) `ffmpeg.exe` fehlt in `tools\bin` und im PATH (PATH nur Windows-Systemordner): `build.ps1`
+  bricht jeweils mit Exit 1 und klarer Meldung ab („Pflichtdatei fuer die portable Auslieferung
+  fehlt“ bzw. „Portable Komponente 'ffmpeg.exe' fehlt oder hat eine unerwartete SHA-256“), bevor
+  etwas geschrieben wird. Keine 3.92-EXE/ZIP entstanden, `src\VersionInfo.cs` und `version.txt`
+  unveraendert; Dateien danach wiederhergestellt, Hashes geprueft.
+- **Offen:** Kein Tag, kein Release, kein Upload (nur auf ausdrueckliche Freigabe). Beim spaeteren
+  Release ist das Asset die portable ZIP.
 
 ### v3.90 - MKV-FORMAT-001: TS-Videodateien als Quelle (2026-12-27, nicht veröffentlicht)
 

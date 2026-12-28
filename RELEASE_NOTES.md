@@ -6,8 +6,13 @@ in players and on TV devices.
 
 ## Features
 
-- **One MP4 next to every MKV** — same name, `.mp4` extension, in the file's own folder, also when
+- **One MP4 next to every MKV** - same name, `.mp4` extension, in the file's own folder, also when
   files from several folders are queued together.
+- **Portable package (v3.91):** the release ZIP `mkv2mp4_v<version>_portable.zip` contains the program
+  together with `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe`, `mp4fpsmod.exe` (0.29), a German read-me and
+  `LIZENZEN\` (licence texts and source-code notices). Unzip it and start the EXE - no installation,
+  no administrator rights, no Internet and no FFmpeg in PATH are required; the EXE prefers the tools
+  in its own folder and the whole folder can be moved freely.
 - **23.9 Hz bug (timestamp grid defect):** files with a common frame rate (e.g. 23.976 fps) whose
   packet timestamps sit in a coarser grid (e.g. 30 fps) are detected on load — a dialog names the
   affected files, the status column shows "OK" (only after a completed check), "23.9 Hz unchecked" or "23.9 Hz bug". While remuxing, their timestamps
@@ -55,10 +60,11 @@ in players and on TV devices.
 
 ## Requirements
 
-- Windows 10 or 11 with .NET Framework 4.8
-- `ffmpeg` and `ffprobe` in `PATH` or next to the EXE
-- `mp4fpsmod.exe` next to the EXE (included in `tools\`, copied next to the EXE by the build; 64-bit
-  Windows) for timestamp correction
+- Windows 10 or 11 with .NET Framework 4.8; no administrator rights and no Internet connection
+- **Portable ZIP:** unzip it and start the EXE - `ffmpeg.exe`, `ffprobe.exe`, `mp4fpsmod.exe` and the
+  licence notices are included next to it
+- Without the ZIP: `ffmpeg` and `ffprobe` in `PATH` or next to the EXE and `mp4fpsmod.exe` next to
+  the EXE (64-bit Windows) for timestamp correction
 
 ## Notes
 
@@ -68,8 +74,8 @@ in players and on TV devices.
 - MP4 stores track labels as `handler_name`; some players show this only in the track menu or not
   at all. A single audio track is always the default in MP4; with several audio tracks the chosen
   default applies.
-- Only the EXE and `mp4fpsmod.exe` (both next to each other) from the release assets are needed — no
-  installer.
+- The release asset is the portable ZIP; unzip it and run the EXE. The EXE always prefers the tools
+  in its own folder and the whole folder can be moved (no installer, no registry).
 
 ---
 
@@ -129,6 +135,11 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - **Fehlerdiagnose**: Datei, Spur, Exitcode (dezimal/hex/AVERROR) und die Originalmeldungen von
   ffmpeg landen im Protokoll; die vollständige ffmpeg-Ausgabe wird als Textdatei abgelegt.
 - **Vorhandene MP4 werden nie still überschrieben** — Status „Vorhanden“; beim Start wird gefragt, „Behalten“ lässt sie unverändert.
+- **Portables Paket (v3.91):** Das Release-ZIP `mkv2mp4_v<version>_portable.zip` enthält das Programm
+  samt `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe`, `mp4fpsmod.exe` (0.29), `LIESMICH.txt` und `LIZENZEN\`
+  (Lizenztexte und Quellcodehinweise). Entpacken, EXE starten – keine Installation, keine
+  Administratorrechte, kein Internet und kein FFmpeg in PATH nötig; die EXE bevorzugt die Programme im
+  eigenen Ordner, der ganze Ordner bleibt frei verschiebbar.
 - **Portable**: keine Installation, keine Registry, keine Daten außerhalb des Programmordners.
   Protokolle liegen im Unterordner `log\` neben der EXE (die letzten 20 Dateien).
 
@@ -164,6 +175,11 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 
 - **Один MP4 рядом с каждым MKV** — то же имя, расширение `.mp4`, в папке файла; в том числе
   когда файлы из разных папок стоят в очереди вместе.
+- **Портативный пакет (v3.91):** релизный ZIP `mkv2mp4_v<версия>_portable.zip` содержит программу
+  вместе с `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe`, `mp4fpsmod.exe` (0.29), `LIESMICH.txt` и
+  `LIZENZEN\` (тексты лицензий и указания об исходном коде). Распакуйте и запустите EXE — установка,
+  права администратора, интернет и FFmpeg в PATH не нужны; EXE предпочитает программы в своей
+  папке, всю папку можно свободно перемещать.
 - **Ошибка 23,9 Гц (сетка временных меток):** файлы с обычной частотой (например, 23,976 кадр/с),
   временные метки которых лежат в более грубой сетке (например, 30 кадр/с), распознаются при
   чтении — диалог перечисляет затронутые файлы, столбец статуса показывает «OK» (только после
@@ -215,10 +231,11 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 
 ## Требования
 
-- Windows 10 или 11 с .NET Framework 4.8
-- `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE
-- `mp4fpsmod.exe` рядом с EXE (лежит в `tools\`, копируется сборкой рядом с EXE; 64-битная Windows)
-  для исправления временных меток
+- Windows 10 или 11 с .NET Framework 4.8; права администратора и интернет не нужны
+- **Портативный ZIP:** распакуйте и запустите EXE — рядом уже лежат `ffmpeg.exe`, `ffprobe.exe`,
+  `mp4fpsmod.exe` и тексты лицензий
+- Без ZIP: `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE, `mp4fpsmod.exe` рядом с EXE (64-битная
+  Windows) для исправления временных меток
 
 ## Примечания
 
@@ -230,4 +247,5 @@ normgerechte MP4, die in Playern und auf TV-Geräten flüssig spult.
 - MP4 хранит названия дорожек как `handler_name`; некоторые плееры показывают это поле только в
   меню дорожек или не показывают вовсе. Единственная звуковая дорожка в MP4 всегда default; при
   нескольких дорожках действует выбранный флаг.
-- Достаточно EXE и `mp4fpsmod.exe` (рядом друг с другом) из релизных ассетов — установщик не нужен.
+- Релизный ассет — портативный ZIP; распакуйте его и запустите EXE. EXE всегда предпочитает
+  программы в своей папке, всю папку можно свободно перемещать (без установщика и реестра).

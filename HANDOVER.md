@@ -1,8 +1,23 @@
-# mkv2mp4 – Übergabe / Handover (v3.90 / MKV-FORMAT-001, 2026-12-27)
+# mkv2mp4 – Übergabe / Handover (v3.91 / MKV-PORTABLE-FIX-001, 2026-12-28)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.90** (Basis v3.74; Nachträge
-v3.81–v3.90 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.91** (Basis v3.74; Nachträge
+v3.81–v3.91 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.91 (MKV-PORTABLE-FIX-001, 2026-12-28):** Vollständige portable Auslieferung.
+`build.ps1` erzeugt bei Release-Builds zusätzlich `1Ausgabe\mkv2mp4_v3.91_portable.zip` (Ordner
+`mkv2mp4_v3.91\` mit EXE, `ffmpeg.exe`, `ffprobe.exe`, `mp4fpsmod.exe`, `LIESMICH.txt`, `LIZENZEN\`).
+FFmpeg 9.1-full_build von gyan.dev (GPLv3, Commit 74e4393595 / Tag n9.1) und mp4fpsmod 0.29;
+Prüfsummen in `build.ps1`, Lizenztexte/Quellcodehinweise in `Lizenzen\`. Der Build prüft die
+Pflichtkomponenten vor jeder Änderung, validiert Staging und ZIP und verschiebt EXE, Kopie und ZIP
+erst danach; vorhandene EXE/ZIP werden nie überschrieben; `-Test` erzeugt kein ZIP. Keine Änderung
+an `src/WpfMain.cs`, Benutzeroberfläche oder Konvertierungslogik; `Helfer.FindTool` nutzte bereits
+zuerst das EXE-Verzeichnis (PATH nur Rückfall). Große FFmpeg-Binaries liegen lokal in `tools\bin\`
+(gitignoriert, nicht versioniert). Test: `tests\PortableRegression.ps1` (entpackte ZIP, minimaler
+PATH, unpassender PATH, MKV/TS, 23,9-Hz-Korrektur für MKV und MP4 über mitgeliefertes mp4fpsmod,
+Ordner verschieben) bestanden; Regression 30/30 + 9/9. ZIP 186767424 Bytes (178,12 MB), SHA-256
+`0DEA0F601E7D230C9550C732C9B29794079ED55FD3508F058FF8636CCEFE3C51`; EXE-SHA-256
+`C748CCCD6F22D41CB845E9B8FBC7FA395CFBD1DBC814E02588ED877C198766B8`. Kein Tag/Release.
 
 **Nachtrag v3.90 (MKV-FORMAT-001, 2026-12-27):** `.ts` (MPEG-Transportstrom) ist auf allen
 Einlesewegen Quelle wie `.mkv`; einzige Codeänderung dafür ist `IstQuelldatei` (plus Textanpassungen

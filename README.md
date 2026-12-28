@@ -190,10 +190,15 @@ The program logo sits in the top right; the same symbol is embedded as the EXE i
 
 ### Requirements
 
-- Windows 10/11 (includes .NET Framework 4.8).
-- `ffmpeg` and `ffprobe` in PATH or next to the EXE.
-- `mp4fpsmod.exe` (v0.29 x64, in `tools\`; `build.ps1` copies it next to the EXE) for timestamp
-  correction of the 23.9 Hz bug. Source/licence: `tools\mp4fpsmod_README.txt`, `tools\mp4fpsmod_COPYING.txt`.
+- Windows 10/11 (includes .NET Framework 4.8). No administrator rights, no installation and no
+  Internet connection are required.
+- **Portable ZIP (recommended):** unzip `mkv2mp4_v<version>_portable.zip` and start
+  `mkv2mp4_v<version>.exe`. `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe` and `mp4fpsmod.exe` (0.29) are
+  included next to it, together with `LIESMICH.txt` and `LIZENZEN\` (licence texts and source-code notices).
+- Otherwise: `ffmpeg` and `ffprobe` in PATH or next to the EXE, and `mp4fpsmod.exe` (v0.29 x64,
+  in `tools\`; `build.ps1` copies it next to the EXE) for timestamp correction of the 23.9 Hz bug.
+  Source/licence: `tools\mp4fpsmod_README.txt`, `tools\mp4fpsmod_COPYING.txt`.
+- The EXE always uses the tools in its own folder first (`Helfer.FindTool`); PATH is only the fallback.
 
 ### Build
 
@@ -201,14 +206,24 @@ The program logo sits in the top right; the same symbol is embedded as the EXE i
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Output: `dist\mkv2mp4_v<version>.exe` (single file, no installation) plus a copy in `1Ausgabe\`
-(release drop folder). The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are
-not versioned; the EXE is attached as a release asset.
+Output: `dist\mkv2mp4_v<version>.exe` plus a copy in `1Ausgabe\` (release drop folder); a release
+build additionally creates the complete portable package `1Ausgabe\mkv2mp4_v<version>_portable.zip`.
+The version lives in `version.txt` (`x.xx`). `dist/` and `1Ausgabe/` are not versioned; the
+portable ZIP is the release asset.
 
-`build.ps1` aborts before writing anything if the versioned EXE already exists in `dist` or
-`1Ausgabe`; existing EXEs are never overwritten. `-Test` builds only to
-`dist\test\mkv2mp4_v<version>_test.exe`, never into `1Ausgabe`. Compilation goes to a temporary
-file and is moved into place only on success.
+The ZIP contains the folder `mkv2mp4_v<version>\` with `mkv2mp4_v<version>.exe`, `ffmpeg.exe`,
+`ffprobe.exe`, `mp4fpsmod.exe`, `LIESMICH.txt` and `LIZENZEN\` (GPL/LGPL texts, GPL source-code
+notice, FFmpeg build configuration, mp4fpsmod licence). `build.ps1` pins the SHA-256 of all three
+tools (`ffmpeg.exe`/`ffprobe.exe`: FFmpeg 9.1-full_build from gyan.dev; `mp4fpsmod.exe`: 0.29).
+`mp4fpsmod.exe` comes from `tools\`; the large FFmpeg binaries are not versioned and belong in
+`tools\bin\` (ignored by Git) or are passed via `-ToolsDir`; otherwise the build aborts before
+compiling. The ZIP is assembled from a validated staging folder once every required file, hash,
+version and licence is present; EXE, copy and ZIP are moved into place only after validation.
+
+`build.ps1` aborts before writing anything if the versioned EXE or ZIP already exists in `dist` or
+`1Ausgabe`; existing EXEs and ZIPs are never overwritten. `-Test` builds only to
+`dist\test\mkv2mp4_v<version>_test.exe`, never into `1Ausgabe` and creates no ZIP. Compilation goes
+to a temporary file and is moved into place only on success.
 
 ### Layout
 
@@ -222,7 +237,10 @@ file and is moved into place only on success.
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | generated on every build |
 | `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
-| `tests/` | regression tests: `ImportRegression.ps1` (30 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance) |
+| `tests/` | regression tests: `ImportRegression.ps1` (30 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance), `PortableRegression.ps1` (portable ZIP: file list, offline MKV/TS, 23.9 Hz correction, moving the folder) |
+| `Lizenzen/` | licence texts and source-code notices of FFmpeg 9.1 and mp4fpsmod, bundled as `LIZENZEN\` |
+| `portable/LIESMICH.txt` | read-me inside the portable ZIP |
+| `tools/bin/` | build input only: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, hashes pinned in `build.ps1`); not versioned |
 | `RELEASE_NOTES.md` | product description (EN/DE/RU) for GitHub releases |
 | `legacy/` | earlier PowerShell and WinForms versions (unused) |
 
@@ -424,11 +442,15 @@ Oben rechts sitzt das Programmlogo; dasselbe Symbol ist als Icon in der EXE eing
 
 ### Voraussetzungen
 
-- Windows 10/11 (enthält .NET Framework 4.8).
-- `ffmpeg` und `ffprobe` im PATH oder neben der EXE.
-- `mp4fpsmod.exe` (v0.29 x64, in `tools\`; `build.ps1` kopiert sie neben die EXE) für die
-  Zeitstempel-Korrektur des 23,9-Hz-Bugs. Quelle/Lizenz: `tools\mp4fpsmod_README.txt`,
-  `tools\mp4fpsmod_COPYING.txt`.
+- Windows 10/11 (enthält .NET Framework 4.8). Keine Administratorrechte, keine Installation, keine
+  Internetverbindung nötig.
+- **Portables ZIP (empfohlen):** `mkv2mp4_v<version>_portable.zip` entpacken und
+  `mkv2mp4_v<version>.exe` starten. `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe` und `mp4fpsmod.exe` (0.29)
+  liegen daneben, ebenso `LIESMICH.txt` und `LIZENZEN\` (Lizenztexte und Quellcodehinweise).
+- Alternativ: `ffmpeg` und `ffprobe` im PATH oder neben der EXE und `mp4fpsmod.exe` (v0.29 x64, in
+  `tools\`; `build.ps1` kopiert sie neben die EXE) für die Zeitstempel-Korrektur des 23,9-Hz-Bugs.
+  Quelle/Lizenz: `tools\mp4fpsmod_README.txt`, `tools\mp4fpsmod_COPYING.txt`.
+- Die EXE nutzt immer zuerst die Hilfsprogramme im eigenen Ordner (`Helfer.FindTool`); der PATH ist nur Rückfall.
 
 ### Build
 
@@ -436,14 +458,25 @@ Oben rechts sitzt das Programmlogo; dasselbe Symbol ist als Icon in der EXE eing
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Ergebnis: `dist\mkv2mp4_v<version>.exe` (eine Datei, keine Installation) und eine Kopie in
-`1Ausgabe\` (Ablage der Release-EXE). Die Version steht in `version.txt` (Format `x.xx`).
-`dist/` und `1Ausgabe/` sind nicht versioniert; die EXE wird als Release-Asset angehängt.
+Ergebnis: `dist\mkv2mp4_v<version>.exe` und eine Kopie in `1Ausgabe\` (Ablage der Release-EXE); ein
+Release-Build erzeugt zusätzlich das vollständige portable Paket
+`1Ausgabe\mkv2mp4_v<version>_portable.zip`. Die Version steht in `version.txt` (Format `x.xx`).
+`dist/` und `1Ausgabe/` sind nicht versioniert; als Release-Asset dient das portable ZIP.
+
+Das ZIP enthält den Ordner `mkv2mp4_v<version>\` mit `mkv2mp4_v<version>.exe`, `ffmpeg.exe`,
+`ffprobe.exe`, `mp4fpsmod.exe`, `LIESMICH.txt` und `LIZENZEN\` (GPL-/LGPL-Texte, Quellcodehinweis,
+FFmpeg-Buildkonfiguration, mp4fpsmod-Lizenz). `build.ps1` schreibt die SHA-256 aller drei Programme
+fest (`ffmpeg.exe`/`ffprobe.exe`: FFmpeg 9.1-full_build von gyan.dev; `mp4fpsmod.exe`: 0.29).
+`mp4fpsmod.exe` stammt aus `tools\`; die großen FFmpeg-Binaries sind nicht versioniert und gehören
+nach `tools\bin\` (per Git ausgeschlossen) oder werden über `-ToolsDir` übergeben; sonst bricht
+der Build vor dem Kompilieren ab. Die ZIP entsteht aus einem validierten Staging-Ordner erst, wenn
+jede Pflichtdatei, Prüfsumme, Version und Lizenz vorliegt; EXE, Kopie und ZIP werden erst danach
+an ihren Platz verschoben.
 
 `build.ps1` bricht vor jeder Änderung ab, wenn die Version bereits in `dist` oder `1Ausgabe`
-liegt; vorhandene EXEs werden nie überschrieben. `-Test` baut nur nach
-`dist\test\mkv2mp4_v<version>_test.exe`, nie nach `1Ausgabe`. Kompiliert wird in eine temporäre
-Datei, die erst nach Erfolg atomar verschoben wird.
+liegt (EXE oder ZIP); vorhandene EXEs und ZIPs werden nie überschrieben. `-Test` baut nur nach
+`dist\test\mkv2mp4_v<version>_test.exe`, nie nach `1Ausgabe`, und erzeugt kein ZIP. Kompiliert wird
+in eine temporäre Datei, die erst nach Erfolg atomar verschoben wird.
 
 ### Aufbau
 
@@ -455,7 +488,10 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portables ZIP: Dateiliste, Offline-MKV/TS, 23,9-Hz-Korrektur, Verschieben) |
+| `Lizenzen/` | Lizenztexte und Quellcodehinweise von FFmpeg 9.1 und mp4fpsmod, als `LIZENZEN\` beigelegt |
+| `portable/LIESMICH.txt` | LIESMICH im portablen ZIP |
+| `tools/bin/` | nur Build-Eingabe: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, Prüfsummen in `build.ps1`); nicht versioniert |
 | `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `legacy/` | frühere PowerShell- und WinForms-Fassung (nicht mehr verwendet) |
 
@@ -603,11 +639,13 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 
 ### Требования
 
-- Windows 10 или 11 с .NET Framework 4.8
-- `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE
-- `mp4fpsmod.exe` рядом с EXE (лежит в `tools\`, копируется сборкой; 64-битная Windows) для
-  исправления временных меток
-- Права администратора не нужны
+- Windows 10 или 11 с .NET Framework 4.8; права администратора, установка и подключение к интернету не нужны
+- **Портативный ZIP (рекомендуется):** распакуйте `mkv2mp4_v<версия>_portable.zip` и запустите
+  `mkv2mp4_v<версия>.exe`; рядом уже лежат `ffmpeg.exe` (FFmpeg 9.1), `ffprobe.exe`, `mp4fpsmod.exe` (0.29),
+  а также `LIESMICH.txt` и `LIZENZEN\` (тексты лицензий и указания об исходном коде)
+- Иначе: `ffmpeg` и `ffprobe` в `PATH` или рядом с EXE; `mp4fpsmod.exe` рядом с EXE (лежит в `tools\`,
+  копируется сборкой; 64-битная Windows) для исправления временных меток
+- EXE всегда сначала использует программы в своей папке (`Helfer.FindTool`); `PATH` — только запасной вариант
 
 ### Сборка
 
@@ -615,13 +653,23 @@ Datei, die erst nach Erfolg atomar verschoben wird.
 pwsh -NoProfile -File .\build.ps1
 ```
 
-Результат: `dist\mkv2mp4_v<версия>.exe` и копия в `1Ausgabe\`. Версия задаётся в `version.txt`;
+Результат: `dist\mkv2mp4_v<версия>.exe` и копия в `1Ausgabe\`; сборка релиза дополнительно создаёт
+полный портативный пакет `1Ausgabe\mkv2mp4_v<версия>_portable.zip`. Версия задаётся в `version.txt`;
 `src/VersionInfo.cs` создаётся при сборке.
 
-`build.ps1` прерывается до любых изменений, если такая версия уже есть в `dist` или `1Ausgabe`;
-существующие EXE никогда не перезаписываются. `-Test` собирает только в
-`dist\test\mkv2mp4_v<версия>_test.exe`, никогда в `1Ausgabe`. Компиляция идёт во временный файл,
-который атомарно перемещается на место только после успеха.
+ZIP содержит папку `mkv2mp4_v<версия>\` с `mkv2mp4_v<версия>.exe`, `ffmpeg.exe`, `ffprobe.exe`,
+`mp4fpsmod.exe`, `LIESMICH.txt` и `LIZENZEN\` (тексты GPL/LGPL, указание об исходном коде,
+конфигурация сборки FFmpeg, лицензия mp4fpsmod). `build.ps1` фиксирует SHA-256 всех трёх программ
+(`ffmpeg.exe`/`ffprobe.exe`: FFmpeg 9.1-full_build от gyan.dev; `mp4fpsmod.exe`: 0.29).
+`mp4fpsmod.exe` берётся из `tools\`; большие двоичные файлы FFmpeg не версионируются и кладутся
+в `tools\bin\` (исключён Git) или передаются через `-ToolsDir`; иначе сборка прерывается до
+компиляции. ZIP собирается из проверенной промежуточной папки только при наличии всех обязательных
+файлов, контрольных сумм, версии и лицензий; EXE, копия и ZIP перемещаются на место только после проверки.
+
+`build.ps1` прерывается до любых изменений, если такая версия уже есть в `dist` или `1Ausgabe`
+(EXE или ZIP); существующие EXE и ZIP никогда не перезаписываются. `-Test` собирает только в
+`dist\test\mkv2mp4_v<версия>_test.exe`, никогда в `1Ausgabe`, и не создаёт ZIP. Компиляция идёт во
+временный файл, который атомарно перемещается на место только после успеха.
 
 ### Структура
 
@@ -636,4 +684,8 @@ pwsh -NoProfile -File .\build.ps1
 | `src/logo.png` | логотип в окне (справа вверху) |
 | `1Bilder/` | исходный логотип |
 | `tools/make-icon.ps1` | масштабирует логотип и пишет `src/app.ico` |
+| `tests/` | регрессионные тесты: `ImportRegression.ps1` (30 случаев), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 случаев в одном экземпляре), `PortableRegression.ps1` (портативный ZIP: список файлов, офлайн MKV/TS, коррекция 23,9 Гц, перенос папки) |
+| `Lizenzen/` | тексты лицензий и указания об исходном коде FFmpeg 9.1 и mp4fpsmod (в ZIP как `LIZENZEN\`) |
+| `portable/LIESMICH.txt` | файл LIESMICH в портативном ZIP |
+| `tools/bin/` | только для сборки: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, SHA-256 в `build.ps1`); не версионируется |
 | `legacy/` | прежние версии на PowerShell и WinForms (не используются) |

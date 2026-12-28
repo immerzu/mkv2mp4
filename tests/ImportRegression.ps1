@@ -5,7 +5,7 @@
     Legt Testdateien nur in %TEMP% an, startet die EXE minimiert und beendet sie immer wieder.
     Die Faelle nutzen den regulaeren Importweg (-dateien), nicht nur interne Methoden.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.90.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.91.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }

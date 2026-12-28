@@ -1,0 +1,23 @@
+mkv2mp4 v3.91 - portable Auslieferung: Quellcode und Lizenzen
+=============================================================
+Dieser Ordner enthaelt die Lizenztexte und Quellcodehinweise fuer die mitgelieferten
+fremden Programme. Die portable Auslieferung enthaelt:
+
+1. mkv2mp4_v3.91.exe - die Anwendung selbst
+   Quellcode, Projektregeln und Aenderungshistorie:
+   https://github.com/immerzu/mkv2mp4  (Branch main)
+   Die EXE wurde aus diesem Quellcode mit build.ps1 gebaut.
+
+2. ffmpeg.exe, ffprobe.exe - FFmpeg 9.1-full_build-www.gyan.dev (64-Bit, statisch)
+   Lizenz: GPLv3 (Build mit --enable-gpl --enable-version3), Copyright (c) 2000-2026 the FFmpeg developers.
+   Quellcode: FFmpeg-Commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5 (Tag n9.1)
+              https://github.com/FFmpeg/FFmpeg/commit/74e4393595cf2b5857f0da925c4e0dd74ea306e5
+   Details, Build-Konfiguration, enthaltene Bibliotheken: FFmpeg/QUELLCODE.txt und
+   FFmpeg/README-9.1-full_build-gyan.txt; Lizenztexte: FFmpeg/COPYING.*.txt, FFmpeg/LICENSE.md.
+
+3. mp4fpsmod.exe - mp4fpsmod 0.29 x64 (Zeitstempel-Korrektur)
+   Projekt: https://github.com/nu774/mp4fpsmod
+   Lizenz: Public Domain ausser mp4v2 und getopt (siehe mp4fpsmod/COPYING.txt);
+   Dokumentation: mp4fpsmod/README.txt.
+
+Die Lizenztexte gelten jeweils fuer die genannten fremden Programme, nicht fuer mkv2mp4 selbst.

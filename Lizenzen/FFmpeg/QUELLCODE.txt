@@ -1,0 +1,28 @@
+FFmpeg 9.1 - Quellcode und Lizenz
+=================================
+Beigelegte Dateien: ffmpeg.exe, ffprobe.exe
+Build: 9.1-full_build-www.gyan.dev (64-Bit, statisch, Windows), von Gyan Doshi,
+       https://www.gyan.dev/ffmpeg/builds/
+Lizenz: GNU General Public License Version 3 (GPLv3), gebaut mit --enable-gpl --enable-version3.
+       Zusaetzlich gelten die Lizenzen der im Build enthaltenen Bibliotheken (siehe README).
+Copyright (c) 2000-2026 the FFmpeg developers.
+
+Quellcode (exakt der Build):
+- FFmpeg-Commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5 (Tag n9.1)
+  https://github.com/FFmpeg/FFmpeg/commit/74e4393595cf2b5857f0da925c4e0dd74ea306e5
+  Archiv: https://github.com/FFmpeg/FFmpeg/archive/74e4393595cf2b5857f0da925c4e0dd74ea306e5.tar.gz
+- Build-Konfiguration und Versionen der externen Bibliotheken: README-9.1-full_build-gyan.txt
+- Build-Skripte von Gyan Doshi: https://github.com/GyanD/codexffmpeg
+- Die Binaerdateien wurden unveraendert vom Anbieter uebernommen; mkv2mp4 hat sie nicht veraendert.
+
+SHA-256 der beigelegten Binaerdateien:
+  ffmpeg.exe   3AB4A9C404504EBFF6662D6A48661DB952F88EE7FB7D5949A711CAD7A763B2CF
+  ffprobe.exe  FF181A5B52664AAE7A9F673C3A718440706B33511E8A3E38064FF4F21F1A7BED
+
+Lizenztexte in diesem Ordner:
+  COPYING.GPLv3.txt       GNU General Public License Version 3 (auch als LICENSE-Gyan.txt wie im Paket)
+  COPYING.LGPLv3.txt      GNU Lesser General Public License Version 3
+  COPYING.GPLv2.txt       GNU General Public License Version 2
+  COPYING.LGPLv2.1.txt    GNU Lesser General Public License Version 2.1
+  LICENSE.md              Lizenzerklaerung des FFmpeg-Projekts
+  LICENSE-Gyan.txt        GPLv3-Text aus dem Gyan-Paket (Originaldatei LICENSE)

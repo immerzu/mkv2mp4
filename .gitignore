@@ -3,3 +3,5 @@ dist/
 *.log
 *.user
 .vs/
+# Grosse Fremd-Binaries fuer den portablen Build (nicht versioniert; Bezug siehe README)
+tools/bin/
