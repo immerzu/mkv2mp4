@@ -1,8 +1,8 @@
-﻿# AGENT_STATUS — mkv2mp4
+# AGENT_STATUS — mkv2mp4
 
 ## Deutsch
 
-**Stand:** 2026-12-28, v3.91.0.0 (portable Auslieferung, nicht veröffentlicht). **Harness:** OpenCode.
+**Stand:** 2026-12-28, v3.91.0.0 (portable Auslieferung, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
 
 ### Ziel
 
