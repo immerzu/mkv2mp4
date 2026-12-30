@@ -88,7 +88,9 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Tests:** `ImportRegression.ps1` gegen `dist\mkv2mp4_v3.93.exe`: **30/30 PASS**, ExitCode 0.
   `SameInstanceRegression.ps1`: **9/9 PASS**, ExitCode 0. `PortableRegression.ps1` gegen
   `1Ausgabe\mkv2mp4_v3.93_portable.zip`: **22/22 PASS**, ExitCode 0.
-- **Offen:** Commit/Push, Tag/Release/Upload nur auf ausdrückliche Freigabe.
+- **Commit/Push:** `e91b9b6` auf `main` → `origin/main` (2026-12-30); keine CI ausgelöst
+  (0 Actions-Workflows).
+- **Offen:** Tag/Release/Upload nur auf ausdrückliche Freigabe.
 
 ### v3.92 - UI-SYMMETRIE-001: Rechte Button-Spalte und Logo (2026-12-30, nicht veröffentlicht)
 
