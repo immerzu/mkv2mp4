@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
     PortableRegression.ps1 - praktischer Funktionstest der portablen ZIP-Auslieferung.
-    Aufruf: pwsh -NoProfile -File .\tests\PortableRegression.ps1 [-Zip .\1Ausgabe\mkv2mp4_v3.92_portable.zip] [-Keep]
+    Aufruf: pwsh -NoProfile -File .\tests\PortableRegression.ps1 [-Zip .\1Ausgabe\mkv2mp4_v3.93_portable.zip] [-Keep]
 
     - Entpackt die ZIP in %TEMP%, prueft Dateiliste, Versionen und SHA-256 der Hilfsprogramme.
     - Startet die entpackte EXE mit stark eingeschraenktem PATH (nur Windows-Systemordner),
@@ -14,7 +14,7 @@
     - Beendet gestartete EXEs immer; Testdaten nur in %TEMP% (werden ohne -Keep geloescht).
 #>
 param(
-    [string]$Zip = (Join-Path $PSScriptRoot '..\1Ausgabe\mkv2mp4_v3.92_portable.zip'),
+    [string]$Zip = (Join-Path $PSScriptRoot '..\1Ausgabe\mkv2mp4_v3.93_portable.zip'),
     [switch]$Keep
 )
 $ErrorActionPreference = 'Stop'

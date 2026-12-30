@@ -1,8 +1,19 @@
-# mkv2mp4 – Übergabe / Handover (v3.92 / UI-SYMMETRIE-001, 2026-12-30)
+# mkv2mp4 – Übergabe / Handover (v3.93 / UI-SYMMETRIE-001, 2026-12-30)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.92** (Basis v3.74; Nachträge
-v3.81–v3.92 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.93** (Basis v3.74; Nachträge
+v3.81–v3.93 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.93 (UI-SYMMETRIE-001, 2026-12-30):** Kopfzeilen-Logo entfernt (Nutzerentscheidung:
+Das App-Icon oben links in der Titelleiste genügt). `BtnLogo`/`LogoBild` und die nur dafür genutzte
+Logik (`ZeigeVersion`, Version-Toast, `Texte.VersionAnzeige`, `rechtsbuendig`-Parameter in
+`ZeigeOverlay`) sind entfernt. `BtnProtokoll` steht rechtsbündig in Spalte 2 (120×28); alle vier
+rechten Buttons bleiben gleich groß mit 8 DIP Abstand. `Helfer.Logo()` bleibt für `Window.Icon` und
+die EXE-Icon-Ressource. Die Version steht weiter im Fenstertitel. Messung per UIA: alle vier
+Buttons 210×49 px bei 175 %, x=1762, rechte Kante 1972, y=368/431/494/557 (14 px = 8 DIP Abstand),
+kein Logo-Button im Baum. Screenshot `1Ausgabe\UI-SYMMETRIE-001-v3.93.png`. Regression
+30/30 + 9/9, PortableRegression 22/22 bestanden. Release v3.93 (EXE + portable ZIP) lokal,
+nicht veröffentlicht.
 
 **Nachtrag v3.92 (UI-SYMMETRIE-001, 2026-12-30):** Rechte obere Buttonspalte vereinheitlicht.
 `BtnProtokoll`, `BtnQuelle`, `BtnZiel` und `BtnNeu` sind jetzt 120×28 DIP (Stil `Btn`), rechtsbündig

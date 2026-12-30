@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-30, v3.92.0.0 (Oberflächen-Symmetrie, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
+**Stand:** 2026-12-30, v3.93.0.0 (Oberflächen-Symmetrie ohne Kopfzeilen-Logo, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
 
 ### Ziel
 
@@ -60,6 +60,35 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.93 - UI-SYMMETRIE-001: Logo aus der Kopfzeile entfernt (2026-12-30, nicht veröffentlicht)
+
+- **Auftrag:** Das Logo im Fensterinhalt entfernen; das App-Icon oben links in der Titelleiste genügt.
+- **Änderung (`src/WpfMain.cs`):** Kopfzeile: `BtnLogo`/`LogoBild` (36×36) und das StackPanel entfernt;
+  `BtnProtokoll` steht direkt in Spalte 2 (rechtsbündig, 120×28, zentriert). Durch die entfernte
+  Logo-Funktion ungenutzt und mit entfernt: Felder `_btnLogo`, `_toast`, `_toastText`, `_toastTimer`,
+  `ZeigeVersion()`, `Texte.VersionAnzeige`, `_toast`-Schließen in `OnClosing`; `ZeigeOverlay` ohne
+  `rechtsbuendig`-Parameter (nur noch mittiger Hinweis in `ZeigeHinweis`). `Helfer.Logo()` bleibt für
+  `Window.Icon` (Haupt-, Protokoll-, Spurfester) und die EXE-Icon-Ressource. Die Version steht weiter
+  im Fenstertitel. Keine Änderung an Arbeitsabläufen oder anderen Fenstern.
+- **Messung [M] (UIA, Testbuild v3.93, 175 %):** BtnProtokoll [1762,368,210,49], BtnQuelle
+  [1762,431,210,49], BtnZiel [1762,494,210,49], BtnNeu [1762,557,210,49]; alle 210×49 px
+  (= 120×28 DIP), rechte Kante 1972, Abstand je 14 px (= 8 DIP). Kein Logo-Button/LogoBild mehr im
+  Baum; die Titelleiste zeigt weiter das App-Icon (Screenshot). Version im Titel: v3.93.
+- **Beleg:** `1Ausgabe\UI-SYMMETRIE-001-v3.93.png` (frühere Stände: `…-v3.92.png`,
+  `…-vorher-v3.91.png`).
+- **Build/Version:** version.txt 3.93; Testbuild `dist\test\mkv2mp4_v3.93_test.exe` (845824 Bytes,
+  3.93.0.0, SHA-256 `778C8049CAF8C032313467FFD9DA99B51910B6F91006D6B4BD5857882B2B688D`).
+  Release-Build: `dist\mkv2mp4_v3.93.exe` = `1Ausgabe\mkv2mp4_v3.93.exe`, 845824 Bytes, Dateiversion
+  3.93.0.0, SHA-256 `DEE9C40858005857FAE3198149302B5D3A50305EAE40DFE4B09F9DABA1094395`.
+  `1Ausgabe\mkv2mp4_v3.93_portable.zip`: 186766802 Bytes, SHA-256
+  `4FA72D1FB7B6F31F912819C4E5B14D3F3C690B4A53F01B058BB8F457F8726B9B`.
+  Testskript-Defaults (`ImportRegression.ps1`, `SameInstanceRegression.ps1`, `PortableRegression.ps1`)
+  auf v3.93 gesetzt.
+- **Tests:** `ImportRegression.ps1` gegen `dist\mkv2mp4_v3.93.exe`: **30/30 PASS**, ExitCode 0.
+  `SameInstanceRegression.ps1`: **9/9 PASS**, ExitCode 0. `PortableRegression.ps1` gegen
+  `1Ausgabe\mkv2mp4_v3.93_portable.zip`: **22/22 PASS**, ExitCode 0.
+- **Offen:** Commit/Push, Tag/Release/Upload nur auf ausdrückliche Freigabe.
 
 ### v3.92 - UI-SYMMETRIE-001: Rechte Button-Spalte und Logo (2026-12-30, nicht veröffentlicht)
 

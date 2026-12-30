@@ -638,7 +638,6 @@ namespace Mkv2Mp4
         public static string Pruefung(string name) { return W("Prüfung: ", "Verifying: ") + name; }
         public static string Pausiert { get { return W("Pausiert – laufende Dateien laufen zu Ende", "Paused – running files finish first"); } }
         public static string AbgebrochenKurz { get { return W("Abgebrochen", "Cancelled"); } }
-        public static string VersionAnzeige(string version) { return W("Version " + version, "Version " + version); }
         public static string NichtGeloescht(int n, string name)
         {
             return De ? n + " Datei(en) konnten nicht gelöscht werden (z. B. " + name + ")."
@@ -2011,18 +2010,7 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
       <TextBlock x:Name='LblZaehler' Grid.Column='1' Text='' FontSize='12' Foreground='#4B5563' VerticalAlignment='Center' Margin='12,0'/>
-      <StackPanel Grid.Column='2' Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Bottom'>
-        <Button x:Name='BtnLogo' VerticalAlignment='Bottom' Margin='0,0,8,0'
-                Cursor='Hand' Focusable='False'>
-          <Button.Template>
-            <ControlTemplate TargetType='Button'>
-              <Border Background='Transparent'><ContentPresenter/></Border>
-            </ControlTemplate>
-          </Button.Template>
-          <Image x:Name='LogoBild' Width='36' Height='36'/>
-        </Button>
-        <Button x:Name='BtnProtokoll' Content='$PROTOKOLL$' Style='{StaticResource Btn}' VerticalAlignment='Bottom'/>
-      </StackPanel>
+      <Button x:Name='BtnProtokoll' Grid.Column='2' Content='$PROTOKOLL$' Style='{StaticResource Btn}' HorizontalAlignment='Right' VerticalAlignment='Center'/>
     </Grid>
 
     <Grid Grid.Row='1'>
@@ -2263,10 +2251,6 @@ $BTNSTYLE$
         private TranslateTransform _tickerTransform;
         private readonly Queue<TickerZeile> _tickerQueue = new Queue<TickerZeile>();
         private bool _tickerLaeuft;
-        private Button _btnLogo;
-        private Popup _toast;
-        private TextBlock _toastText;
-        private System.Windows.Threading.DispatcherTimer _toastTimer;
         private Popup _hinweis;
         private TextBlock _hinweisText;
         private DateTime _hinweisZeit = DateTime.MinValue;
@@ -2375,15 +2359,6 @@ $BTNSTYLE$
             _tickerTransform = new TranslateTransform();
             _stLinks.RenderTransform = _tickerTransform;
             _stRechts = (TextBlock)w.FindName("StRechts");
-
-            Image logo = (Image)w.FindName("LogoBild");
-            if (logo != null) logo.Source = Helfer.Logo();
-            _btnLogo = (Button)w.FindName("BtnLogo");
-            if (_btnLogo != null)
-            {
-                _btnLogo.ToolTip = Texte.VersionAnzeige(Helfer.ProgrammVersion());
-                _btnLogo.Click += delegate { ZeigeVersion(); };
-            }
 
             _liste.ItemsSource = _jobs;
             // Entf entfernt markierte, nicht laufende Dateien aus der Liste (nur Eintraege, nie Dateien).
@@ -4087,7 +4062,7 @@ $BTNSTYLE$
             };
         }
 
-        // Gemeinsames Overlay fuer Versionsanzeige und Hinweis am Spuren-Button.
+        // Overlay fuer den Hinweis am Spuren-Button.
         private static Popup NeuesOverlay(out TextBlock text)
         {
             text = new TextBlock();
@@ -4120,36 +4095,16 @@ $BTNSTYLE$
             return p;
         }
 
-        private static void ZeigeOverlay(Popup p, TextBlock text, UIElement ziel, string inhalt, bool rechtsbuendig)
+        private static void ZeigeOverlay(Popup p, TextBlock text, UIElement ziel, string inhalt)
         {
             if (p == null || text == null || ziel == null) return;
             text.Text = inhalt;
             p.PlacementTarget = ziel;
             p.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double versatz = rechtsbuendig
-                ? ziel.RenderSize.Width - p.Child.DesiredSize.Width
-                : (ziel.RenderSize.Width - p.Child.DesiredSize.Width) / 2.0;
+            double versatz = (ziel.RenderSize.Width - p.Child.DesiredSize.Width) / 2.0;
             p.HorizontalOffset = versatz;
             if (p.IsOpen) p.IsOpen = false;
             p.IsOpen = true;
-        }
-
-        // Klick auf das Logo: Hinweis mit der Programmversion, nach zwei Sekunden wieder aus.
-        private void ZeigeVersion()
-        {
-            if (_btnLogo == null) return;
-            if (_toast == null)
-            {
-                TextBlock text;
-                _toast = NeuesOverlay(out text);
-                _toastText = text;
-                _toastTimer = new System.Windows.Threading.DispatcherTimer();
-                _toastTimer.Interval = TimeSpan.FromSeconds(2);
-                _toastTimer.Tick += delegate { _toastTimer.Stop(); _toast.IsOpen = false; };
-            }
-            ZeigeOverlay(_toast, _toastText, _btnLogo, Texte.VersionAnzeige(Helfer.ProgrammVersion()), true);
-            _toastTimer.Stop();
-            _toastTimer.Start();                        // die zwei Sekunden beginnen neu
         }
 
         // Nicht modaler Hinweis direkt am ausloesenden Element; verschwindet bei Mausbewegung.
@@ -4162,7 +4117,7 @@ $BTNSTYLE$
                 _hinweis = NeuesOverlay(out text);
                 _hinweisText = text;
             }
-            ZeigeOverlay(_hinweis, _hinweisText, ziel, inhalt, false);
+            ZeigeOverlay(_hinweis, _hinweisText, ziel, inhalt);
             _hinweisZeit = DateTime.UtcNow;
         }
         private void StatistikAktualisieren()
@@ -8109,7 +8064,6 @@ $BTNSTYLE$
                     return;
                 }
             }
-            if (_toast != null) _toast.IsOpen = false;
             if (_schliessenBegonnen)
             {
                 // Erneuter Close()-Aufruf nach der Bereinigung: erst schliessen, wenn alles beendet ist.
