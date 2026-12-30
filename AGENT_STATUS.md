@@ -86,6 +86,9 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Tests:** `ImportRegression.ps1` gegen `dist\mkv2mp4_v3.92.exe`: **30/30 PASS**, ExitCode 0.
   `SameInstanceRegression.ps1`: **9/9 PASS**, ExitCode 0. `PortableRegression.ps1` gegen
   `1Ausgabe\mkv2mp4_v3.92_portable.zip`: **22/22 PASS**, ExitCode 0.
+- **Commit/Push:** `13a8681` auf `main` → `origin/main` (2026-12-30); keine CI ausgelöst
+  (0 Actions-Workflows). In `AGENTS.md` ist die bereits vorher vorhandene Antwortregel-Änderung
+  mit im Commit; `AGENTS.md.bak-vor-antwortregel-20261230` bleibt unversioniert.
 - **Offen:** Tag/Release/Upload nur auf ausdrückliche Freigabe.
 
 ### v3.91 - MKV-PORTABLE-FIX-001: Vollstaendige portable Auslieferung (2026-12-28, nicht veröffentlicht)
