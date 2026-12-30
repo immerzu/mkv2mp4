@@ -4,7 +4,7 @@
     Kompiliert tests\SameInstanceHarness.cs und startet die produktiven MainWindow-Pfade
     (DateienHinzufuegen/Starten) ohne Desktop-Automation. Temporäre Dateien nur in %TEMP%.
 #>
-param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.91.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\dist\mkv2mp4_v3.92.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = [IO.Path]::GetFullPath($Exe)
 if (-not (Test-Path -LiteralPath $Exe)) { throw "EXE fehlt: $Exe" }

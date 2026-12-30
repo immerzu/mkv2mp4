@@ -1,8 +1,17 @@
-# mkv2mp4 – Übergabe / Handover (v3.91 / MKV-PORTABLE-FIX-001, 2026-12-28)
+# mkv2mp4 – Übergabe / Handover (v3.92 / UI-SYMMETRIE-001, 2026-12-30)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.91** (Basis v3.74; Nachträge
-v3.81–v3.91 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.92** (Basis v3.74; Nachträge
+v3.81–v3.92 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.92 (UI-SYMMETRIE-001, 2026-12-30):** Rechte obere Buttonspalte vereinheitlicht.
+`BtnProtokoll`, `BtnQuelle`, `BtnZiel` und `BtnNeu` sind jetzt 120×28 DIP (Stil `Btn`), rechtsbündig
+mit 8 DIP Abstand untereinander; das Logo (36×36) steht links neben „Protokoll“ (8 DIP Abstand),
+unten bündig. `BtnSpuren` bleibt 260×28. Nur XAML in `src/WpfMain.cs`; keine Logikänderung.
+Gemessen per UIA an `dist\test\mkv2mp4_v3.92_test.exe`; Screenshots
+`1Ausgabe\UI-SYMMETRIE-001-v3.92.png` (vorher: `…-vorher-v3.91.png`). Testbuild und Release-Build
+erstellt; Regression 30/30 + 9/9, PortableRegression 22/22. Release v3.92 (EXE + portable ZIP)
+lokal, nicht veröffentlicht.
 
 **Nachtrag v3.91 (MKV-PORTABLE-FIX-001, 2026-12-28):** Vollständige portable Auslieferung.
 `build.ps1` erzeugt bei Release-Builds zusätzlich `1Ausgabe\mkv2mp4_v3.91_portable.zip` (Ordner

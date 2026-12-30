@@ -1,4 +1,4 @@
-﻿# mkv2mp4 — Projektregeln
+# mkv2mp4 — Projektregeln
 
 **Sprache:** Deutsch (Code, Pfade, Kommandos bleiben im Original).
 
@@ -90,7 +90,7 @@ werden in MP4 als `handler_name` gespeichert.
 | `build.ps1` | kompiliert mit `csc.exe` aus dem .NET Framework; Release-Build erzeugt auch die portable ZIP (Komponenten-, Hash- und Lizenzprüfung vor jeder Änderung) |
 | `version.txt` | Version im Format `x.xx` |
 | `src/app.ico` | Programmlogo als Windows-Icon (von `tools/make-icon.ps1` erzeugt) |
-| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
+| `src/logo.png` | Logo als Bildressource in der Kopfzeile (oben rechts, links neben Protokoll) |
 | `1Bilder/` | gelieferte Logo-Vorlage |
 | `tools/make-icon.ps1` | skaliert das Logo und schreibt `src/app.ico` |
 | `tools/mp4fpsmod.exe` | mp4fpsmod 0.29 x64 für die Zeitstempel-Korrektur (Doku/Lizenz: `tools/mp4fpsmod_README.txt`, `tools/mp4fpsmod_COPYING.txt`) |
@@ -154,8 +154,8 @@ mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-
 RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
 seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
 gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
-Stand 2026-12-28: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.91`
-(portable Auslieferung, noch nicht veröffentlicht).
+Stand 2026-12-30: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.92`
+(Oberflächen-Symmetrie, noch nicht veröffentlicht).
 EXE und portable ZIP liegen nur lokal in `dist/` bzw. `1Ausgabe/` (per `.gitignore` ausgeschlossen)
 und werden ausschließlich am Release gehandelt.
 
@@ -170,7 +170,7 @@ liegen die aktuelle Release-EXE, `mp4fpsmod.exe` und seit v3.91 die vollständig
 Das gelieferte Logo liegt in `1Bilder\MKV zu MP4 Konverter-Icon.png`. Daraus entstehen zwei
 Artefakte, die zusammenpassen müssen:
 
-- `src\logo.png` (256 px) — wird als Ressource eingebettet und oben rechts im Fenster angezeigt.
+- `src\logo.png` (256 px) — wird als Ressource eingebettet und oben rechts in der Kopfzeile links neben „Protokoll“ angezeigt.
 - `src\app.ico` (16–256 px) — von `tools\make-icon.ps1` erzeugt, per `/win32icon` in der EXE
   (Titelleiste, Taskleiste, Explorer).
 
@@ -256,7 +256,7 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   (entpackt die ZIP in `%TEMP%`, startet die EXE mit minimalem PATH, prüft Dateiliste, Hashes,
   MKV/TS-Konvertierung, 23,9-Hz-Korrektur per mitgeliefertem mp4fpsmod, Bevorzugung der
   mitgelieferten Hilfsprogramme und Verschieben des Ordners). Stand v3.91: 30/30, 9/9 und
-  PortableRegression 22/22 bestanden. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
+  PortableRegression 22/22 bestanden; Stand v3.92: 30/30, 9/9 und 22/22. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
   nicht verfuegbar (keine Adminrechte, Windows Sandbox nicht installiert); der minimal gehaltene PATH
   und der unpassende PATH ersetzen diesen Teil.
 
@@ -281,3 +281,10 @@ nicht, solange die Wirkung offen ist.
 - `README.md` — Benutzung und Build.
 - `AGENT_STATUS.md` — laufender Stand, Belege, offene Punkte.
 - `HANDOVER.md` — Übergabe für ein neues Chat-Fenster.
+
+## Antworten: komprimiert und einfach (Dauerregel, Nutzeranweisung 2026-12-30)
+
+- Immer komprimiert antworten und in einfacher Sprache schreiben.
+- Kurze Sätze, klare Wörter, keine unnötigen Fachbegriffe.
+- Gilt für alle Agenten hier, auch Unter-, Prüf- und neue Agenten und alle Chatfenster.
+- Code, Fachbegriffe, Pfade und IDs bleiben im Original und werden bei Bedarf kurz erklärt.

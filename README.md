@@ -185,7 +185,7 @@ The user interface is German and English. It follows the Windows display languag
 ### User interface
 
 WPF, DPI-independent (sharp at 100 %, 125 %, 150 %, 175 %), freely resizable window.
-The program logo sits in the top right; the same symbol is embedded as the EXE icon
+The program logo sits at the top right, just left of the "Protokoll" button; the same symbol is embedded as the EXE icon
 (title bar, task bar, Explorer).
 
 ### Requirements
@@ -231,7 +231,7 @@ to a temporary file and is moved into place only on success.
 |---|---|
 | `src/WpfMain.cs` | the program (WPF UI, job scheduler, ffmpeg calls, DE/EN texts) |
 | `src/app.ico` | Programmlogo als Windows-Icon (16–256 px) |
-| `src/logo.png` | Logo als Bildressource im Fenster (oben rechts) |
+| `src/logo.png` | Logo als Bildressource in der Kopfzeile (oben rechts, links neben Protokoll) |
 | `1Bilder/` | gelieferte Logo-Vorlage |
 | `tools/make-icon.ps1` | skaliert das Logo, schreibt `src/app.ico` |
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
@@ -437,7 +437,7 @@ Die Oberfläche ist deutsch und englisch. Sie folgt automatisch der Windows-Anze
 ### Oberfläche
 
 WPF, DPI-unabhängig (scharf bei 100 %, 125 %, 150 %, 175 %), Fenster frei skalierbar.
-Oben rechts sitzt das Programmlogo; dasselbe Symbol ist als Icon in der EXE eingebettet
+Oben rechts sitzt das Programmlogo direkt links neben dem Button „Protokoll“; dasselbe Symbol ist als Icon in der EXE eingebettet
 (Titelleiste, Taskleiste, Explorer).
 
 ### Voraussetzungen
@@ -681,7 +681,7 @@ ZIP содержит папку `mkv2mp4_v<версия>\` с `mkv2mp4_v<вер�
 | `build.ps1` | компиляция через csc из .NET Framework, встраивание значка |
 | `version.txt` | версия в формате `x.yy` |
 | `src/app.ico` | значок программы (создаёт `tools/make-icon.ps1`) |
-| `src/logo.png` | логотип в окне (справа вверху) |
+| `src/logo.png` | логотип в окне (справа вверху, слева от кнопки Protokoll) |
 | `1Bilder/` | исходный логотип |
 | `tools/make-icon.ps1` | масштабирует логотип и пишет `src/app.ico` |
 | `tests/` | регрессионные тесты: `ImportRegression.ps1` (30 случаев), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 случаев в одном экземпляре), `PortableRegression.ps1` (портативный ZIP: список файлов, офлайн MKV/TS, коррекция 23,9 Гц, перенос папки) |

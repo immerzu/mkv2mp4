@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-28, v3.91.0.0 (portable Auslieferung, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
+**Stand:** 2026-12-30, v3.92.0.0 (Oberflächen-Symmetrie, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
 
 ### Ziel
 
@@ -60,6 +60,33 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.92 - UI-SYMMETRIE-001: Rechte Button-Spalte und Logo (2026-12-30, nicht veröffentlicht)
+
+- **Auftrag:** Rechte obere Ansicht symmetrischer. Protokoll, Durchsuchen (2×) und Neu einlesen
+  gleich breit/hoch und bündig untereinander; Logo vom rechten Rand weg links neben Protokoll.
+- **Änderung (`src/WpfMain.cs`, nur XAML des Hauptfensters):** Kopf-StackPanel: `BtnLogo` (36×36,
+  Klick auf Version unverändert) jetzt links neben `BtnProtokoll`, 8 DIP Abstand, beide unten bündig.
+  `BtnProtokoll` ohne eigene Breite/Höhe → Stil `Btn` = 120×28. `BtnQuelle`/`BtnZiel` rechtsbündig
+  (`HorizontalAlignment='Right'`, Margin links 8). Zeilen 2 und 3 oberer Abstand 6 → 8.
+  `BtnNeu` unverändert 120×28. `BtnSpuren` („Tonspuren hinzufügen/auswählen“) bleibt 260×28.
+  Keine Änderung an Logik, Texten, Abläufen oder anderen Fenstern.
+- **Messung [M] (UIA, Testbuild v3.92, 175 %):** BtnProtokoll/BtnQuelle/BtnZiel/BtnNeu je
+  210×49 px (= 120×28 DIP), linke Kante x=1762, rechte Kante 1972, y=382/445/508/571 →
+  Abstand jeweils 14 px (= 8 DIP). BtnLogo 63×63 px (= 36×36), x=1685–1748 → 14 px (= 8 DIP)
+  links neben Protokoll, Unterkante mit Protokoll bündig.
+- **Belege (Screenshots):** `1Ausgabe\UI-SYMMETRIE-001-vorher-v3.91.png` und
+  `1Ausgabe\UI-SYMMETRIE-001-v3.92.png`.
+- **Build/Version:** version.txt 3.92; Testbuild `dist\test\mkv2mp4_v3.92_test.exe` (3.92.0.0).
+  Release-Build: `dist\mkv2mp4_v3.92.exe` = `1Ausgabe\mkv2mp4_v3.92.exe`, 848896 Bytes, Dateiversion
+  3.92.0.0, SHA-256 `E73508D10A18A98B75D0FCF85FE1B3A3E04E0C1AAB86FDC56B708D4DA23BFD49`.
+  `1Ausgabe\mkv2mp4_v3.92_portable.zip`: 186767453 Bytes, SHA-256
+  `35AE4BF56EEE94BC19287ECDAE88ED9218C8B04DEE2AED255F86D90EBCEA6885`.
+  Testskript-Defaults (`ImportRegression.ps1`, `SameInstanceRegression.ps1`) auf v3.92 gesetzt.
+- **Tests:** `ImportRegression.ps1` gegen `dist\mkv2mp4_v3.92.exe`: **30/30 PASS**, ExitCode 0.
+  `SameInstanceRegression.ps1`: **9/9 PASS**, ExitCode 0. `PortableRegression.ps1` gegen
+  `1Ausgabe\mkv2mp4_v3.92_portable.zip`: **22/22 PASS**, ExitCode 0.
+- **Offen:** Tag/Release/Upload nur auf ausdrückliche Freigabe.
 
 ### v3.91 - MKV-PORTABLE-FIX-001: Vollstaendige portable Auslieferung (2026-12-28, nicht veröffentlicht)
 

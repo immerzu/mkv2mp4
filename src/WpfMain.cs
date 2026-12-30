@@ -2011,9 +2011,8 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$APPTITEL$' FontSize='15' FontWeight='SemiBold' Foreground='#1F2937' VerticalAlignment='Center'/>
       <TextBlock x:Name='LblZaehler' Grid.Column='1' Text='' FontSize='12' Foreground='#4B5563' VerticalAlignment='Center' Margin='12,0'/>
-      <StackPanel Grid.Column='2' Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Center'>
-        <Button x:Name='BtnProtokoll' Content='$PROTOKOLL$' Style='{StaticResource Btn}' Width='104' Height='26' Margin='0,0,8,0'/>
-        <Button x:Name='BtnLogo' HorizontalAlignment='Right' VerticalAlignment='Center'
+      <StackPanel Grid.Column='2' Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Bottom'>
+        <Button x:Name='BtnLogo' VerticalAlignment='Bottom' Margin='0,0,8,0'
                 Cursor='Hand' Focusable='False'>
           <Button.Template>
             <ControlTemplate TargetType='Button'>
@@ -2022,6 +2021,7 @@ $BTNSTYLE$
           </Button.Template>
           <Image x:Name='LogoBild' Width='36' Height='36'/>
         </Button>
+        <Button x:Name='BtnProtokoll' Content='$PROTOKOLL$' Style='{StaticResource Btn}' VerticalAlignment='Bottom'/>
       </StackPanel>
     </Grid>
 
@@ -2033,10 +2033,10 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$QUELLE$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <TextBox x:Name='TxtQuelle' Grid.Column='1' Height='24' VerticalContentAlignment='Center' Padding='4,0'/>
-      <Button x:Name='BtnQuelle' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnQuelle' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' HorizontalAlignment='Right' Margin='8,0,0,0'/>
     </Grid>
 
-    <Grid Grid.Row='2' Margin='0,6,0,0'>
+    <Grid Grid.Row='2' Margin='0,8,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='56'/>
         <ColumnDefinition Width='*'/>
@@ -2044,10 +2044,10 @@ $BTNSTYLE$
       </Grid.ColumnDefinitions>
       <TextBlock Text='$ZIEL$' VerticalAlignment='Center' Foreground='#4B5563'/>
       <TextBox x:Name='TxtZiel' Grid.Column='1' Height='24' VerticalContentAlignment='Center' Padding='4,0'/>
-      <Button x:Name='BtnZiel' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' Margin='6,0,0,0'/>
+      <Button x:Name='BtnZiel' Grid.Column='2' Content='$DURCH$' Style='{StaticResource Btn}' HorizontalAlignment='Right' Margin='8,0,0,0'/>
     </Grid>
 
-    <Grid Grid.Row='3' Margin='0,6,0,0'>
+    <Grid Grid.Row='3' Margin='0,8,0,0'>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='Auto'/>
         <ColumnDefinition Width='Auto'/>
