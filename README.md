@@ -237,7 +237,7 @@ to a temporary file and is moved into place only on success.
 | `src/app.manifest` | DPI awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | generated on every build |
 | `build.ps1` | compiles with the .NET Framework csc, embeds the icon |
-| `tests/` | regression tests: `ImportRegression.ps1` (30 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance), `PortableRegression.ps1` (portable ZIP: file list, offline MKV/TS, 23.9 Hz correction, moving the folder) |
+| `tests/` | regression tests: `ImportRegression.ps1` (30 cases), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 cases in the same instance), `PortableRegression.ps1` (portable ZIP: file list, offline MKV/TS, 23.9 Hz correction, moving the folder), `HardeningRegression.ps1` + `HardeningHarness.cs` (hardening: quoting, PATH, `lastdir.txt`, log, `-dateien` with semicolon; 9 scenarios + 3 end-to-end) |
 | `Lizenzen/` | licence texts and source-code notices of FFmpeg 9.1 and mp4fpsmod, bundled as `LIZENZEN\` |
 | `portable/LIESMICH.txt` | read-me inside the portable ZIP |
 | `tools/bin/` | build input only: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, hashes pinned in `build.ps1`); not versioned |
@@ -488,7 +488,7 @@ in eine temporäre Datei, die erst nach Erfolg atomar verschoben wird.
 | `src/app.manifest` | DPI-Awareness (PerMonitorV2) |
 | `src/VersionInfo.cs` | wird beim Build erzeugt |
 | `build.ps1` | kompiliert mit dem .NET-Framework-csc, bettet Icon ein |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portables ZIP: Dateiliste, Offline-MKV/TS, 23,9-Hz-Korrektur, Verschieben) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portables ZIP: Dateiliste, Offline-MKV/TS, 23,9-Hz-Korrektur, Verschieben), `HardeningRegression.ps1` + `HardeningHarness.cs` (Härtung: Quoting, PATH, `lastdir.txt`, Protokoll, `-dateien` mit Semikolon; 9 Szenarien + 3 End-to-End) |
 | `Lizenzen/` | Lizenztexte und Quellcodehinweise von FFmpeg 9.1 und mp4fpsmod, als `LIZENZEN\` beigelegt |
 | `portable/LIESMICH.txt` | LIESMICH im portablen ZIP |
 | `tools/bin/` | nur Build-Eingabe: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, Prüfsummen in `build.ps1`); nicht versioniert |
@@ -684,7 +684,7 @@ ZIP содержит папку `mkv2mp4_v<версия>\` с `mkv2mp4_v<вер�
 | `src/logo.png` | логотип как значок окна/панели задач (в самом окне не отображается) |
 | `1Bilder/` | исходный логотип |
 | `tools/make-icon.ps1` | масштабирует логотип и пишет `src/app.ico` |
-| `tests/` | регрессионные тесты: `ImportRegression.ps1` (30 случаев), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 случаев в одном экземпляре), `PortableRegression.ps1` (портативный ZIP: список файлов, офлайн MKV/TS, коррекция 23,9 Гц, перенос папки) |
+| `tests/` | регрессионные тесты: `ImportRegression.ps1` (30 случаев), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 случаев в одном экземпляре), `PortableRegression.ps1` (портативный ZIP: список файлов, офлайн MKV/TS, коррекция 23,9 Гц, перенос папки), `HardeningRegression.ps1` + `HardeningHarness.cs` (защита: кавычки, PATH, `lastdir.txt`, журнал, `-dateien` с точкой с запятой; 9 сценариев + 3 сквозных) |
 | `Lizenzen/` | тексты лицензий и указания об исходном коде FFmpeg 9.1 и mp4fpsmod (в ZIP как `LIZENZEN\`) |
 | `portable/LIESMICH.txt` | файл LIESMICH в портативном ZIP |
 | `tools/bin/` | только для сборки: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1, SHA-256 в `build.ps1`); не версионируется |

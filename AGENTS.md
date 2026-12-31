@@ -97,7 +97,7 @@ werden in MP4 als `handler_name` gespeichert.
 | `tools/bin/` | Build-Eingabe, **nicht versioniert**: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1-full_build von gyan.dev), Prüfsummen in `build.ps1` |
 | `Lizenzen/` | Lizenztexte und Quellcodehinweise (FFmpeg GPLv3/LGPL, Gyan-Buildkonfiguration, mp4fpsmod); werden als `LIZENZEN\` in die portable ZIP kopiert |
 | `portable/LIESMICH.txt` | LIESMICH.txt im portablem Paket |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur, TS; 30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portable ZIP funktional) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur, TS; 30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portable ZIP funktional), `HardeningRegression.ps1` + `HardeningHarness.cs` (Härtung: Quoting, PATH, `lastdir.txt`, Protokoll, Timeout, Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon; 9 Szenarien + 3 End-to-End) |
 | `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `dist/` | EXE des Builds; wird nicht versioniert |
 | `1Ausgabe/` | Ablage der Release-EXE und der portablen ZIP; wird nicht versioniert |
@@ -154,8 +154,8 @@ mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-
 RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
 seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
 gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
-Stand 2026-12-30: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.93`
-(Oberflächen-Symmetrie ohne Kopfzeilen-Logo, noch nicht veröffentlicht).
+Stand 2026-12-31: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.94`
+(Härtung, noch nicht veröffentlicht).
 EXE und portable ZIP liegen nur lokal in `dist/` bzw. `1Ausgabe/` (per `.gitignore` ausgeschlossen)
 und werden ausschließlich am Release gehandelt.
 
@@ -255,8 +255,11 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   `pwsh -NoProfile -File .\tests\PortableRegression.ps1 [-Zip .\1Ausgabe\mkv2mp4_v<version>_portable.zip]`
   (entpackt die ZIP in `%TEMP%`, startet die EXE mit minimalem PATH, prüft Dateiliste, Hashes,
   MKV/TS-Konvertierung, 23,9-Hz-Korrektur per mitgeliefertem mp4fpsmod, Bevorzugung der
-  mitgelieferten Hilfsprogramme und Verschieben des Ordners). Stand v3.91: 30/30, 9/9 und
-  PortableRegression 22/22 bestanden. Stand v3.93: 30/30, 9/9 und PortableRegression 22/22 bestanden. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
+  mitgelieferten Hilfsprogramme und Verschieben des Ordners). Zusaetzlich Haertungstests:
+  `pwsh -NoProfile -File .\tests\HardeningRegression.ps1 [-Exe .\dist\mkv2mp4_v<version>.exe]`
+  (9 In-Prozess-Szenarien + 3 End-to-End: Quoting, PATH, `lastdir.txt`, Protokoll, Timeout,
+  Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon, Sonderzeichen-Konvertierung).
+  Stand v3.94: 30/30, 9/9, PortableRegression 22/22 und HardeningRegression 12/12 bestanden. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
   nicht verfuegbar (keine Adminrechte, Windows Sandbox nicht installiert); der minimal gehaltene PATH
   und der unpassende PATH ersetzen diesen Teil.
 

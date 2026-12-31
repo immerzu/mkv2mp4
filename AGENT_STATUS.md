@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-30, v3.93.0.0 (Oberflächen-Symmetrie ohne Kopfzeilen-Logo, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
+**Stand:** 2026-12-31, v3.94.0.0 (Härtung, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
 
 ### Ziel
 
@@ -60,6 +60,80 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.94 - HARDENING-001: Haertung gegen Fehlbedienung und Ressourcenprobleme (2026-12-31, nicht veröffentlicht)
+
+- **Ausgang verifiziert:** HEAD `58d22c4a79e50ad4f836427b7a7b6135c7cb3789` (`main` = `origin/main`,
+  v3.93); Arbeitsbaum sauber bis auf die vorbestehende unversionierte
+  `AGENTS.md.bak-vor-antwortregel-20261230`. 0 Actions-Workflows.
+- **Auftrag:** Haertung ohne Aenderung von Normverhalten, UI, CLI-Schnittstelle, Dateinamen oder
+  Statuslogik; ffmpeg/ffprobe/mp4fpsmod inhaltlich gleich; bestehende Tests unveraendert
+  (Defaults bleiben v3.93; Aufruf mit `-Exe`/`-Zip`). Keine neuen Abhaengigkeiten, kein Release.
+- **Befunde und Fixes (jeweils Rot gegen v3.93, Gruen gegen v3.94 belegt):**
+  1. **`Helfer.FindTool` (alt Z. 1561-1569)** – ein PATH-Eintrag in Anfuehrungszeichen oder mit
+     ungueltigen Zeichen warf in `Path.Combine`; der aeussere `catch` brach die ganze Suche ab
+     -> Werkzeug `null` trotz gueltigem spaeteren PATH-Eintrag. Fix: lokaler EXE-Ordner separat;
+     jeder PATH-Eintrag einzeln in `try/catch`, Anfuehrungszeichen am Rand entfernt.
+     Repro/Test: `findtool_path` – PATH `"C:\nicht\vorhanden";C:\kaputt<zeichen>;<toolDir>`:
+     vorher `null`, jetzt `<toolDir>\ffprobe.exe`.
+  2. **`Helfer.LetzterOrdner` (alt Z. 1291)** – las `lastdir.txt` ohne Groessenbegrenzung; eine
+     1-MB-Datei wurde als 1-MB-Zeichenkette geliefert (Speicher-Risiko bei beschaedigter/
+     aufgeblaehter Datei). Fix: `LetzterOrdnerMaxBytes = 64 KiB`; groessere/fehlende Datei -> `null`.
+     Test: `lastdir_gross` (vorher 1048576 Zeichen, jetzt `null`), `lastdir_normal` gruen.
+  3. **`Program.Main`, `-dateien` (alt Z. 9562)** – `Split(';')` zerlegte auch Dateinamen mit
+     Semikolon; gueltige Datei wurde als zwei nicht existierende Pfade abgewiesen. Fix: neue
+     `Program.ZerlegeDateien(arg)`: existiert das ganze Argument als Datei/Ordner, bleibt es ein
+     Pfad; sonst Trennung an `;` wie bisher. Test: `dateien_semikolon` (echte MKV `Film;Teil.mkv`,
+     UIA `Gesamt: 1 Datei`; vorher 0).
+  4. **`Protokoll` (alt Z. 9143-9149/9164-9166, `GespeichertBis`)** – der auf 2000 Zeilen begrenzte
+     Fensterpuffer war zugleich Quelle der Logdatei; bei 2500 Zeilen fehlten die ersten 500 in der
+     Datei. Fix: getrennter `DateiPuffer` fuer noch nicht geschriebene Zeilen; Fensterpuffer bleibt
+     auf 2000 begrenzt; nach erfolgreichem Schreiben werden nur die geschriebenen Zeilen entfernt.
+     Test: `protokoll_viele_zeilen` (vorher 2000 Zeilen/`ZEILE 1` fehlte; jetzt 2500, erste und
+     letzte vorhanden, Folgedatei enthaelt nur die neue Zeile).
+  5. **`Protokoll.SpeichereFfmpegAusgabe` (alt Z. 9263)** – unbegrenzter Namensanteil; bei sehr
+     langen Videodateinamen ueberschritt der Pfad die Pfadlaenge -> Diagnosedatei nicht schreibbar
+     (`null` + Warnung). Fix: Namensanteil auf 48 Zeichen gekuerzt. Test: `diagnose_lang`
+     (300-Zeichen-Name; vorher `null`, jetzt Datei vorhanden).
+  6. **`Helfer.ProgrammOrdner` (alt Z. 1274)** – `TrimEnd('\\')` machte aus der Laufwerkswurzel
+     `C:\` das laufwerksrelative `C:`; `Path.Combine("C:","log")` = `C:log` -> `lastdir.txt`/`log`
+     waeren nicht im EXE-Verzeichnis gelandet. Fix: neue `Helfer.ProgrammOrdnerAus(basis)` erhaelt
+     die Wurzel (`C:\`), entfernt nur ueberzaehlige Backslashes. Test: `programmordner_wurzel`
+     (`C:\`, `C:\ordner`, UNC).
+- **Geprueft, kein belegter Befund / bewusst keine Aenderung:**
+  - Prozessaufrufe: `UseShellExecute=false`, `CreateNoWindow=true`, kein `cmd.exe`; alle
+    Nutzervariablen in ffmpeg/ffprobe/mp4fpsmod-Argumenten laufen durch `Helfer.Q` (Windows-Quoting
+    inkl. Backslash-Regel); `taskkill` erhaelt nur eine PID, `explorer` nur den Pfad. Roundtrip-Test
+    `argumente_roundtrip` gruen (10 Zeichenketten inkl. `"`, Backslash am Ende, `& ^ % ! ( ) ; ,`,
+    Unicode, leer – alle kommen unveraendert an).
+  - Timeout/Abbruch `Helfer.Run`: Test `run_timeout` (endlos schreibender Prozess, 300-ms-Limit)
+    gruen: Exitcode -1, Zeitlichtmeldung, Dauer begrenzt, keine unbeobachtete Task-Ausnahme. Die
+    Lesetasks werden nicht explizit beobachtet; keine Repro einer Auswirkung -> nicht geaendert,
+    offener Punkt (unbelegt).
+  - CLI: `-ueberschreiben`/`-behalten` – letzter gewinnt (bestehende Tests decken beide
+    Reihenfolgen); unbekannte Parameter, ungueltige `-sprache`, fehlender Wert nach `-quelle`
+    werden still ignoriert, kein Absturz (E2E `fehlbedienung_kein_absturz` gruen). Eine Meldung
+    waere eine CLI-/UI-Aenderung -> offen.
+  - Log-Rotation: `protokoll_rotation` gruen (25 alte + fremde Datei -> max. 20 eigene, neueste
+    bleibt, fremde bleibt). `dnd_diagnose.log` (nur mit `-dndlog`) wird angehaengt und nicht
+    rotiert – Testdiagnose, unveraendert (offen).
+  - Zielintegritaet/Temp-Dateien/Quellenschutz/Reservierungen: Code-Review ohne neuen belegten
+    Befund; bestehende Tests 9/9. Spurdialog nicht praktisch per GUI getestet (keine
+    Desktop-Automation), nur Code-Review.
+- **Build/Version:** version.txt 3.94; Testbuild `dist\test\mkv2mp4_v3.94_test.exe` (846336 Bytes,
+  3.94.0.0, SHA-256 `06ABD0A222C3DFDA348F9C64F7F52FA03B7920F51E7ECF624F1AB6D3A2757A2D`).
+  Release-Build: `dist\mkv2mp4_v3.94.exe` = `1Ausgabe\mkv2mp4_v3.94.exe`, 846336 Bytes, Dateiversion
+  3.94.0.0, SHA-256 `04E6210BE76C4022DDB15AF8B33553583764E02E04FE5A136C49A7FA8D9139CA`.
+  `1Ausgabe\mkv2mp4_v3.94_portable.zip`: 186766944 Bytes, SHA-256
+  `5263041A0ABAC4F451886DE3E1F8B906806CD6FC28252EF62956A40423CD9040`. Build-Ausgabe ohne
+  Compilerwarnungen (ExitCode 0).
+- **Tests v3.94 (Release-EXE, ExitCode jeweils 0):** `HardeningRegression.ps1`: **12/12** (9
+  In-Prozess-Szenarien + 3 End-to-End); `ImportRegression.ps1`: **30/30**; `SameInstanceRegression.ps1`:
+  **9/9**; `PortableRegression.ps1 -Zip 1Ausgabe\mkv2mp4_v3.94_portable.zip`: **22/22**.
+  Neue Dateien: `tests\HardeningRegression.ps1`, `tests\HardeningHarness.cs`; bestehende Tests
+  unveraendert.
+- **Commit/Push:** folgt.
+- **Offen:** Tag/Release/Upload nur auf ausdrueckliche Freigabe; offene, nicht belegte Punkte s.o.
 
 ### v3.93 - UI-SYMMETRIE-001: Logo aus der Kopfzeile entfernt (2026-12-30, nicht veröffentlicht)
 

@@ -1271,7 +1271,17 @@ namespace Mkv2Mp4
             {
                 try { basis = Path.GetDirectoryName(typeof(Helfer).Assembly.Location); } catch { }
             }
-            return string.IsNullOrEmpty(basis) ? "" : basis.TrimEnd('\\');
+            return ProgrammOrdnerAus(basis);
+        }
+
+        // Entfernt nur ueberzaehlige Trennzeichen am Ende; eine Laufwerkswurzel wie "C:\" bleibt
+        // erhalten (sonst wuerde daraus das laufwerksrelative "C:" und log/lastdir landeten woanders).
+        public static string ProgrammOrdnerAus(string basis)
+        {
+            if (string.IsNullOrEmpty(basis)) return "";
+            string b = basis.TrimEnd('\\');
+            if (b.Length == 2 && b[1] == ':') return b + "\\";
+            return b;
         }
 
         // Zuletzt verwendeter Ordner - liegt neben der EXE (portabel).
@@ -1282,13 +1292,19 @@ namespace Mkv2Mp4
             return Path.Combine(basis, "lastdir.txt");
         }
 
+        // Obergrenze fuer lastdir.txt: eine Pfadangabe ist deutlich kuerzer. Eine beschaedigte
+        // oder aufgeblaehte Datei darf nicht unbegrenzt in den Speicher gelesen werden.
+        private const long LetzterOrdnerMaxBytes = 64 * 1024;
+
         public static string LetzterOrdner()
         {
             try
             {
                 string p = LetzterOrdnerDatei();
                 if (string.IsNullOrEmpty(p)) return null;
-                return File.Exists(p) ? File.ReadAllText(p).Trim() : null;
+                FileInfo fi = new FileInfo(p);
+                if (!fi.Exists || fi.Length > LetzterOrdnerMaxBytes) return null;
+                return File.ReadAllText(p).Trim();
             }
             catch { return null; }
         }
@@ -1557,16 +1573,23 @@ namespace Mkv2Mp4
                 string dir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
                 string local = Path.Combine(dir, name + ".exe");
                 if (File.Exists(local)) return local;
-
-                string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-                foreach (string p in path.Split(';'))
-                {
-                    if (p.Trim().Length == 0) continue;
-                    string cand = Path.Combine(p.Trim(), name + ".exe");
-                    if (File.Exists(cand)) return cand;
-                }
             }
             catch { }
+
+            // Jeder PATH-Eintrag wird einzeln geprueft: Ein Eintrag in Anfuehrungszeichen oder
+            // mit ungueltigen Zeichen darf die Suche in den uebrigen Eintraegen nicht abbrechen.
+            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string p in path.Split(';'))
+            {
+                string eintrag = p.Trim().Trim('"');
+                if (eintrag.Length == 0) continue;
+                try
+                {
+                    string cand = Path.Combine(eintrag, name + ".exe");
+                    if (File.Exists(cand)) return cand;
+                }
+                catch { }
+            }
             return null;
         }
 
@@ -9106,10 +9129,9 @@ $BTNSTYLE$
 
         private static readonly object Sperre = new object();
         private static readonly List<ProtokollZeile> Puffer = new List<ProtokollZeile>();
-        // Bis zu diesem Index wurde bereits in eine Logdatei geschrieben. Der Puffer bleibt fuer
-        // das Protokollfenster erhalten (vorher wurde er beim Speichern geleert und das Fenster
-        // war nach einem Lauf leer).
-        private static int GespeichertBis;
+        // Noch nicht in eine Logdatei geschriebene Zeilen. Getrennt vom Fensterpuffer, damit die
+        // Logdatei auch bei mehr als PufferGroesse Zeilen je Lauf vollstaendig bleibt.
+        private static readonly List<ProtokollZeile> DateiPuffer = new List<ProtokollZeile>();
 
         public static event Action<ProtokollZeile> NeueZeile;
 
@@ -9121,7 +9143,7 @@ $BTNSTYLE$
         // Eine Sitzung beginnt: nur der Puffer wird gefuehrt, Dateien entstehen beim Abschluss.
         public static void Starten()
         {
-            lock (Sperre) { Puffer.Clear(); GespeichertBis = 0; }
+            lock (Sperre) { Puffer.Clear(); DateiPuffer.Clear(); }
         }
 
         // Programmende: nur festhalten; Dateien entstehen beim Abschluss eines Laufs.
@@ -9141,11 +9163,11 @@ $BTNSTYLE$
             lock (Sperre)
             {
                 Puffer.Add(z);
+                DateiPuffer.Add(z);
                 if (Puffer.Count > PufferGroesse)
                 {
                     int weg = Puffer.Count - PufferGroesse;
                     Puffer.RemoveRange(0, weg);
-                    if (GespeichertBis > 0) GespeichertBis = Math.Max(0, GespeichertBis - weg);
                 }
             }
 
@@ -9161,8 +9183,7 @@ $BTNSTYLE$
             List<ProtokollZeile> zeilen;
             lock (Sperre)
             {
-                zeilen = new List<ProtokollZeile>(Puffer);
-                if (GespeichertBis > 0) zeilen.RemoveRange(0, Math.Min(GespeichertBis, zeilen.Count));
+                zeilen = new List<ProtokollZeile>(DateiPuffer);
             }
             if (zeilen.Count == 0) return null;
 
@@ -9199,11 +9220,11 @@ $BTNSTYLE$
                     if (index < zeilen.Count) teil++;
                 }
                 Aufraeumen(ordner, ergebnis);
-                // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im Puffer,
-                // damit das Protokollfenster auch nach dem Lauf den gesamten Inhalt zeigt.
-                // Nur die tatsaechlich geschriebenen Zeilen gelten als gespeichert; parallel
-                // hinzugekommene Eintraege bleiben fuer den naechsten Aufruf offen.
-                lock (Sperre) { GespeichertBis = Math.Min(Puffer.Count, GespeichertBis + index); }
+                // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im
+                // Protokollfenster, damit es auch nach dem Lauf den Inhalt zeigt. Die Logdatei
+                // fuehrt nur noch nicht geschriebene Zeilen; parallel hinzugekommene Eintraege
+                // bleiben fuer den naechsten Aufruf offen.
+                lock (Sperre) { DateiPuffer.RemoveRange(0, Math.Min(index, DateiPuffer.Count)); }
                 // Bestaetigung nur anzeigen, nicht in den Puffer: sonst entstuenden beim
                 // naechsten Abschluss leere Folgedateien.
                 ProtokollZeile z = new ProtokollZeile();
@@ -9244,6 +9265,9 @@ $BTNSTYLE$
                     if (char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.') sauber.Append(c);
                     else sauber.Append('_');
                 }
+                // Namensanteil begrenzen, damit der Pfad (log\ + Datum + Name) auch bei sehr
+                // langen Videodateinamen nicht die Pfadlaenge sprengt und die Diagnose scheitert.
+                if (sauber.Length > 48) sauber.Length = 48;
                 // Groessenbegrenzung je Datei: hoechstens 5 MB UTF-8, mit eindeutigem Hinweis.
                 const int MaxDiagBytes = 5 * 1024 * 1024;
                 string text = ausgabe;
@@ -9559,7 +9583,7 @@ $BTNSTYLE$
                 Protokoll.Schreibe(ProtokollStufe.Info, "Programm gestartet, Version " + Helfer.ProgrammVersion());
                 string[] dateien = null;
             if (!string.IsNullOrEmpty(dateienArg))
-                dateien = dateienArg.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                dateien = ZerlegeDateien(dateienArg);
             app.Run(new MainWindow(quelle, autostart, ueberschreiben, alleSpuren, dateien));
                 Protokoll.Beenden();
             }
@@ -9567,6 +9591,18 @@ $BTNSTYLE$
             {
                 MessageBox.Show(ex.ToString(), "mkv2mp4");
             }
+        }
+
+        // "-dateien" nimmt einen einzelnen Pfad oder mehrere durch ';' getrennte Pfade.
+        // Ein Semikolon ist in Windows-Dateinamen erlaubt: Existiert das ganze Argument als
+        // Datei oder Ordner, wird es nicht getrennt; sonst gilt die bisherige Trennung an ';'.
+        internal static string[] ZerlegeDateien(string arg)
+        {
+            if (string.IsNullOrEmpty(arg)) return null;
+            bool existiert;
+            try { existiert = File.Exists(arg) || Directory.Exists(arg); } catch { existiert = false; }
+            if (existiert) return new string[] { arg };
+            return arg.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
         }
     }
 }

@@ -1,8 +1,19 @@
-# mkv2mp4 – Übergabe / Handover (v3.93 / UI-SYMMETRIE-001, 2026-12-30)
+# mkv2mp4 – Übergabe / Handover (v3.94 / HARDENING-001, 2026-12-31)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.93** (Basis v3.74; Nachträge
-v3.81–v3.93 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.94** (Basis v3.74; Nachträge
+v3.81–v3.94 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.94 (HARDENING-001, 2026-12-31):** Härtung ohne Verhaltensänderung im Normalfall.
+Neue Tests `tests\HardeningRegression.ps1` + `tests\HardeningHarness.cs` (9 In-Prozess-Szenarien,
+3 End-to-End). Befunde und Fixes: `Helfer.FindTool` prüft PATH-Einträge einzeln (Anführungszeichen
+oder ungültige Zeichen brachen die Suche ab); `Helfer.LetzterOrdner` begrenzt `lastdir.txt` auf
+64 KiB; `-dateien` trennt nicht mehr an `;`, wenn das ganze Argument als Datei/Ordner existiert
+(`Program.ZerlegeDateien`); `Protokoll` führt einen getrennten `DateiPuffer` (die Logdatei enthält
+alle Zeilen, nicht nur die letzten 2000); `SpeichereFfmpegAusgabe` kürzt den Namensanteil auf
+48 Zeichen; `Helfer.ProgrammOrdnerAus` erhält die Laufwerkswurzel `C:\`. Bestehende Tests
+unverändert (Defaults v3.93, Aufruf mit `-Exe`/`-Zip`): 30/30, 9/9, 22/22; Hardening 12/12.
+Release v3.94 (EXE + portable ZIP) lokal, nicht veröffentlicht. Details in `AGENT_STATUS.md`.
 
 **Nachtrag v3.93 (UI-SYMMETRIE-001, 2026-12-30):** Kopfzeilen-Logo entfernt (Nutzerentscheidung:
 Das App-Icon oben links in der Titelleiste genügt). `BtnLogo`/`LogoBild` und die nur dafür genutzte
