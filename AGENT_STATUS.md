@@ -132,7 +132,11 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   **9/9**; `PortableRegression.ps1 -Zip 1Ausgabe\mkv2mp4_v3.94_portable.zip`: **22/22**.
   Neue Dateien: `tests\HardeningRegression.ps1`, `tests\HardeningHarness.cs`; bestehende Tests
   unveraendert.
-- **Commit/Push:** folgt.
+- **Commit/Push:** Code-/Fix-Commit `334c241` (`334c241c6c6e053ed0385b4372f4fbd3c664fb08`) auf
+  `main` → `origin/main` (2026-12-31); GitHub-Vergleich
+  https://github.com/immerzu/mkv2mp4/compare/58d22c4a79e50ad4f836427b7a7b6135c7cb3789...334c241c6c6e053ed0385b4372f4fbd3c664fb08 .
+  Dieser Doku-Nachtrag folgt als eigener Commit. Keine CI ausgeloest (0 Actions-Workflows),
+  kein Tag, kein Release.
 - **Offen:** Tag/Release/Upload nur auf ausdrueckliche Freigabe; offene, nicht belegte Punkte s.o.
 
 ### v3.93 - UI-SYMMETRIE-001: Logo aus der Kopfzeile entfernt (2026-12-30, nicht veröffentlicht)
