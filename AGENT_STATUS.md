@@ -106,7 +106,11 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
   **15/15** (12 Szenarien + 3 End-to-End); `ImportRegression.ps1 -Exe …`: **30/30**;
   `SameInstanceRegression.ps1 -Exe …`: **9/9**; `PortableRegression.ps1 -Zip 1Ausgabe\mkv2mp4_v3.95_portable.zip`:
   **22/22**.
-- **Commit/Push:** folgt.
+- **Commit/Push:** Code-/Fix-Commit `79205f0` (`79205f05e1e75b0b5126c9bace8faa9411731220`) auf
+  `main` → `origin/main` (2026-12-31); GitHub-Vergleich
+  https://github.com/immerzu/mkv2mp4/compare/ae3ee20e4f1fe8ab311b2f9ce98a15cf4939b70c...79205f05e1e75b0b5126c9bace8faa9411731220 .
+  Dieser Doku-Nachtrag folgt als eigener Commit. Keine CI ausgeloest (0 Actions-Workflows),
+  kein Tag, kein Release; die Haertungsserie HARDENING-001/001A ist abgeschlossen.
 - **Offen:** Tag/Release/Upload nur auf ausdrueckliche Freigabe. Mit v3.95 ist die
   Haertungsserie HARDENING-001/001A abgeschlossen.
 
