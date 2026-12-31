@@ -1,6 +1,7 @@
 // Deterministischer Testtreiber fuer die Haertungstests (Reflection, keine Desktop-Automation).
 // Wird von tests/HardeningRegression.ps1 in %TEMP% kompiliert; testet die echte EXE als Assembly.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -79,6 +80,9 @@ internal static class HardeningHarness
                 case "lastdir_normal": LastdirNormal(); break;
                 case "protokoll_viele_zeilen": ProtokollVieleZeilen(); break;
                 case "protokoll_rotation": ProtokollRotation(); break;
+                case "puffer_grenze": PufferGrenze(); break;
+                case "puffer_zeichen": PufferZeichen(); break;
+                case "schreibfehler_puffer": SchreibfehlerPuffer(); break;
                 case "run_timeout": RunTimeout(extra); break;
                 case "diagnose_lang": DiagnoseLang(); break;
                 case "programmordner_wurzel": ProgrammordnerWurzel(); break;
@@ -200,6 +204,89 @@ internal static class HardeningHarness
         Pruefe("rotation_fremde_bleibt", File.Exists(fremd), "fremd.log");
         Pruefe("rotation_aelteste_geloescht",
             !File.Exists(Path.Combine(logOrdner, "mkv2mp4_2020-01-01_00-00-01.log")), "aelteste noch da");
+    }
+
+    // Dateipuffer-Grenze: Der Puffer darf hoechstens 5000 Zeilen halten; bei mehr Eingaben
+    // werden die aeltesten verworfen und beim Speichern ausdruecklich gekennzeichnet.
+    private const int MaxDateiPuffer = 5000;
+
+    private static int AnzahlDateiPuffer()
+    {
+        FieldInfo f = protokoll.GetField("DateiPuffer", BindingFlags.Static | BindingFlags.NonPublic);
+        if (f == null) throw new Exception("Feld DateiPuffer fehlt");
+        return ((ICollection)f.GetValue(null)).Count;
+    }
+
+    private static void PufferGrenze()
+    {
+        object info = Enum.Parse(stufeTyp, "Info");
+        MethodInfo schreibe = protokoll.GetMethod("Schreibe", BindingFlags.Static | BindingFlags.Public);
+        Stat("Mkv2Mp4.Protokoll", "Starten");
+        const int gesamt = 60000;
+        for (int i = 1; i <= gesamt; i++) schreibe.Invoke(null, new object[] { info, "ZEILE " + i + " Inhalt" });
+        int anzahl = AnzahlDateiPuffer();
+        Pruefe("puffer_begrenzt", anzahl <= MaxDateiPuffer,
+            "DateiPuffer enthaelt " + anzahl + " Zeilen (erwartet <= " + MaxDateiPuffer + ")");
+        string pfad = Stat("Mkv2Mp4.Protokoll", "Speichern") as string;
+        Pruefe("puffer_datei_entsteht", pfad != null && File.Exists(pfad), "Pfad: " + (pfad ?? "null"));
+        if (pfad != null)
+        {
+            string inhalt = File.ReadAllText(pfad);
+            int gespeichert = Regex.Matches(inhalt, "ZEILE \\d+ Inhalt").Count;
+            Pruefe("puffer_datei_nur_rest", gespeichert > 0 && gespeichert <= MaxDateiPuffer, gespeichert + " Zeilen gespeichert");
+            Pruefe("puffer_verlust_gekennzeichnet", inhalt.Contains("Protokoll gekuerzt: " + (gesamt - gespeichert) + " "),
+                "Hinweis mit " + (gesamt - gespeichert) + " verworfenen Zeilen fehlt");
+            Pruefe("puffer_neueste_zeile_enthalten", inhalt.Contains("ZEILE " + gesamt + " Inhalt"), "neueste Zeile fehlt");
+        }
+        int nachher = AnzahlDateiPuffer();
+        Pruefe("puffer_nach_speichern_leer", nachher == 0, nachher + " Zeilen");
+    }
+
+    // Zeichengrenze: auch wenige sehr lange Zeilen duerfen den Puffer nicht aufblaehen.
+    private static void PufferZeichen()
+    {
+        object info = Enum.Parse(stufeTyp, "Info");
+        MethodInfo schreibe = protokoll.GetMethod("Schreibe", BindingFlags.Static | BindingFlags.Public);
+        Stat("Mkv2Mp4.Protokoll", "Starten");
+        string lang = new string('Y', 900000);
+        for (int i = 0; i < 20; i++) schreibe.Invoke(null, new object[] { info, "LANG " + i + " " + lang });
+        int anzahl = AnzahlDateiPuffer();
+        Pruefe("zeichenpuffer_begrenzt", anzahl <= 6, "DateiPuffer enthaelt " + anzahl + " lange Zeilen");
+    }
+
+    // Wiederholte Schreibfehler: "log" ist eine Datei, der Logordner kann nicht angelegt werden.
+    // Der Puffer muss begrenzt bleiben; nach Behebung muss die Datei den Verlust kennzeichnen.
+    private static void SchreibfehlerPuffer()
+    {
+        object info = Enum.Parse(stufeTyp, "Info");
+        MethodInfo schreibe = protokoll.GetMethod("Schreibe", BindingFlags.Static | BindingFlags.Public);
+        string logPfad = Path.Combine(ordner, "log");
+        File.WriteAllText(logPfad, "blockiert");
+        Stat("Mkv2Mp4.Protokoll", "Starten");
+        int n1 = 12000, n2 = 3000;
+        for (int i = 1; i <= n1; i++) schreibe.Invoke(null, new object[] { info, "ZEILE " + i + " Inhalt" });
+        object r1 = Stat("Mkv2Mp4.Protokoll", "Speichern");
+        int p1 = AnzahlDateiPuffer();
+        Pruefe("schreibfehler_erster_aufruf_null", r1 == null, "Ergebnis: " + (r1 ?? "null"));
+        Pruefe("schreibfehler_puffer_begrenzt_1", p1 <= MaxDateiPuffer, "DateiPuffer enthaelt " + p1 + " Zeilen");
+        for (int i = 1; i <= n2; i++) schreibe.Invoke(null, new object[] { info, "ZEILE " + (n1 + i) + " Inhalt" });
+        object r2 = Stat("Mkv2Mp4.Protokoll", "Speichern");
+        int p2 = AnzahlDateiPuffer();
+        Pruefe("schreibfehler_zweiter_aufruf_null", r2 == null, "Ergebnis: " + (r2 ?? "null"));
+        Pruefe("schreibfehler_puffer_begrenzt_2", p2 <= MaxDateiPuffer, "DateiPuffer enthaelt " + p2 + " Zeilen");
+        File.Delete(logPfad);
+        int letzte = n1 + n2 + 1;
+        schreibe.Invoke(null, new object[] { info, "ZEILE " + letzte + " Inhalt" });
+        string pfad = Stat("Mkv2Mp4.Protokoll", "Speichern") as string;
+        Pruefe("schreibfehler_spaeter_erfolg", pfad != null && File.Exists(pfad), "Pfad: " + (pfad ?? "null"));
+        if (pfad != null)
+        {
+            string inhalt = File.ReadAllText(pfad);
+            Pruefe("schreibfehler_verlust_gekennzeichnet", Regex.IsMatch(inhalt, "Protokoll gekuerzt: [0-9]+ "), "kein Verlusthinweis");
+            Pruefe("schreibfehler_letzte_zeile_enthalten", inhalt.Contains("ZEILE " + letzte + " Inhalt"), "letzte Zeile fehlt");
+        }
+        int nachher = AnzahlDateiPuffer();
+        Pruefe("schreibfehler_nach_speichern_leer", nachher == 0, nachher + " Zeilen");
     }
 
     // Zeitlimit: Prozess endet, Meldung stimmt, und die Lesetasks hinterlassen keine

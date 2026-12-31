@@ -97,7 +97,7 @@ werden in MP4 als `handler_name` gespeichert.
 | `tools/bin/` | Build-Eingabe, **nicht versioniert**: `ffmpeg.exe`, `ffprobe.exe` (FFmpeg 9.1-full_build von gyan.dev), Prüfsummen in `build.ps1` |
 | `Lizenzen/` | Lizenztexte und Quellcodehinweise (FFmpeg GPLv3/LGPL, Gyan-Buildkonfiguration, mp4fpsmod); werden als `LIZENZEN\` in die portable ZIP kopiert |
 | `portable/LIESMICH.txt` | LIESMICH.txt im portablem Paket |
-| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur, TS; 30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portable ZIP funktional), `HardeningRegression.ps1` + `HardeningHarness.cs` (Härtung: Quoting, PATH, `lastdir.txt`, Protokoll, Timeout, Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon; 9 Szenarien + 3 End-to-End) |
+| `tests/` | Regressionstests: `ImportRegression.ps1` (Import, Titel, ohne Tonspur, TS; 30 Fälle), `SameInstanceRegression.ps1` + `SameInstanceHarness.cs` (9 Fälle in derselben Instanz), `PortableRegression.ps1` (portable ZIP funktional), `HardeningRegression.ps1` + `HardeningHarness.cs` (Härtung: Quoting, PATH, `lastdir.txt`, Protokollpuffergrenzen/Verlustkennzeichnung, Timeout, Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon; 12 Szenarien + 3 End-to-End) |
 | `RELEASE_NOTES.md` | Produktbeschreibung (EN/DE/RU) für GitHub-Releases |
 | `dist/` | EXE des Builds; wird nicht versioniert |
 | `1Ausgabe/` | Ablage der Release-EXE und der portablen ZIP; wird nicht versioniert |
@@ -154,8 +154,8 @@ mitgepflegt; bestehende Releases werden mit `gh release edit v<version> --notes-
 RELEASE_NOTES.md` nachgezogen. Dabei gilt: Ein bestehendes Release erhält nur Angaben, die auch für
 seine veröffentlichte EXE zutreffen; Funktionen aus späteren, nicht veröffentlichten Ständen
 gehören nicht in ältere Release-Bodies, sondern nur in `RELEASE_NOTES.md` für das nächste Release.
-Stand 2026-12-31: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.94`
-(Härtung, noch nicht veröffentlicht).
+Stand 2026-12-31: letztes Release `v3.89` (2026-12-27, veröffentlicht); lokaler Stand `v3.95`
+(Härtung, Speicherbegrenzung Protokollpuffer, noch nicht veröffentlicht).
 EXE und portable ZIP liegen nur lokal in `dist/` bzw. `1Ausgabe/` (per `.gitignore` ausgeschlossen)
 und werden ausschließlich am Release gehandelt.
 
@@ -197,7 +197,10 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
 
 - Erlaubt sind direkt dort: `lastdir.txt`. Protokolle `mkv2mp4_<Datum>_<Zeit>.log` liegen im
   Unterordner `log\` (höchstens 20, je 5 MB mit Fortsetzungsdatei; entstehen nach Abschluss eines
-  Laufs; wird bei Bedarf angelegt). Vorgabe des Nutzers vom 2026-11-29.
+  Laufs; wird bei Bedarf angelegt). Vorgabe des Nutzers vom 2026-11-29. Der Dateipuffer hält
+  höchstens 5000 noch nicht gespeicherte Zeilen bzw. 4 Mio. gezählte Zeichen; unvermeidbar
+  verworfene Zeilen werden beim Speichern als erste Logzeile ausdrücklich gekennzeichnet
+  (`Protokoll gekuerzt: N aeltere Zeile(n) nicht gespeichert ...`).
 - Verboten: `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%`, Registry, Ausweichordner, Abhängigkeit vom
   aktuellen Arbeitsverzeichnis.
 - Alle Pfade über `Helfer.ProgrammOrdner()` ableiten (`AppDomain.CurrentDomain.BaseDirectory`);
@@ -257,9 +260,10 @@ Das Verzeichnis der **gestarteten EXE** ist der einzige Speicherort für program
   MKV/TS-Konvertierung, 23,9-Hz-Korrektur per mitgeliefertem mp4fpsmod, Bevorzugung der
   mitgelieferten Hilfsprogramme und Verschieben des Ordners). Zusaetzlich Haertungstests:
   `pwsh -NoProfile -File .\tests\HardeningRegression.ps1 [-Exe .\dist\mkv2mp4_v<version>.exe]`
-  (9 In-Prozess-Szenarien + 3 End-to-End: Quoting, PATH, `lastdir.txt`, Protokoll, Timeout,
-  Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon, Sonderzeichen-Konvertierung).
-  Stand v3.94: 30/30, 9/9, PortableRegression 22/22 und HardeningRegression 12/12 bestanden. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
+  (12 In-Prozess-Szenarien + 3 End-to-End: Quoting, PATH, `lastdir.txt`, Protokollpuffergrenzen
+  mit Verlustkennzeichnung, Timeout, Diagnose, Laufwerkswurzel, `-dateien` mit Semikolon,
+  Sonderzeichen-Konvertierung). Stand v3.95: 30/30, 9/9, PortableRegression 22/22 und
+  HardeningRegression 15/15 (12 Szenarien + 3 End-to-End) bestanden. Ein physisch frisches Windows-Image/VM ist auf dem Buildrechner
   nicht verfuegbar (keine Adminrechte, Windows Sandbox nicht installiert); der minimal gehaltene PATH
   und der unpassende PATH ersetzen diesen Teil.
 

@@ -2,7 +2,7 @@
 
 ## Deutsch
 
-**Stand:** 2026-12-31, v3.94.0.0 (Härtung, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
+**Stand:** 2026-12-31, v3.95.0.0 (Härtung, Speicherbegrenzung Protokollpuffer, nicht veröffentlicht). **Harness:** DSH (seit 29.12.2026).
 
 ### Ziel
 
@@ -60,6 +60,55 @@ Kein Neukodieren: Bitrate, Auflösung und Bildrate bleiben unverändert.
 - **Prüfungen:** Die v3.89-Regressionstests (`ImportRegression.ps1` 20/20,
   `SameInstanceRegression.ps1` 9/9) liefen laut v3.89-Abschnitt erfolgreich. Keine Codeänderung
   durch die Bereinigung; Doku-Diff, Pfadreferenzen und EXE-Hashes geprüft.
+
+### v3.95 - HARDENING-001A: Speicherbegrenzung des Protokollpuffers (2026-12-31, nicht veröffentlicht)
+
+- **Ausgang verifiziert:** HEAD `ae3ee20e4f1fe8ab311b2f9ce98a15cf4939b70c` (`main` = `origin/main`,
+  v3.94); 0 Actions-Workflows. Auftrag: das mit v3.94 eingefuehrte unbegrenzte Wachstum von
+  `DateiPuffer` (Klasse `Protokoll`) begrenzen, Verluste ausdruecklich kennzeichnen, Fensterpuffer
+  (2000 Zeilen) und Dateirotation erhalten. Keine weiteren Audits oder Erweiterungen.
+- **Befund [M] (rot gegen v3.94):** `DateiPuffer` wuchs mit jeder Zeile und wurde nur bei
+  erfolgreichem Speichern geleert; bei Schreibfehlern blieben alle Zeilen und die Warnungen
+  wuchsen weiter. Messung im neuen Harness: 60.000 Zeilen -> `DateiPuffer.Count` = 60.000;
+  20 Zeilen a 900.000 Zeichen -> 20 Zeilen; nach 12.000 Zeilen + fehlgeschlagenem Speichern
+  12.001 Zeilen, nach weiteren 3.000 + fehlgeschlagenem Speichern 15.002 Zeilen; die Logdatei
+  enthielt keinen Verlusthinweis.
+- **Fix (`src/WpfMain.cs`, Klasse `Protokoll`):**
+  - `DateiPufferGroesse = 5000` Zeilen und `DateiPufferMaxZeichen = 4 MiB` (gezaehlter Text +
+    40 Zeichen Overhead je Zeile). Bei Ueberschreitung werden die aeltesten Zeilen verworfen und
+    in `DateiVerworfen` gezaehlt (`DateiPufferKuerzen`).
+  - `Speichern` friert den Puffer ein (Swap auf eine neue Liste). Nach Erfolg ist er geschrieben;
+    bei einem Fehler werden die eingefrorenen Zeilen ueber `DateiPufferZurueckfuehren` wieder vor
+    die inzwischen angekommenen gesetzt und erneut begrenzt -> auch wiederholte Schreibfehler
+    lassen den Speicher nicht ueber die Grenze wachsen.
+  - Verworfene Zeilen werden beim naechsten erfolgreichen Speichern als erste Logzeile
+    ausdruecklich gekennzeichnet: `WARN  Protokoll gekuerzt: <N> aeltere Zeile(n) nicht gespeichert
+    (Puffergrenze 5000 Zeilen / 4 MB).` Der Fensterpuffer bleibt bei 2000 Zeilen; die
+    vollstaendige Speicherung bis zur Grenze (z.B. 2500 Zeilen) und die Dateirotation (max. 20
+    Dateien, 5 MB je Datei) bleiben erhalten.
+- **Tests (ergaenzt in `tests\HardeningHarness.cs`/`tests\HardeningRegression.ps1`; bestehende
+  Tests unveraendert):**
+  - `puffer_grenze`: 60.000 Zeilen -> Puffer <= 5000; Datei enthaelt die letzten 5000 echten
+    Zeilen, neueste Zeile vorhanden, Kennzeichnung nennt 55.000 verworfene; danach Puffer leer.
+  - `puffer_zeichen`: 20 Zeilen a 900.000 Zeichen -> Puffer <= 6 Zeilen (Zeichengrenze greift).
+  - `schreibfehler_puffer`: `log` als Datei blockiert den Logordner; 12.000 + 3.000 Zeilen und
+    zwei fehlgeschlagene Speichervorgaenge -> Puffer bleibt <= 5000; nach Behebung schreibt
+    `Speichern` die Kennzeichnung und die letzte Zeile.
+  - Rot v3.94: 3 Szenarien FAIL (Exit 1), die bisherigen Tests gruen. Gruen Testbuild v3.95:
+    15/15 (12 Szenarien + 3 End-to-End), Exit 0.
+- **Build/Version:** version.txt 3.95; Testbuild `dist\test\mkv2mp4_v3.95_test.exe` (847360 Bytes,
+  3.95.0.0, SHA-256 `620B15178341654DC158AB555BF4439102B3C2023FFA868368FE0239D4518188`).
+  Release-Build: `dist\mkv2mp4_v3.95.exe` = `1Ausgabe\mkv2mp4_v3.95.exe`, 847360 Bytes, Dateiversion
+  3.95.0.0, SHA-256 `6C93EC837C36B8BC43D3E16772CAB759CF8BCCAD0DC2F76CF07F2D68B7A494DF`.
+  `1Ausgabe\mkv2mp4_v3.95_portable.zip`: 186767486 Bytes, SHA-256
+  `10999D90DA1111218432EE518DF5CFB24DCF50CF401849EAEAA75BF8CC988B28`.
+- **Tests Release v3.95 (ExitCodes jeweils 0):** `HardeningRegression.ps1 -Exe dist\mkv2mp4_v3.95.exe`:
+  **15/15** (12 Szenarien + 3 End-to-End); `ImportRegression.ps1 -Exe …`: **30/30**;
+  `SameInstanceRegression.ps1 -Exe …`: **9/9**; `PortableRegression.ps1 -Zip 1Ausgabe\mkv2mp4_v3.95_portable.zip`:
+  **22/22**.
+- **Commit/Push:** folgt.
+- **Offen:** Tag/Release/Upload nur auf ausdrueckliche Freigabe. Mit v3.95 ist die
+  Haertungsserie HARDENING-001/001A abgeschlossen.
 
 ### v3.94 - HARDENING-001: Haertung gegen Fehlbedienung und Ressourcenprobleme (2026-12-31, nicht veröffentlicht)
 

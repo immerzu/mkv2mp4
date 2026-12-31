@@ -1,8 +1,20 @@
-# mkv2mp4 – Übergabe / Handover (v3.94 / HARDENING-001, 2026-12-31)
+# mkv2mp4 – Übergabe / Handover (v3.95 / HARDENING-001A, 2026-12-31)
 
 Maßgeblicher laufender Stand: `AGENT_STATUS.md`. Projektregeln: `AGENTS.md`. Bedienung und Build: `README.md`.
-Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.94** (Basis v3.74; Nachträge
-v3.81–v3.94 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+Dieses Dokument beschreibt Aufbau und Entscheidungen auf Stand **v3.95** (Basis v3.74; Nachträge
+v3.81–v3.95 oben); ältere Versionsabschnitte in `AGENT_STATUS.md` sind historisch.
+
+**Nachtrag v3.95 (HARDENING-001A, 2026-12-31):** Speicherbegrenzung des Protokollpuffers.
+`DateiPuffer` hält höchstens 5000 noch nicht gespeicherte Zeilen und etwa 4 Mio. gezählte Zeichen;
+ältere Zeilen werden verworfen und in `DateiVerworfen` gezählt. `Speichern` friert den Puffer ein
+(Swap); bei einem Schreibfehler werden die eingefrorenen Zeilen wieder vorn eingefügt und erneut
+begrenzt, sodass auch wiederholte Schreibfehler den Speicher nicht wachsen lassen. Verworfene
+Zeilen erscheinen beim nächsten erfolgreichen Speichern als erste Logzeile:
+`WARN  Protokoll gekuerzt: <N> aeltere Zeile(n) nicht gespeichert (Puffergrenze 5000 Zeilen / 4 MB).`
+Fensterpuffer (2000 Zeilen), vollständige Speicherung bis zur Grenze (2500-Zeilen-Test) und
+Dateirotation (20 Dateien, 5 MB) bleiben erhalten. Neue Tests: `puffer_grenze`, `puffer_zeichen`,
+`schreibfehler_puffer` (rot gegen v3.94). Release v3.95 (EXE + portable ZIP) lokal, nicht
+veröffentlicht; Regression 30/30 + 9/9, Portable 22/22, Hardening 15/15. Details in `AGENT_STATUS.md`.
 
 **Nachtrag v3.94 (HARDENING-001, 2026-12-31):** Härtung ohne Verhaltensänderung im Normalfall.
 Neue Tests `tests\HardeningRegression.ps1` + `tests\HardeningHarness.cs` (9 In-Prozess-Szenarien,

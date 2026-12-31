@@ -5,8 +5,9 @@
 
     - In-Prozess-Tests (tests\HardeningHarness.cs, Reflection) in %TEMP%-Kopien der EXE:
       Argument-Roundtrip (Quoting/Shell-Zeichen/Unicode), PATH mit kaputten Eintraegen,
-      lastdir.txt gross/normal, Protokoll > 2000 Zeilen, Log-Rotation, Zeitlimit mit
-      Prozessaufraeumen, langer Diagnose-Dateiname, Laufwerkswurzel in ProgrammOrdner.
+      lastdir.txt gross/normal, Protokoll > 2000 Zeilen, Log-Rotation, Puffergrenzen mit
+      Verlustkennzeichnung, wiederholte Schreibfehler, Zeitlimit mit Prozessaufraeumen,
+      langer Diagnose-Dateiname, Laufwerkswurzel in ProgrammOrdner.
     - End-to-End mit der gestarteten EXE: -dateien mit Semikolon im Dateinamen,
       Konvertierung in einem Ordner mit Sonderzeichen/Unicode, Fehlbedienung ohne Absturz.
     Testdaten nur in %TEMP%; gestartete EXEs werden immer beendet.
@@ -124,6 +125,9 @@ class Endlos {
     Invoke-Harness 'lastdir_normal'
     Invoke-Harness 'protokoll_viele_zeilen'
     Invoke-Harness 'protokoll_rotation'
+    Invoke-Harness 'puffer_grenze'
+    Invoke-Harness 'puffer_zeichen'
+    Invoke-Harness 'schreibfehler_puffer'
     Invoke-Harness 'run_timeout' $endlosExe
     Invoke-Harness 'diagnose_lang'
     Invoke-Harness 'programmordner_wurzel'

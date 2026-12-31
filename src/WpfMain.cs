@@ -9126,12 +9126,22 @@ $BTNSTYLE$
         private const int MaxDateien = 20;               // gesamt im Ordner log
 #endif
         private const int PufferGroesse = 2000;          // Zeilen im Fenster
+        // Grenzen des Dateipuffers (noch nicht gespeicherte Zeilen): hoechstens 5000 Zeilen und
+        // etwa 4 Mio. gezaehlte Zeichen. Aeltere Zeilen werden verworfen und beim Speichern
+        // ausdruecklich als fehlend gekennzeichnet; der Speicherbedarf bleibt damit begrenzt.
+        private const int DateiPufferGroesse = 5000;
+        private const int DateiPufferMaxZeichen = 4 * 1024 * 1024;
+        private const int ZeilenOverhead = 40;           // Zeitstempel/Stufe/Newline je Zeile
 
         private static readonly object Sperre = new object();
         private static readonly List<ProtokollZeile> Puffer = new List<ProtokollZeile>();
         // Noch nicht in eine Logdatei geschriebene Zeilen. Getrennt vom Fensterpuffer, damit die
-        // Logdatei auch bei mehr als PufferGroesse Zeilen je Lauf vollstaendig bleibt.
-        private static readonly List<ProtokollZeile> DateiPuffer = new List<ProtokollZeile>();
+        // Logdatei auch bei mehr als PufferGroesse Zeilen je Lauf vollstaendig bleibt; mengen-
+        // und zeichenmaessig begrenzt. DateiVerworfen zaehlt die seit dem letzten erfolgreichen
+        // Speichern verdraengten Zeilen.
+        private static List<ProtokollZeile> DateiPuffer = new List<ProtokollZeile>();
+        private static int DateiPufferZeichen;
+        private static int DateiVerworfen;
 
         public static event Action<ProtokollZeile> NeueZeile;
 
@@ -9143,7 +9153,13 @@ $BTNSTYLE$
         // Eine Sitzung beginnt: nur der Puffer wird gefuehrt, Dateien entstehen beim Abschluss.
         public static void Starten()
         {
-            lock (Sperre) { Puffer.Clear(); DateiPuffer.Clear(); }
+            lock (Sperre)
+            {
+                Puffer.Clear();
+                DateiPuffer = new List<ProtokollZeile>();
+                DateiPufferZeichen = 0;
+                DateiVerworfen = 0;
+            }
         }
 
         // Programmende: nur festhalten; Dateien entstehen beim Abschluss eines Laufs.
@@ -9163,16 +9179,52 @@ $BTNSTYLE$
             lock (Sperre)
             {
                 Puffer.Add(z);
-                DateiPuffer.Add(z);
                 if (Puffer.Count > PufferGroesse)
                 {
                     int weg = Puffer.Count - PufferGroesse;
                     Puffer.RemoveRange(0, weg);
                 }
+                DateiPuffer.Add(z);
+                DateiPufferZeichen += ZeilenGroesse(z);
+                DateiPufferKuerzen();
             }
 
             Action<ProtokollZeile> neu = NeueZeile;
             if (neu != null) neu(z);
+        }
+
+        // Grobe Speichergroesse einer Zeile (Text + Zeitstempel/Stufe/Newline in der Datei).
+        private static int ZeilenGroesse(ProtokollZeile z)
+        {
+            if (z == null) return 0;
+            return (z.Text == null ? 0 : z.Text.Length) + ZeilenOverhead;
+        }
+
+        // Haelt den Dateipuffer innerhalb seiner Grenzen; verworfene Zeilen bleiben gezaehlt
+        // und werden beim naechsten erfolgreichen Speichern in der Logdatei gekennzeichnet.
+        // Aufruf nur unter Sperre.
+        private static void DateiPufferKuerzen()
+        {
+            while (DateiPuffer.Count > 0 && (DateiPuffer.Count > DateiPufferGroesse || DateiPufferZeichen > DateiPufferMaxZeichen))
+            {
+                DateiPufferZeichen -= ZeilenGroesse(DateiPuffer[0]);
+                DateiPuffer.RemoveAt(0);
+                DateiVerworfen++;
+            }
+            if (DateiPufferZeichen < 0) DateiPufferZeichen = 0;
+        }
+
+        // Stellt nicht geschriebene Zeilen wieder vor die inzwischen angekommenen Zeilen und
+        // begrenzt erneut; verworfene Zeilen bleiben gezaehlt. Aufruf nur unter Sperre.
+        private static void DateiPufferZurueckfuehren(List<ProtokollZeile> zeilen, int verworfen)
+        {
+            if (zeilen != null && zeilen.Count > 0)
+            {
+                DateiPuffer.InsertRange(0, zeilen);
+                foreach (ProtokollZeile z in zeilen) DateiPufferZeichen += ZeilenGroesse(z);
+            }
+            DateiVerworfen += verworfen;
+            DateiPufferKuerzen();
         }
 
         // Nach einem abgeschlossenen Lauf: den Puffer als Logdatei im Ordner "log" neben die EXE
@@ -9180,12 +9232,10 @@ $BTNSTYLE$
         // Name mit Abschlusszeit; vorhandene Dateien werden nie ueberschrieben.
         public static string Speichern()
         {
-            List<ProtokollZeile> zeilen;
             lock (Sperre)
             {
-                zeilen = new List<ProtokollZeile>(DateiPuffer);
+                if (DateiPuffer.Count == 0 && DateiVerworfen == 0) return null;
             }
-            if (zeilen.Count == 0) return null;
 
             string basis = Helfer.ProgrammOrdner();
             if (string.IsNullOrEmpty(basis))
@@ -9196,6 +9246,31 @@ $BTNSTYLE$
             string ordner = Path.Combine(basis, "log");
             string stamm = "mkv2mp4_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             string ergebnis = null;
+
+            // Puffer einfrieren: Zeilen, die waehrend des Schreibens dazukommen, landen in einer
+            // neuen Liste. Bei einem Schreibfehler kommen die eingefrorenen Zeilen wieder nach
+            // vorn; der Speicher waechst auch bei wiederholten Fehlern nicht ueber die Grenze.
+            List<ProtokollZeile> zeilen;
+            int verworfen;
+            lock (Sperre)
+            {
+                zeilen = DateiPuffer;
+                DateiPuffer = new List<ProtokollZeile>();
+                DateiPufferZeichen = 0;
+                verworfen = DateiVerworfen;
+                DateiVerworfen = 0;
+            }
+            if (verworfen > 0)
+            {
+                // Unvermeidbar verworfene Zeilen ausdruecklich in der Logdatei kennzeichnen.
+                ProtokollZeile hinweis = new ProtokollZeile();
+                hinweis.Zeit = DateTime.Now;
+                hinweis.Stufe = ProtokollStufe.Warnung;
+                hinweis.Text = "Protokoll gekuerzt: " + verworfen + " aeltere Zeile(n) nicht gespeichert (Puffergrenze "
+                    + DateiPufferGroesse + " Zeilen / " + (DateiPufferMaxZeichen / (1024 * 1024)) + " MB).";
+                zeilen.Insert(0, hinweis);
+            }
+            bool geschrieben = false;
             try
             {
                 if (!Directory.Exists(ordner)) Directory.CreateDirectory(ordner);
@@ -9220,11 +9295,7 @@ $BTNSTYLE$
                     if (index < zeilen.Count) teil++;
                 }
                 Aufraeumen(ordner, ergebnis);
-                // Erst nach erfolgreichem Schreiben fortschreiben: die Zeilen bleiben im
-                // Protokollfenster, damit es auch nach dem Lauf den Inhalt zeigt. Die Logdatei
-                // fuehrt nur noch nicht geschriebene Zeilen; parallel hinzugekommene Eintraege
-                // bleiben fuer den naechsten Aufruf offen.
-                lock (Sperre) { DateiPuffer.RemoveRange(0, Math.Min(index, DateiPuffer.Count)); }
+                geschrieben = true;
                 // Bestaetigung nur anzeigen, nicht in den Puffer: sonst entstuenden beim
                 // naechsten Abschluss leere Folgedateien.
                 ProtokollZeile z = new ProtokollZeile();
@@ -9239,6 +9310,13 @@ $BTNSTYLE$
             {
                 Schreibe(ProtokollStufe.Warnung, Texte.ProtokollNichtSpeicherbar(ordner, ex.Message));
                 return null;
+            }
+            finally
+            {
+                if (!geschrieben)
+                {
+                    lock (Sperre) { DateiPufferZurueckfuehren(zeilen, verworfen); }
+                }
             }
         }
 
